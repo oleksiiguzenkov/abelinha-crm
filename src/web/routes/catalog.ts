@@ -22,25 +22,9 @@ import { eur, parseEur, num } from '../../lib/money.ts';
 import { localDate, ukDayShort, isValidDate } from '../../lib/time.ts';
 import { log, errCode } from '../../lib/log.ts';
 import { heicToJpeg } from '../../lib/heic.ts';
+import { readUpload } from '../upload.ts';
 
 const RECEIPT_MAX_BYTES = 31 * 1024 * 1024;
-
-/** Reads the one uploaded file. Any multipart problem (no boundary, garbage, truncated) is a 400, a file past `max` a 413 — never a 500 (review F1). */
-async function readUpload(req: Req, max: number): Promise<{ buf: Buffer; filename: string } | { error: 400 | 413 }> {
-  try {
-    const part = await req.file({ limits: { fileSize: max + 1, files: 1 } });
-    if (!part) return { buf: Buffer.alloc(0), filename: '' };
-    const buf = await part.toBuffer();
-    if (part.file.truncated || buf.length > max) return { error: 413 };
-    return { buf, filename: part.filename ?? '' };
-  } catch (e) {
-    const code = (e as { code?: string }).code;
-    if (code === 'FST_REQ_FILE_TOO_LARGE' || code === 'FST_FILES_LIMIT') return { error: code === 'FST_REQ_FILE_TOO_LARGE' ? 413 : 400 };
-    if (code === 'FST_INVALID_MULTIPART_CONTENT_TYPE') return { buf: Buffer.alloc(0), filename: '' };
-    log('upload_unreadable', { err: errCode(e) });
-    return { error: 400 };
-  }
-}
 
 export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
@@ -346,10 +330,10 @@ ${miss.length ? section(`Без рецепта (${miss.length})`, html`<ul class
   };
   app.get('/more/import', async (_req, reply) => importPage(reply));
   app.post('/more/import', async (req, reply) => {
-    const part = await req.file({ limits: { fileSize: MAX_IMPORT_BYTES } });
-    const buf = part ? await part.toBuffer() : Buffer.alloc(0);
-    if (!part || !buf.length) return importPage(reply, { errors: [{ field: 'file', message: 'Оберіть conversations.json' }], status: 400 });
-    if (part.file.truncated || buf.length > MAX_IMPORT_BYTES) return importPage(reply, { errors: [{ field: 'file', message: 'Файл завеликий' }], status: 413 });
+    const up = await readUpload(req, MAX_IMPORT_BYTES);
+    if ('error' in up) return importPage(reply, { errors: [{ field: 'file', message: up.error === 413 ? 'Файл завеликий' : 'Не вдалося прочитати файл — оберіть conversations.json ще раз' }], status: up.error });
+    const buf = up.buf;
+    if (!buf.length) return importPage(reply, { errors: [{ field: 'file', message: 'Оберіть conversations.json' }], status: 400 });
     if (sniff(buf) !== 'json') return importPage(reply, { errors: [{ field: 'file', message: 'Потрібен файл conversations.json з експорту ChatGPT' }], status: 415 });
     try {
       const r = await importChatgpt(db, ctx.ai, buf, ctx.now());

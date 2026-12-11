@@ -470,3 +470,41 @@ test('heic_uploads_become_jpeg', async () => {
   assert.equal(rbr.status, 400); assert.match(rbr.body, /Не вдалося відкрити фото HEIC/);
   assert.equal(seen.length, 1, 'a broken HEIC never reaches the AI');
 });
+
+test('voice_upload_malformed_multipart_is_400', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', [['in', 'Olá']]);
+  let calls = 0;
+  const orig = w.ai.transcribe.bind(w.ai);
+  w.ai.transcribe = async (...a: Parameters<typeof orig>) => { calls++; return orig(...a); };
+  const msgs = () => (w.db.prepare('SELECT COUNT(*) n FROM messages WHERE chat_id = ?').get(chat) as { n: number }).n;
+  const before = msgs();
+  for (const [label, type, body] of [
+    ['no boundary', 'multipart/form-data', 'garbage'],
+    ['garbage body', 'multipart/form-data; boundary=XYZ', 'this is not multipart \u0000\u0001'],
+    ['cut off', 'multipart/form-data; boundary=XYZ', '--XYZ\r\nContent-Disposition: form-data; name="audio"; filename="v.webm"\r\n\r\n\u001aE'],
+  ] as const) {
+    const r = await rawPost(w, `/chats/${chat}/voice`, type, body);
+    assert.equal(r.status, 400, label);
+    assert.match(r.body, /Не вдалося прочитати аудіо/, label);
+  }
+  assert.equal(calls, 0, 'nothing reaches speech-to-text');
+  assert.equal(msgs(), before, 'nothing is saved');
+});
+
+test('chatgpt_import_malformed_multipart_is_400', async () => {
+  const w = await web();
+  const recipes = () => (w.db.prepare('SELECT COUNT(*) n FROM recipes').get() as { n: number }).n;
+  const before = recipes();
+  for (const [label, type, body] of [
+    ['no boundary', 'multipart/form-data', 'garbage'],
+    ['garbage body', 'multipart/form-data; boundary=XYZ', '[{"title": "not multipart"}]'],
+    ['cut off', 'multipart/form-data; boundary=XYZ', '--XYZ\r\nContent-Disposition: form-data; name="file"; filename="conversations.json"\r\n\r\n[{"ti'],
+  ] as const) {
+    const r = await rawPost(w, '/more/import', type, body);
+    assert.equal(r.status, 400, label);
+    assert.match(r.body, /Не вдалося прочитати файл/, label);
+    assert.match(r.body, /id="e-file"/, `${label}: a field error on the file`);
+  }
+  assert.equal(recipes(), before, 'nothing is imported');
+});

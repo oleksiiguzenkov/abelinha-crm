@@ -20,6 +20,10 @@ import type { AgreementT } from '../../ai/client.ts';
 import { localDate, localTime, ukDayShort } from '../../lib/time.ts';
 import { eur } from '../../lib/money.ts';
 import { log, errCode } from '../../lib/log.ts';
+import { readUpload } from '../upload.ts';
+
+/** OpenAI speech-to-text takes files up to 25 MB. */
+const MAX_VOICE_BYTES = 25 * 1024 * 1024;
 
 interface Draft { text: string; uk: string; lang: string; transcript?: string }
 
@@ -147,11 +151,12 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
   });
   app.post('/chats/:id/voice', async (req, reply) => {
     const id = idParam(req);
-    const part = await req.file();
-    const buf = part ? await part.toBuffer() : Buffer.alloc(0);
+    const up = await readUpload(req, MAX_VOICE_BYTES);
+    if ('error' in up) return chatPage(req, reply, id, { errors: [{ field: 'text', message: up.error === 413 ? 'Аудіо завелике — до 25 МБ' : 'Не вдалося прочитати аудіо — запишіть ще раз' }], status: up.error });
+    const buf = up.buf;
     const kind = sniff(buf);
-    if (!part || !kind || !AUDIO.includes(kind)) return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'Запишіть або оберіть аудіо (webm, ogg, m4a, wav)' }], status: 415 });
-    const lang = (part.fields.lang as { value?: string } | undefined)?.value;
+    if (!buf.length || !kind || !AUDIO.includes(kind)) return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'Запишіть або оберіть аудіо (webm, ogg, m4a, wav)' }], status: 415 });
+    const lang = up.fields.lang;
     try {
       const r = await voiceReply(db, ctx.ai, id, buf, MIME[kind], lang);
       return chatPage(req, reply, id, { draft: { text: r.text, uk: r.uk, lang: r.lang, transcript: r.transcript } });

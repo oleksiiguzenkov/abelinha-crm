@@ -41,7 +41,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "verified",
   "outcomes": [
     {
       "at": "2026-12-11T17:26:18+00:00",
@@ -178,7 +178,7 @@
   ],
   "setup_cmd": "bash scripts/n22.sh npm ci",
   "spec": "docs/compound-v/specs/2026-12-11-openai-lidl-photos-slices.md",
-  "stage": "verify",
+  "stage": "done",
   "stop_refusals": [
     "edbfb08b466d1e4548468382274ac8a303bc6386:build",
     "5b28d06ff608e67c77e02eecd634e764cb8fa9f5:verify",

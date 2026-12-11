@@ -1,0 +1,18 @@
+{
+  "snapshot": "af1677cb3d174b7e6948900aa379896631930304",
+  "summary": "Meets the request. F1 is fixed. POST /chats/:id/voice and POST /more/import now go through readUpload: no boundary, garbage and truncated multipart bodies give 400 with a field error, a 30 MB voice file gives 413, and a wrong content type gives 415. In the regression probe, a valid 2 MB ogg with a lang field gave 200 and a valid conversations.json gave 200. The full test suite passes.",
+  "coverage": [
+    "F1",
+    "0 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261211-165615 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261211-165615 review 1"
+  ],
+  "findings": []
+}
