@@ -14,22 +14,28 @@
 </helmet>
 <div style="width: 1180px; height: 820px; overflow: hidden; background: #6E5A50; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; align-items: center; justify-content: center">
 <div role="dialog" aria-modal="true" aria-labelledby="tm-title" style="width: 720px; height: 780px; box-sizing: border-box; background: #FBF6EC; border-radius: 28px; padding: 24px; box-shadow: 0 24px 60px rgba(30,18,14,.35); overflow-y: auto; display: flex; flex-direction: column; gap: 12px">
-<div><h1 id="tm-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Об’єднати замовлення</h1><div style="font-size: 13px; color: #76625A">один торт для кількох клієнтів</div></div>
+<div><h1 id="tm-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Об’єднати замовлення</h1><div style="font-size: 13px; color: #76625A">оберіть торт і замовлення вручну</div></div>
 <div style="display: flex; flex-direction: column; gap: 12px">
-<section style="background: #2E1E1A; color: #FBF6EC; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
-<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #F2C55C">ШІ пропонує</div>
-<div style="font-size: 14px; line-height: 1.45">4 замовлення на Наполеон на суботу — шматочки з вашого оголошення. Можна спекти один торт.</div>
-</section>
-<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Оберіть замовлення</div>
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">1 · Торт</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{cakeChips}}" as="k" hint-placeholder-count="3"><button onClick="{{k.pick}}" aria-pressed="{{k.on}}" style="height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid {{k.bd}}; background: {{k.bg}}; color: {{k.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{k.label}}</button></sc-for></div>
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">2 · Замовлення на {{cakeName}}</div>
 <div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column">
-<sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
-<button role="checkbox" aria-checked="{{r.checked}}" aria-disabled="{{r.dis}}" onClick="{{r.toggle}}" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; box-shadow: inset 3px 0 0 {{r.c}}; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left; opacity: {{r.op}}">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<button role="checkbox" aria-checked="{{r.checked}}" onClick="{{r.toggle}}" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; box-shadow: inset 3px 0 0 {{r.c}}; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left">
 <span style="flex: none; width: 20px; height: 20px; border-radius: 6px; border: 2px solid {{r.box}}; background: {{r.boxBg}}"></span>
-<span style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px">{{r.name}}</b><span style="font-size: 12px; color: #76625A">{{r.cake}} · {{r.what}} · {{r.date}}</span><span style="display: block; font-size: 11px; font-weight: 700; color: #8F2733">{{r.note}}</span></span>
+<span style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px">{{r.name}}</b><span style="font-size: 12px; color: #76625A">{{r.what}} · {{r.date}}</span></span>
 </button>
 </sc-for>
+<sc-if value="{{single}}" hint-placeholder-val="{{ false }}"><div style="padding: 12px; font-size: 13px; color: #76625A">На цей торт лише одне активне замовлення — об’єднувати нічого.</div></sc-if>
 </div>
-<sc-if value="{{multiDate}}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; line-height: 1.45; color: #6B4E1A; background: #FCEFC9; border-radius: 12px; padding: 8px 10px">Різні дати видачі — торт буде готовий до найранішої, сб 19.12. Решту клієнтів CRM попросить підтвердити.</div></sc-if>
+<sc-if value="{{showAi}}" hint-placeholder-val="{{ true }}">
+<section style="background: #2E1E1A; color: #FBF6EC; border-radius: 18px; padding: 12px 14px; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1"><div style="font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #F2C55C">Підказка ШІ · необов’язково</div><div style="font-size: 13px; line-height: 1.4; margin-top: 2px">4 замовлення на Наполеон на суботу — шматочки з оголошення.</div></div>
+<button onClick="{{useAi}}" style="flex: none; height: 38px; padding: 0 12px; border-radius: 12px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-size: 13px; font-weight: 800">Обрати ці 4</button>
+</section>
+</sc-if>
+<sc-if value="{{multiDate}}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; line-height: 1.45; color: #6B4E1A; background: #FCEFC9; border-radius: 12px; padding: 8px 10px">Різні дати видачі — торт буде готовий до найранішої. Решту клієнтів CRM попросить підтвердити.</div></sc-if>
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">3 · Як об’єднати</div>
 <div role="radiogroup" aria-label="Як об’єднати" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: #F1E8D8">
 <sc-for list="{{modes}}" as="m" hint-placeholder-count="2"><button role="radio" aria-checked="{{m.on}}" onClick="{{m.pick}}" style="height: 40px; border-radius: 10px; border: 0; background: {{m.bg}}; box-shadow: {{m.sh}}; font: inherit; font-size: 14px; font-weight: 800; color: #2E1E1A">{{m.label}}</button></sc-for>
 </div>
@@ -39,14 +45,14 @@
 </div>
 </sc-if>
 <section style="background: #FFFDF9; border: 1.5px solid #E9A825; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px">
-<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Обрано</span><b>{{sumLine}}</b></div>
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="color: #76625A">Обрано</span><b style="text-align: right">{{sumLine}}</b></div>
 <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="color: #76625A">Спекти</span><span style="font-family: Lora, serif; font-size: 24px; font-weight: 600">{{bake}}</span></div>
 <sc-if value="{{isSl}}" hint-placeholder-val="{{ true }}"><div style="display: flex; justify-content: space-between"><span style="color: #76625A">Це</span><b>{{bakeSlices}}</b></div></sc-if>
 <div style="display: flex; justify-content: space-between"><span style="color: #76625A">Собівартість торта</span><b>{{cost}}</b></div>
 <div style="font-size: 12px; color: #2F5C3E; font-weight: 700">{{oneList}}</div>
 </section>
-<sc-if value="{{canMerge}}" hint-placeholder-val="{{ true }}"><a href="{{goHref}}" style="height: 52px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">{{goLabel}}</a></sc-if>
-<sc-if value="{{cantMerge}}" hint-placeholder-val="{{ false }}"><div style="height: 52px; border-radius: 16px; background: #F1E8D8; color: #76625A; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">Оберіть щонайменше 2 замовлення</div></sc-if>
+<sc-if value="{{canMerge}}" hint-placeholder-val="{{ false }}"><a href="{{goHref}}" style="height: 52px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">{{goLabel}}</a></sc-if>
+<sc-if value="{{cantMerge}}" hint-placeholder-val="{{ true }}"><div style="height: 52px; border-radius: 16px; background: #F1E8D8; color: #76625A; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">Оберіть щонайменше 2 замовлення</div></sc-if>
 <a href="TabletOrders.dc.html" style="height: 48px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Скасувати</a>
 </div>
 </div>
@@ -54,7 +60,7 @@
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { sel: { 0: true, 1: true, 2: true, 3: true }, mode: 'slices', spare: 2 }; }
+  constructor(props) { super(props); this.state = { cake: 'Наполеон', sel: {}, mode: 'slices', spare: 2 }; }
   renderVals() {
     const s = this.state;
     const TG = '#2B7BB9', WA = '#1F8A4C', IG = '#C13584';
@@ -64,29 +70,45 @@ class Component extends DCLogic {
       ['Beatriz Lopes', IG, 'Наполеон', 'сб 19.12', 600, '3 шматочки'],
       ['Олена Коваль', WA, 'Наполеон', 'сб 19.12', 400, '2 шматочки'],
       ['Ірина Петренко', TG, 'Наполеон', 'нд 20.12', 1000, 'цілий торт 1 кг'],
+      ['Ольга Бондар', TG, 'Медовик', 'пт 18.12', 1000, 'цілий торт 1 кг'],
+      ['Rita Costa', IG, 'Медовик', 'пт 18.12', 600, '3 шматочки'],
+      ['Carla Matos', TG, 'Медовик', 'сб 19.12', 1500, 'цілий торт 1,5 кг'],
       ['John Miller', WA, "П'яна вишня", 'вт 15.12', 2500, 'цілий торт 2,5 кг']
     ];
+    const cakes = [];
+    O.forEach((o) => { if (!cakes.includes(o[2])) cakes.push(o[2]); });
+    const count = (c) => O.filter((o) => o[2] === c).length;
     let g = 0, n = 0, dates = {}, slices = 0;
-    const rows = O.map((o, i) => {
-      const other = o[2] !== 'Наполеон', on = !other && !!s.sel[i];
+    const rows = [];
+    O.forEach((o, i) => {
+      if (o[2] !== s.cake) return;
+      const on = !!s.sel[i];
       if (on) { g += o[4]; n++; dates[o[3]] = 1; if (o[5].includes('шмат')) slices += o[4] / 200; }
-      return { name: o[0], c: o[1], cake: o[2], date: o[3], what: o[5], checked: String(on), dis: other, op: other ? 0.5 : 1,
-        box: on ? '#2F5C3E' : '#D8CBB6', boxBg: on ? '#2F5C3E' : 'transparent', note: other ? 'інший торт — не об’єднується' : '',
-        toggle: () => !other && this.setState({ sel: Object.assign({}, s.sel, { [i]: !s.sel[i] }) }) };
+      rows.push({ name: o[0], c: o[1], date: o[3], what: o[5], checked: String(on),
+        box: on ? '#2F5C3E' : '#D8CBB6', boxBg: on ? '#2F5C3E' : 'transparent',
+        toggle: () => this.setState({ sel: Object.assign({}, s.sel, { [i]: !s.sel[i] }) }) });
     });
-    const multiDate = Object.keys(dates).length > 1;
+    const single = rows.length < 2;
     const isSl = s.mode === 'slices';
     const spareG = isSl ? s.spare * 200 : 0;
     const total = Math.ceil((g + spareG) / 100) / 10;
     const kg = (v) => v.toFixed(1).replace('.', ',') + ' кг';
     const eur = (v) => v.toFixed(2).replace('.', ',') + ' €';
-    const cost = total * 7.9 + 0.4;
+    const word = (k) => (k % 10 === 1 && k % 100 !== 11) ? ' замовлення' : ((k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14)) ? ' замовлення' : ' замовлень');
+    const slw = (k) => k + ((k % 10 === 1 && k % 100 !== 11) ? ' шматочок' : ((k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 12 || k % 100 > 14)) ? ' шматочки' : ' шматочків'));
+    const aiSel = { 0: true, 1: true, 2: true, 3: true };
+    const aiApplied = s.cake === 'Наполеон' && [0, 1, 2, 3].every((i) => s.sel[i]);
     return {
-      rows, n, canMerge: n >= 2, cantMerge: n < 2, multiDate,
-      sumLine: n + (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? ' замовлення · ' : (n % 10 === 1 && n % 100 !== 11 ? ' замовлення · ' : ' замовлень · ') + kg(g / 1000) + (slices ? ' · ' + slices + ' шматочків' : ''),
+      cakeChips: cakes.map((c) => ({ label: c + ' · ' + count(c), on: String(s.cake === c), bg: s.cake === c ? '#2E1E1A' : '#FFFDF9', fg: s.cake === c ? '#FBF6EC' : '#2E1E1A', bd: s.cake === c ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ cake: c, sel: {} }) })),
+      rows, single, notSingle: !single, cakeName: s.cake,
+      showAi: !aiApplied, useAi: () => this.setState({ cake: 'Наполеон', sel: aiSel, mode: 'slices' }),
+      multiDate: Object.keys(dates).length > 1,
+      canMerge: n >= 2, cantMerge: n < 2,
+      sumLine: n ? n + word(n) + ' · ' + kg(g / 1000) + (slices ? ' · ' + slw(slices) : '') : 'нічого не обрано',
       modes: [['slices', 'Шматочками'], ['whole', 'Один торт']].map((m) => ({ label: m[1], on: String(s.mode === m[0]), bg: s.mode === m[0] ? '#FFFDF9' : 'transparent', sh: s.mode === m[0] ? '0 2px 6px rgba(46,30,26,.12)' : 'none', pick: () => this.setState({ mode: m[0] }) })),
       isSl, spares: [0, 2, 4, 6].map((v) => ({ label: v ? '+' + v : 'без', on: String(s.spare === v), bg: s.spare === v ? '#FCEFC9' : '#FFFDF9', bd: s.spare === v ? '#E9A825' : '#EADFCB', pick: () => this.setState({ spare: v }) })),
-      bake: kg(total), bakeSlices: Math.floor(total * 1000 / 200) + ' шматочків по 200 г', cost: eur(cost), oneList: 'Один список покупок і одне випікання замість ' + n,
+      bake: n ? kg(total) : '—', bakeSlices: slw(Math.floor(total * 1000 / 200)) + ' по 200 г', cost: n ? eur(total * 7.9 + 0.4) : '—',
+      oneList: n >= 2 ? 'Один список покупок і одне випікання замість ' + n : 'Оберіть щонайменше 2 замовлення',
       goHref: isSl ? 'TabletSliceSale.dc.html' : 'TabletOrder.dc.html', goLabel: isSl ? 'Об’єднати в продаж шматочками' : 'Об’єднати в один торт'
     };
   }
