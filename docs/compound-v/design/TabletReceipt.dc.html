@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Чек</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #6E5A50; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; align-items: center; justify-content: center">
+<div role="dialog" aria-modal="true" aria-labelledby="tr-title" style="width: 1060px; height: 770px; box-sizing: border-box; background: #FBF6EC; border-radius: 28px; display: flex; gap: 26px; padding: 24px; box-shadow: 0 24px 60px rgba(30,18,14,.35)">
+<div style="flex: none; width: 330px; display: flex; flex-direction: column; gap: 14px">
+<h1 id="tr-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Завантаження чека</h1>
+<div style="font-size: 13px; color: #76625A">Lidl, Continente, Pingo Doce · фото, скан або PDF</div>
+<div style="padding: 6px 18px"><div aria-hidden="true" style="background: #FFFFFF; border-radius: 6px; box-shadow: 0 6px 18px rgba(46,30,26,.18); padding: 16px 14px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.55; color: #3A3A3A; transform: rotate(-1.2deg)">
+<div style="text-align: center; font-weight: 700; font-size: 13px">CONTINENTE</div><div style="text-align: center">SETÚBAL · 08/12/2026 18:42</div><div style="border-top: 1px dashed #999; margin: 6px 0"></div>
+<div style="display: flex; justify-content: space-between"><span>NATAS 35% UHT 200ML</span><span>1,25</span></div>
+<div style="display: flex; justify-content: space-between"><span>MANTEIGA S/SAL 250G</span><span>2,79</span></div>
+<div style="display: flex; justify-content: space-between"><span>DETERG. LOICA 1L</span><span>2,15</span></div>
+<div style="display: flex; justify-content: space-between"><span>MASCARPONE 250G</span><span>1,99</span></div>
+<div style="display: flex; justify-content: space-between"><span>OVOS M CL.A 12UN</span><span>3,19</span></div>
+<div style="display: flex; justify-content: space-between"><span>PAPEL COZINHA X2</span><span>1,49</span></div>
+<div style="display: flex; justify-content: space-between"><span>AMENDOA LAMINADA 100G</span><span>1,89</span></div>
+<div style="display: flex; justify-content: space-between"><span>IOGURTE GREGO 4UN</span><span>1,79</span></div>
+<div style="display: flex; justify-content: space-between"><span>ACUCAR EM PO 500G</span><span>0,99</span></div>
+<div style="display: flex; justify-content: space-between"><span>PAO DE FORMA</span><span>1,29</span></div>
+<div style="display: flex; justify-content: space-between"><span>SACO REUTILIZ.</span><span>0,10</span></div>
+<div style="border-top: 1px dashed #999; margin: 6px 0"></div><div style="display: flex; justify-content: space-between; font-weight: 700"><span>TOTAL</span><span>18,93</span></div>
+</div></div>
+</div>
+<div style="flex: 1; min-width: 0; overflow-y: auto; padding-right: 4px">
+<sc-if value="{{isUpload}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="border: 2px dashed #D8CBB6; border-radius: 22px; padding: 28px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; background: #FFFDF9">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7A5206" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6M9 16h3"></path></svg>
+<b style="font-size: 16px">Чек з Lidl, Continente або Pingo Doce</b>
+<span style="font-size: 13px; color: #76625A; line-height: 1.4">Фото паперового чека, скан або PDF з додатка. ШІ знайде дату, магазин і ціни, відсіє неїстівне.</span>
+</div>
+<button onClick="{{pick}}" style="height: 52px; border-radius: 16px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Сфотографувати чек</button>
+<button onClick="{{pick}}" style="height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Обрати файл (фото, PDF)</button>
+</div>
+</sc-if>
+<sc-if value="{{isParsed}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Магазин</div><div style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{stores}}" as="s" hint-placeholder-count="3"><button onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{s.bd}}; background: {{s.bg}}; color: {{s.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{s.label}}</button></sc-for></div></div>
+<label style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; font-weight: 700">Дата чека<input type="date" value="{{dateVal}}" style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 14px; font-weight: 700; color: #2E1E1A"></label>
+<div style="font-size: 12px; line-height: 1.45; color: #6B4E1A; background: #FCEFC9; border-radius: 12px; padding: 8px 10px">Ціна оновлюється, лише якщо чек новіший за останню відому покупку. Старіші чеки потрапляють тільки в історію цін.</div>
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Оновити ціни</div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column"><sc-for list="{{matched}}" as="m" hint-placeholder-count="4">
+<button role="checkbox" aria-checked="{{m.checked}}" onClick="{{m.toggle}}" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left; opacity: {{m.op}}">
+<span style="flex: none; margin-top: 2px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid {{m.box}}; background: {{m.boxBg}}"></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">{{m.raw}}</span><b style="display: block; font-size: 14px">{{m.name}}</b><span style="font-size: 12px; color: {{m.noteC}}">{{m.note}}</span></span>
+<span style="text-align: right; white-space: nowrap"><span style="display: block; font-size: 13px; color: #76625A">{{m.from}} → <b style="color: #2E1E1A">{{m.to}}</b></span><span style="font-size: 12px; font-weight: 800; color: {{m.dc}}">{{m.d}}</span></span>
+</button>
+</sc-for></div>
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Нові продукти</div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column"><sc-for list="{{fresh}}" as="n" hint-placeholder-count="2">
+<button role="checkbox" aria-checked="{{n.checked}}" onClick="{{n.toggle}}" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left">
+<span style="flex: none; margin-top: 2px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid {{n.box}}; background: {{n.boxBg}}"></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">{{n.raw}}</span><b style="display: block; font-size: 14px">{{n.name}}</b></span>
+<b style="font-size: 14px">{{n.price}}</b>
+</button>
+</sc-for></div>
+<button onClick="{{toggleSkip}}" style="display: flex; justify-content: space-between; align-items: center; height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #F1E8D8; color: #2E1E1A; font: inherit; font-size: 14px; font-weight: 700"><span>Пропущено {{skipCount}} — не для тортів</span><span style="font-weight: 800">{{skipLabel}}</span></button>
+<sc-if value="{{showSkip}}" hint-placeholder-val="{{ false }}"><div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column"><sc-for list="{{skipped}}" as="k" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid #F1E8D8"><span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #2E1E1A">{{k.raw}}</span><span style="font-size: 12px; color: #76625A">{{k.why}}</span></span><button onClick="{{k.move}}" style="height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-size: 12px; font-weight: 800">Це інгредієнт</button></div>
+</sc-for></div></sc-if>
+<div style="display: flex; gap: 8px">
+<a href="TabletShopping.dc.html" style="flex: 1; height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Скасувати</a>
+<button onClick="{{apply}}" style="flex: 2; height: 52px; border-radius: 16px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">{{applyLabel}}</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="background: #E3EFE4; border-radius: 18px; padding: 16px; color: #1F4A2E; font-size: 14px; line-height: 1.45"><b style="display: block; font-size: 16px; margin-bottom: 4px">Готово ✓</b>{{doneText}}</div>
+<a href="TabletPrices.dc.html" style="height: 50px; border-radius: 16px; background: #2E1E1A; color: #FBF6EC; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Відкрити всі ціни</a>
+<button onClick="{{again}}" style="height: 50px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Завантажити ще один чек</button>
+</div>
+</sc-if>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { step: 'upload', store: 1, date: '2026-12-08', upd: { 0: true, 2: true, 3: true }, add: { 0: true }, moved: {}, showSkip: false, applied: false }; }
+  renderVals() {
+    const s = this.state;
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const stores = ['Lidl', 'Continente', 'Pingo Doce'];
+    const M = [
+      ['NATAS 35% UHT 200ML', 'Вершки 35% · 200 мл', 1.19, 1.25, 'Lidl, 02.12', true],
+      ['MANTEIGA S/SAL 250G', 'Масло вершкове 82% · 250 г', 2.59, 2.79, 'Lidl, 09.12', false],
+      ['MASCARPONE 250G', 'Маскарпоне · 250 г', 1.79, 1.99, 'Lidl, 25.11', true],
+      ['OVOS M CL.A 12UN', 'Яйця · 10 шт (перераховано з 12)', 2.74, 2.66, 'Lidl, 09.12', true]
+    ];
+    const N = [['AMENDOA LAMINADA 100G', 'Мигдальні пелюстки · 100 г', 1.89], ['ACUCAR EM PO 500G', 'Цукрова пудра · 500 г', 0.99]];
+    const S = [['DETERG. LOICA 1L', 'побутова хімія'], ['PAPEL COZINHA X2', 'господарські товари'], ['IOGURTE GREGO 4UN', 'не використовується в рецептах'], ['PAO DE FORMA', 'не використовується в рецептах'], ['SACO REUTILIZ.', 'пакет']];
+    const newer = (i) => M[i][5];
+    let nUpd = 0, nAdd = 0;
+    const matched = M.map((m, i) => {
+      const can = newer(i), on = can && !!s.upd[i];
+      if (on) nUpd++;
+      const d = m[3] - m[2];
+      return { raw: m[0], name: m[1], from: eur(m[2]), to: eur(m[3]), d: (d > 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(d / m[2] * 100)) + '%', dc: d > 0 ? '#8F2733' : '#2F5C3E',
+        note: can ? 'остання ціна: ' + m[4] : 'чек старіший за ' + m[4] + ' — піде лише в історію', noteC: can ? '#76625A' : '#7A5206',
+        can, checked: String(on), box: on ? '#2F5C3E' : '#D8CBB6', boxBg: on ? '#2F5C3E' : 'transparent', op: can ? 1 : 0.6,
+        toggle: () => can && this.setState({ upd: Object.assign({}, s.upd, { [i]: !s.upd[i] }) }) };
+    });
+    const allNew = N.concat(S.map((x, i) => s.moved[i] ? [x[0], 'Новий інгредієнт · вкажіть назву', 2.49] : null).filter(Boolean));
+    const fresh = allNew.map((n, i) => { const on = !!s.add[i]; if (on) nAdd++; return { raw: n[0], name: n[1], price: eur(n[2]), checked: String(on), box: on ? '#2F5C3E' : '#D8CBB6', boxBg: on ? '#2F5C3E' : 'transparent', toggle: () => this.setState({ add: Object.assign({}, s.add, { [i]: !s.add[i] }) }) }; });
+    const skipped = S.map((x, i) => ({ raw: x[0], why: x[1], hidden: !!s.moved[i], show: !s.moved[i], move: () => this.setState({ moved: Object.assign({}, s.moved, { [i]: true }), add: Object.assign({}, s.add, { [N.length + Object.keys(s.moved).length]: true }) }) })).filter((x) => x.show);
+    return {
+      isUpload: s.step === 'upload', isParsed: s.step === 'parsed' && !s.applied, isDone: s.applied,
+      pick: () => this.setState({ step: 'parsed' }),
+      stores: stores.map((n, i) => ({ label: n, on: String(s.store === i), bg: s.store === i ? '#2E1E1A' : '#FFFDF9', fg: s.store === i ? '#FBF6EC' : '#2E1E1A', bd: s.store === i ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ store: i }) })),
+      storeName: stores[s.store], dateVal: s.date, dateLabel: s.date.split('-').reverse().join('.'),
+      matched, fresh, skipped, skipCount: skipped.length, showSkip: s.showSkip, skipLabel: s.showSkip ? 'Сховати' : 'Показати',
+      toggleSkip: () => this.setState({ showSkip: !s.showSkip }),
+      applyLabel: 'Застосувати · ' + nUpd + ' ціни, ' + nAdd + ' нових',
+      apply: () => this.setState({ applied: true }),
+      doneText: 'Оновлено ' + nUpd + ' ціни, додано ' + nAdd + ' продукти. Чек ' + stores[s.store] + ' від ' + s.date.split('-').reverse().join('.') + ' збережено в історії цін.',
+      again: () => this.setState({ step: 'upload', applied: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -62,7 +62,7 @@
    "x": 2820,
    "y": 0,
    "w": 390,
-   "h": 1720,
+   "h": 1780,
    "title": "7 · Закупівлі Lidl",
    "is_interactive": true
   },
@@ -247,6 +247,38 @@
    "h": 900,
    "title": "Ноутбук · Сьогодні (1440 × 900)",
    "is_interactive": true
+  },
+  "Receipt.dc.html": {
+   "x": 7520,
+   "y": 0,
+   "w": 390,
+   "h": 1500,
+   "title": "Чек",
+   "is_interactive": true
+  },
+  "Prices.dc.html": {
+   "x": 7990,
+   "y": 0,
+   "w": 390,
+   "h": 1700,
+   "title": "Продукти і ціни",
+   "is_interactive": true
+  },
+  "TabletPrices.dc.html": {
+   "x": 2520,
+   "y": 4220,
+   "w": 1180,
+   "h": 820,
+   "title": "Планшет · Продукти і ціни",
+   "is_interactive": true
+  },
+  "TabletReceipt.dc.html": {
+   "x": 3780,
+   "y": 4220,
+   "w": 1180,
+   "h": 820,
+   "title": "Планшет · Чек",
+   "is_interactive": true
   }
  },
  "order": [
@@ -279,7 +311,11 @@
   "TabletRecipes.dc.html",
   "TabletClients.dc.html",
   "TabletSettings.dc.html",
-  "LaptopToday.dc.html"
+  "LaptopToday.dc.html",
+  "Receipt.dc.html",
+  "Prices.dc.html",
+  "TabletPrices.dc.html",
+  "TabletReceipt.dc.html"
  ],
  "notes": {
   "t1": {
@@ -287,7 +323,7 @@
    "y": -300,
    "text": "Телефон · 390 px",
    "kind": "title1",
-   "maxW": 7900
+   "maxW": 8450
   },
   "t2": {
    "x": 0,
