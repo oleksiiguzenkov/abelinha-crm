@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Продаж шматочками</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1760px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 20px 20px 110px">
+<div style="display: flex; align-items: center; gap: 12px"><a href="Orders.dc.html" aria-label="Назад" style="flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a><div style="flex: 1"><h1 style="margin: 0; font-family: Lora, serif; font-size: 26px; font-weight: 600">{{title}}</h1><div style="font-size: 13px; color: #76625A">{{date}}</div></div></div>
+<div style="height: 150px; border-radius: 20px; overflow: hidden"><img src="/_blob/553745f895569fd88ef5b079ec868971" alt="Наполеон" style="width: 100%; height: 100%; object-fit: cover"></div>
+<section aria-label="Шматочки" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><b style="font-size: 15px">Продано {{sold}} з {{total}}</b><span style="font-size: 13px; font-weight: 800; color: {{freeC}}">{{freeLabel}}</span></div>
+<div style="display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px"><sc-for list="{{slots}}" as="t" hint-placeholder-count="12"><span style="aspect-ratio: 1; border-radius: 8px; background: {{t.bg}}; border: 2px dashed {{t.bd}}"></span></sc-for></div>
+<div style="font-size: 11px; color: #76625A">Колір — канал покупця · пунктир — вільний шматочок</div>
+<sc-if value="{{over}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #F8E3E3"><span style="font-size: 13px; color: #6E1F28; font-weight: 700">{{overText}}</span><button onClick="{{fix}}" style="align-self: flex-start; height: 36px; padding: 0 12px; border-radius: 10px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-size: 13px; font-weight: 800">Збільшити торт</button></div></sc-if>
+</section>
+<sc-if value="{{hasPool}}" hint-placeholder-val="{{ true }}"><section style="background: #2E1E1A; color: #FBF6EC; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #F2C55C">ШІ знайшов у чатах</div><div style="font-size: 14px; line-height: 1.45">Ще 2 запити на шматочки з оголошення: Carla Matos — 2, John Miller — 1.</div><button onClick="{{addPool}}" style="align-self: flex-start; height: 38px; padding: 0 14px; border-radius: 12px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-size: 13px; font-weight: 800">Додати обох</button></section></sc-if>
+<section aria-label="Покупці" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 14px"><b style="font-size: 15px">Покупці</b><button onClick="{{addBuyer}}" style="height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-size: 13px; font-weight: 800">+ Покупець</button></div>
+<sc-for list="{{buyers}}" as="b" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid #F1E8D8; box-shadow: inset 3px 0 0 {{b.c}}">
+<span style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.name}}</b><span style="font-size: 12px; color: #76625A">{{b.grams}} · {{b.sum}}</span></span>
+<button onClick="{{b.minus}}" aria-label="{{b.minusAria}}" style="width: 32px; height: 32px; border-radius: 10px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 17px">−</button>
+<b style="min-width: 18px; text-align: center">{{b.q}}</b>
+<button onClick="{{b.plus}}" aria-label="{{b.plusAria}}" style="width: 32px; height: 32px; border-radius: 10px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 17px">+</button>
+<button onClick="{{b.togglePaid}}" aria-pressed="{{b.paid}}" style="width: 82px; height: 32px; border-radius: 999px; border: 0; background: {{b.paidBg}}; color: {{b.paidFg}}; font: inherit; font-size: 12px; font-weight: 800">{{b.paidLabel}}</button>
+</div>
+</sc-for>
+</section>
+<section style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">Вага торта</span><span style="display: flex; align-items: center; gap: 8px"><button onClick="{{kgMinus}}" aria-label="Менше на 200 г" style="width: 40px; height: 40px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 20px">−</button><b style="min-width: 70px; text-align: center; font-family: Lora, serif; font-size: 20px">{{kgLabel}}</b><button onClick="{{kgPlus}}" aria-label="Більше на 200 г" style="width: 40px; height: 40px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 20px">+</button></span></div>
+<div style="display: flex; align-items: center; justify-content: space-between"><span style="font-size: 14px; font-weight: 700">Шматочок</span><div role="radiogroup" aria-label="Вага шматочка" style="display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #F1E8D8"><sc-for list="{{sws}}" as="w" hint-placeholder-count="3"><button role="radio" aria-checked="{{w.on}}" onClick="{{w.pick}}" style="height: 34px; padding: 0 12px; border-radius: 9px; border: 0; background: {{w.bg}}; box-shadow: {{w.sh}}; font: inherit; font-size: 13px; font-weight: 800; color: #2E1E1A">{{w.label}}</button></sc-for></div></div>
+<div style="display: flex; align-items: center; justify-content: space-between"><span><b style="display: block; font-size: 14px">Ціна</b><span style="font-size: 12px; color: #76625A">{{priceHint}}</span></span><span style="display: flex; align-items: center; gap: 8px"><button onClick="{{priceMinus}}" aria-label="Дешевше на 0,50 €" style="width: 40px; height: 40px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 20px">−</button><b style="min-width: 70px; text-align: center; font-family: Lora, serif; font-size: 20px">{{priceLabel}}</b><button onClick="{{pricePlus}}" aria-label="Дорожче на 0,50 €" style="width: 40px; height: 40px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 20px">+</button></span></div>
+</section>
+<section style="background: #2E1E1A; color: #FBF6EC; border-radius: 20px; padding: 14px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div><div style="font-size: 12px; color: #D9C9B8">Виручка</div><div style="font-family: Lora, serif; font-size: 22px; font-weight: 600; color: #F2C55C">{{revenue}}</div></div>
+<div><div style="font-size: 12px; color: #D9C9B8">Оплачено</div><div style="font-weight: 800; font-size: 18px">{{paidSum}}</div></div>
+<div><div style="font-size: 12px; color: #D9C9B8">Собівартість</div><div style="font-weight: 800; font-size: 18px">{{cost}}</div></div>
+<div><div style="font-size: 12px; color: #D9C9B8">Прибуток</div><div style="font-weight: 800; font-size: 18px; color: #9BD3A6">{{profit}}</div></div>
+</section>
+<div style="display: flex; gap: 8px">
+<a href="Chats.dc.html" style="flex: 1; height: 50px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center">Оголошення в чат</a>
+<a href="CloseOrder.dc.html" style="flex: 1; height: 50px; border-radius: 16px; background: #2E1E1A; color: #FBF6EC; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center">Закрити продаж</a>
+</div>
+</div>
+<div style="position: absolute; left: 0; bottom: 0"><dc-import name="TabBar" active="orders" hint-size="390px,84px"></dc-import></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1760}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const TG = '#2B7BB9', WA = '#1F8A4C', IG = '#C13584';
+    this.state = { kg: 2.4, sw: 200, price: 7, poolAdded: false,
+      buyers: [['Sofia Almeida', WA, 2, true], ['Maria Santos', TG, 1, true], ['Beatriz Lopes', IG, 3, false], ['Олена Коваль', WA, 2, true], ['Ірина Петренко', TG, 1, false]] };
+  }
+  renderVals() {
+    const s = this.state, TG = '#2B7BB9', WA = '#1F8A4C';
+    const eur = (v) => v.toFixed(2).replace('.', ',') + ' €';
+    const total = Math.floor(s.kg * 1000 / s.sw);
+    let sold = 0, paidSum = 0;
+    s.buyers.forEach((b) => { sold += b[2]; if (b[3]) paidSum += b[2] * s.price; });
+    const free = total - sold, over = sold > total;
+    const upd = (i, f) => this.setState({ buyers: s.buyers.map((b, j) => j === i ? f(b.slice()) : b) });
+    const buyers = s.buyers.map((b, i) => ({
+      name: b[0], c: b[1], q: b[2], sum: eur(b[2] * s.price), grams: b[2] * s.sw + ' г',
+      paidLabel: b[3] ? 'Оплачено' : 'Чекаємо', paidBg: b[3] ? '#E3EFE4' : '#F8E3E3', paidFg: b[3] ? '#2F5C3E' : '#8F2733', paid: String(b[3]),
+      togglePaid: () => upd(i, (x) => { x[3] = !x[3]; return x; }),
+      minus: () => b[2] > 1 ? upd(i, (x) => { x[2]--; return x; }) : this.setState({ buyers: s.buyers.filter((_, j) => j !== i) }),
+      plus: () => upd(i, (x) => { x[2]++; return x; }),
+      minusAria: 'Менше шматочків для ' + b[0], plusAria: 'Більше шматочків для ' + b[0]
+    }));
+    const slots = [];
+    let k = 0;
+    s.buyers.forEach((b) => { for (let j = 0; j < b[2]; j++) slots.push({ bg: k++ < total ? b[1] : '#A8323E', bd: 'transparent' }); });
+    for (let j = sold; j < total; j++) slots.push({ bg: 'transparent', bd: '#C9B89F' });
+    const revenue = sold * s.price, cost = s.kg * 7.9 + 0.4 * s.kg / 2.4 + sold * 0.3;
+    const needKg = Math.ceil(sold * s.sw / 100) / 10;
+    return {
+      title: 'Наполеон шматочками', date: 'сб 19.12 · видача 12:00–18:00',
+      kgLabel: s.kg.toFixed(1).replace('.', ',') + ' кг', kgMinus: () => this.setState({ kg: Math.max(0.6, Math.round((s.kg - 0.2) * 10) / 10) }), kgPlus: () => this.setState({ kg: Math.round((s.kg + 0.2) * 10) / 10 }),
+      sws: [150, 200, 250].map((v) => ({ label: v + ' г', on: String(s.sw === v), bg: s.sw === v ? '#FFFDF9' : 'transparent', sh: s.sw === v ? '0 2px 6px rgba(46,30,26,.12)' : 'none', pick: () => this.setState({ sw: v, price: Math.round(35 * v / 1000 * 2) / 2 }) })),
+      priceLabel: eur(s.price), priceMinus: () => this.setState({ price: Math.max(1, s.price - 0.5) }), pricePlus: () => this.setState({ price: s.price + 0.5 }),
+      priceHint: 'за шматочок ' + s.sw + ' г · ' + eur(s.price / s.sw * 1000) + '/кг',
+      total, sold, free: Math.max(0, free), freeLabel: over ? 'перепродано на ' + (sold - total) : 'вільно ' + free,
+      freeC: over ? '#8F2733' : (free === 0 ? '#2F5C3E' : '#7A5206'),
+      over, fix: () => this.setState({ kg: needKg }), overText: 'Продано ' + sold + ' шматочків, а торт на ' + total + '. Збільшити торт до ' + needKg.toFixed(1).replace('.', ',') + ' кг?',
+      slots, buyers,
+      hasPool: !s.poolAdded, addPool: () => this.setState({ poolAdded: true, buyers: s.buyers.concat([['Carla Matos', TG, 2, false], ['John Miller', WA, 1, false]]) }),
+      revenue: eur(revenue), paidSum: eur(paidSum), cost: eur(cost), profit: eur(revenue - cost),
+      addBuyer: () => this.setState({ buyers: s.buyers.concat([['Новий покупець', '#76625A', 1, false]]) })
+    };
+  }
+}
+</script>
+</body>
+</html>

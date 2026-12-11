@@ -242,7 +242,7 @@
   },
   "LaptopToday.dc.html": {
    "x": 0,
-   "y": 5540,
+   "y": 6560,
    "w": 1440,
    "h": 900,
    "title": "Ноутбук · Сьогодні (1440 × 900)",
@@ -278,6 +278,38 @@
    "w": 1180,
    "h": 820,
    "title": "Планшет · Чек",
+   "is_interactive": true
+  },
+  "Merge.dc.html": {
+   "x": 8460,
+   "y": 0,
+   "w": 390,
+   "h": 1420,
+   "title": "Об'єднати замовлення",
+   "is_interactive": true
+  },
+  "SliceSale.dc.html": {
+   "x": 8930,
+   "y": 0,
+   "w": 390,
+   "h": 1760,
+   "title": "Продаж шматочками",
+   "is_interactive": true
+  },
+  "TabletMerge.dc.html": {
+   "x": 5040,
+   "y": 4220,
+   "w": 1180,
+   "h": 820,
+   "title": "Планшет · Об'єднати",
+   "is_interactive": true
+  },
+  "TabletSliceSale.dc.html": {
+   "x": 0,
+   "y": 5240,
+   "w": 1180,
+   "h": 820,
+   "title": "Планшет · Продаж шматочками",
    "is_interactive": true
   }
  },
@@ -315,7 +347,11 @@
   "Receipt.dc.html",
   "Prices.dc.html",
   "TabletPrices.dc.html",
-  "TabletReceipt.dc.html"
+  "TabletReceipt.dc.html",
+  "Merge.dc.html",
+  "SliceSale.dc.html",
+  "TabletMerge.dc.html",
+  "TabletSliceSale.dc.html"
  ],
  "notes": {
   "t1": {
@@ -323,7 +359,7 @@
    "y": -300,
    "text": "Телефон · 390 px",
    "kind": "title1",
-   "maxW": 8450
+   "maxW": 9390
   },
   "t2": {
    "x": 0,
@@ -334,7 +370,7 @@
   },
   "t3": {
    "x": 0,
-   "y": 5240,
+   "y": 6260,
    "text": "Ноутбук · 1440 × 900 — та сама розкладка, що й на планшеті, ширші колонки",
    "kind": "title1",
    "maxW": 4000
