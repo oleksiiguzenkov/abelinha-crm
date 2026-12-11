@@ -87,6 +87,11 @@ export function channelTag(id: string | null, extra?: string): Raw {
 export function cakeThumb(url: string | null | undefined, alt: string, cls = ''): Raw {
   return html`<img class="thumb ${cls}" src="${cakePhoto(url)}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`;
 }
+/** A product photo: only a downloaded local file is shown (never an outside URL); otherwise the initials tile. */
+export function productThumb(url: string | null | undefined, name: string, cls = 'sm'): Raw {
+  if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${url}" alt="" loading="lazy" width="56" height="56">`;
+  return html`<span class="thumb ini ${cls}" aria-hidden="true">${name.slice(0, 2).toUpperCase()}</span>`;
+}
 export function statusChip(s: Status): Raw {
   const kind = s === 'closed' || s === 'ready' || s === 'issued' ? 'ok' : s === 'cancelled' ? 'alert' : s === 'prepaid' ? 'warn' : '';
   return chip(STATUS_LABEL[s], kind);

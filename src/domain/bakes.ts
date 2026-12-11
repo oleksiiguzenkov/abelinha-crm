@@ -5,7 +5,7 @@ import { tx } from '../db/index.ts';
 import { DomainError, getCake } from './catalog.ts';
 import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote } from './pricing.ts';
-import { createOrder, getOrder, mustOrder, orderQuote, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
+import { createOrder, getOrder, mustOrder, orderQuote, weightPriceCents, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
 import { isOpen } from './orderStates.ts';
 import { isValidDate, isValidTime, daysBetween } from '../lib/time.ts';
 import { eur, kg } from '../lib/money.ts';
@@ -16,7 +16,7 @@ export const RESERVES = [0, 2, 4, 6];
 export interface Bake {
   id: number; cake_id: number | null; cake_name: string; unit: 'kg' | 'piece'; mode: 'single' | 'shared' | 'slices';
   weight_g: number | null; qty: number | null; real_weight_g: number | null; due_date: string; due_time: string; due_time_end: string | null;
-  slice_g: number; slice_price_cents: number; reserve_slices: number; oven_minutes: number | null; status: 'open' | 'closed' | 'cancelled';
+  slice_g: number; kg_price_cents: number; reserve_slices: number; oven_minutes: number | null; status: 'open' | 'closed' | 'cancelled';
   final_cost_cents: number | null; snapshot: string | null; closed_at: number | null; weight_asks: number; created_at: number; updated_at: number; version: number;
 }
 
@@ -39,9 +39,9 @@ function orderEvent(db: DB, orderId: number, at: number, kind: string, text: str
   db.prepare('INSERT INTO order_events(order_id, at, kind, text) VALUES (?,?,?,?)').run(orderId, at, kind, text);
 }
 
-/** Default slice price: €/kg × slice weight, rounded to 0,50 € (A107). */
-export function defaultSlicePrice(pricePerKgCents: number, sliceG: number): number {
-  return Math.round((pricePerKgCents * sliceG) / 1000 / 50) * 50;
+/** Slices have no price of their own (request 3): N slices cost N × slice g × €/kg, rounded once to the cent. */
+export function slicesCents(slices: number, sliceG: number, kgPriceCents: number): number {
+  return weightPriceCents(slices * sliceG, kgPriceCents);
 }
 
 /** Slots a line occupies: N slices, or its weight in slices. */
@@ -82,7 +82,7 @@ export function bakeSummary(db: DB, b: Bake, settings?: Settings): BakeSummary {
     ? { neededG: Math.ceil((soldSlices * b.slice_g) / 100) * 100, text: `Продано ${soldSlices} з ${totalSlices} шматочків — потрібно ${kg(Math.ceil((soldSlices * b.slice_g) / 100) * 100)}` } : null;
   return {
     bake: b, lines, quote: q, costCents, containersCents, revenueCents, profitCents: revenueCents - costCents, totalSlices, soldSlices, freeSlices,
-    unsoldCents: b.mode === 'slices' ? freeSlices * b.slice_price_cents : 0, paidCents, oversell,
+    unsoldCents: b.mode === 'slices' ? slicesCents(freeSlices, b.slice_g, b.kg_price_cents) : 0, paidCents, oversell,
   };
 }
 function lineRevenue(db: DB, o: Order, s: Settings): number {
@@ -101,7 +101,7 @@ function checkBakeWeight(g: unknown, field = 'weight'): number {
 }
 
 // ---- slice sale (A107, A108, A113)
-export interface SliceBakeInput { cakeId: number; weightG: number; sliceG?: number; slicePriceCents?: number | null; dueDate: string; dueTime: string; dueTimeEnd?: string | null }
+export interface SliceBakeInput { cakeId: number; weightG: number; sliceG?: number; dueDate: string; dueTime: string; dueTimeEnd?: string | null }
 export function createSliceBake(db: DB, i: SliceBakeInput, ctx: Ctx): number {
   return tx(db, () => {
     const s = ctx.settings ?? getSettings(db);
@@ -112,13 +112,13 @@ export function createSliceBake(db: DB, i: SliceBakeInput, ctx: Ctx): number {
     checkBakeWeight(i.weightG);
     const sliceG = i.sliceG ?? s.sliceGDefault;
     if (!SLICE_SIZES.includes(sliceG)) throw new DomainError('slice', 'Шматочок 150, 200 або 250 г', 400, 'sliceG');
-    const price = i.slicePriceCents ?? defaultSlicePrice(cake.price_cents, sliceG);
-    if (!Number.isInteger(price) || price <= 0 || price > 100000) throw new DomainError('slice_price', 'Вкажіть ціну шматочка', 400, 'slicePrice');
+    const price = cake.price_cents; // the cake's €/kg at creation (O3)
+    if (!Number.isInteger(price) || price <= 0) throw new DomainError('kg_price', 'У торта немає ціни за кг — вкажіть її в рецепті', 409, 'cakeId');
     if (!isValidDate(i.dueDate) || daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date', 'Вкажіть дату видачі (не в минулому)', 400, 'dueDate');
     if (!isValidTime(i.dueTime) || (i.dueTimeEnd && (!isValidTime(i.dueTimeEnd) || i.dueTimeEnd < i.dueTime))) throw new DomainError('time', 'Вкажіть час видачі, напр. 12:00–18:00', 400, 'dueTime');
-    const id = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, due_date, due_time, due_time_end, slice_g, slice_price_cents, created_at, updated_at)
+    const id = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, due_date, due_time, due_time_end, slice_g, kg_price_cents, created_at, updated_at)
       VALUES (?,?,'kg','slices',?,?,?,?,?,?,?,?)`).run(cake.id, cake.name, i.weightG, i.dueDate, i.dueTime, i.dueTimeEnd ?? null, sliceG, price, ctx.now, ctx.now).lastInsertRowid);
-    bakeEvent(db, id, ctx.now, 'created', `продаж шматочками: ${kg(i.weightG)}, шматочок ${sliceG} г по ${eur(price)}.`);
+    bakeEvent(db, id, ctx.now, 'created', `продаж шматочками: ${kg(i.weightG)}, шматочок ${sliceG} г, ${eur(price)}/кг (${eur(slicesCents(1, sliceG, price))} за шматочок).`);
     return id;
   });
 }
@@ -133,7 +133,7 @@ export function addSliceLine(db: DB, bakeId: number, i: SliceLineInput, ctx: Ctx
     if (!b.cake_id) throw new DomainError('cake_missing', 'Торт не знайдено', 409);
     const r = createOrder(db, { cakeId: b.cake_id, weightG: i.slices * b.slice_g, dueDate: b.due_date, dueTime: b.due_time, clientId: i.clientId ?? null, clientName: i.clientName, chatId: i.chatId ?? null },
       { ...ctx, today: daysBetween(ctx.today, b.due_date) < 0 ? b.due_date : ctx.today, source: i.source ?? 'manual', proposalId: i.proposalId ?? null,
-        attach: { bakeId, saleKind: 'slices', slices: i.slices, unitPriceCents: b.slice_price_cents } });
+        attach: { bakeId, saleKind: 'slices', slices: i.slices, unitPriceCents: b.kg_price_cents } });
     if (!r.existed) bakeEvent(db, bakeId, ctx.now, 'line', `покупець +${i.slices} шм. (замовлення #${r.id}).`);
     const sum = bakeSummary(db, mustBake(db, bakeId), ctx.settings);
     return { orderId: r.id, warning: sum.oversell?.text ?? null };
@@ -154,8 +154,8 @@ export function setLineSlices(db: DB, orderId: number, slices: number, ctx: Ctx)
   });
 }
 
-/** Edit weight, slice size, slice price, reserve, window. Unpaid open slice lines follow a new slice price. */
-export function updateBake(db: DB, bakeId: number, p: { weightG?: number; sliceG?: number; slicePriceCents?: number; reserve?: number; dueDate?: string; dueTime?: string; dueTimeEnd?: string | null }, version: number, ctx: Ctx): Bake {
+/** Edit weight, slice size, reserve, window. Slice lines follow a new slice size by weight (N × g × €/kg). */
+export function updateBake(db: DB, bakeId: number, p: { weightG?: number; sliceG?: number; reserve?: number; dueDate?: string; dueTime?: string; dueTimeEnd?: string | null }, version: number, ctx: Ctx): Bake {
   return tx(db, () => {
     const b = mustBake(db, bakeId);
     if (b.version !== version) throw new DomainError('stale', 'Випічку змінено на іншому пристрої. Оновіть сторінку.', 409);
@@ -164,19 +164,16 @@ export function updateBake(db: DB, bakeId: number, p: { weightG?: number; sliceG
     const weight = p.weightG !== undefined ? checkBakeWeight(p.weightG) : b.weight_g;
     const sliceG = p.sliceG ?? b.slice_g;
     if (!SLICE_SIZES.includes(sliceG)) throw new DomainError('slice', 'Шматочок 150, 200 або 250 г', 400, 'sliceG');
-    const price = p.slicePriceCents ?? b.slice_price_cents;
-    if (!Number.isInteger(price) || price <= 0 || price > 100000) throw new DomainError('slice_price', 'Вкажіть ціну шматочка', 400, 'slicePrice');
     const reserve = p.reserve ?? b.reserve_slices;
     if (!RESERVES.includes(reserve)) throw new DomainError('reserve', 'Запас 0, 2, 4 або 6 шматочків', 400, 'reserve');
     const due = p.dueDate ?? b.due_date; const t = p.dueTime ?? b.due_time; const te = p.dueTimeEnd !== undefined ? p.dueTimeEnd : b.due_time_end;
     if (!isValidDate(due) || !isValidTime(t) || (te && !isValidTime(te))) throw new DomainError('date', 'Перевірте дату й час', 400, 'dueDate');
-    db.prepare(`UPDATE bakes SET weight_g = ?, slice_g = ?, slice_price_cents = ?, reserve_slices = ?, due_date = ?, due_time = ?, due_time_end = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
-      .run(weight, sliceG, price, reserve, due, t, te ?? null, ctx.now, bakeId);
-    if (sliceG !== b.slice_g) db.prepare("UPDATE orders SET weight_g = slices * ? WHERE bake_id = ? AND sale_kind = 'slices'").run(sliceG, bakeId);
-    if (price !== b.slice_price_cents) {
-      db.prepare("UPDATE orders SET unit_price_cents = ?, version = version + 1 WHERE bake_id = ? AND sale_kind = 'slices' AND prepaid_cents = 0 AND status IN ('new','in_work','ready')").run(price, bakeId);
+    db.prepare(`UPDATE bakes SET weight_g = ?, slice_g = ?, reserve_slices = ?, due_date = ?, due_time = ?, due_time_end = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .run(weight, sliceG, reserve, due, t, te ?? null, ctx.now, bakeId);
+    if (sliceG !== b.slice_g) {
+      db.prepare("UPDATE orders SET weight_g = slices * ?, version = version + 1, updated_at = ? WHERE bake_id = ? AND sale_kind = 'slices' AND status NOT IN ('closed','cancelled')").run(sliceG, ctx.now, bakeId);
     }
-    bakeEvent(db, bakeId, ctx.now, 'changed', `вага ${kg(weight ?? 0)}, шматочок ${sliceG} г по ${eur(price)}, запас ${reserve}.`);
+    bakeEvent(db, bakeId, ctx.now, 'changed', `вага ${kg(weight ?? 0)}, шматочок ${sliceG} г (${eur(slicesCents(1, sliceG, b.kg_price_cents))} за ${eur(b.kg_price_cents)}/кг), запас ${reserve}.`);
     return mustBake(db, bakeId);
   });
 }
@@ -218,8 +215,8 @@ export function mergeOrders(db: DB, ids: number[], o: MergeOpts, ctx: Ctx): { ba
     const s = ctx.settings ?? getSettings(db);
     const p = mergeCheck(db, ids, o, s);
     const cake = getCake(db, p.cakeId);
-    const price = defaultSlicePrice(cake?.price_cents ?? p.orders[0].unit_price_cents, p.sliceG);
-    const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, due_date, due_time, slice_g, slice_price_cents, reserve_slices, created_at, updated_at)
+    const price = cake?.price_cents ?? p.orders[0].unit_price_cents; // €/kg for later slice buyers
+    const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, due_date, due_time, slice_g, kg_price_cents, reserve_slices, created_at, updated_at)
       VALUES (?,?,'kg',?,?,?,?,?,?,?,?,?)`).run(p.cakeId, p.cakeName, o.mode, p.weightG, p.dueDate, p.dueTime, p.sliceG, price, o.mode === 'slices' ? o.reserve ?? 0 : 0, ctx.now, ctx.now).lastInsertRowid);
     for (const x of p.orders) {
       const old = x.bake_id;

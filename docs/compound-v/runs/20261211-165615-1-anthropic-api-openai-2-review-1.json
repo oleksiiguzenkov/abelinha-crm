@@ -1,0 +1,30 @@
+{
+  "snapshot": "6b5e0c06ee1a2580718416bae7a099cafd95ac5b",
+  "summary": "Ship. The change meets all four requests: OpenAI replaces Anthropic, lidl.pt photos work with owner control, slices are priced by weight only, and HEIC is converted to JPEG. Earlier F1–F5 are fixed: malformed multipart on photo and receipt uploads gives 400, malformed lidl tiles are skipped and find answers 303, migration 6 keeps past slice totals exactly, image downloads stop at about 5 MB and refuse private or non-Lidl hosts, and placeholder sk- keys are refused. HEIC is detected by magic bytes. On both upload routes every broken, truncated, oversized, ispe-less and AVIF case gave 400 or 415, never 500, and nothing that was not JPEG reached the AI. The full test suite passes. One pre-existing medium remains: two sibling multipart routes this change did not fix still return 500.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6 skipped: sessions and login unchanged by this change",
+    "7 skipped: no new personal-data store (product names/photos only)",
+    "8 skipped: no new identifiers or normalisers",
+    "9 skipped: single-owner app with no roles; unauthenticated and cross-origin calls to the new routes covered in probe 4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Sibling multipart routes still return 500 on a malformed body (voice -> OpenAI STT, ChatGPT import); the F1 fix covered only photo/receipt uploads",
+      "evidence": "src/web/routes/chats.ts:150-151 and src/web/routes/catalog.ts:350-351 call req.file()/toBuffer() outside the readUpload try/catch (catalog.ts:29-40). Probe: POST /chats/1/voice with 'multipart/form-data' and no boundary -> 500, garbage body -> 500; POST /more/import no boundary -> 500, garbage -> 500 (.review-probes/probe3.out). This bug predates the change: chats.ts is not in this diff. The voice route now feeds the new OpenAI transcription (A9), and R3/S7 ask the new 400 rule to reach its siblings.",
+      "reproduce": "cd /tmp/tmp.s9Krt3EI4T/tree && NODE_ENV=test bash scripts/n22.sh node --import tsx .review-probes/probe3.ts | grep 'no boundary\\|garbage'",
+      "file": "src/web/routes/chats.ts",
+      "line_start": 148,
+      "line_end": 153,
+      "confidence": 0.9,
+      "recommendation": "Route both handlers through readUpload (with their own size limits), so that a multipart parse error becomes a 400 field error, as on /receipts."
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 // Every screen renders for a logged-in owner, and the main flows work through HTTP (forms, redirects, persisted state).
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { web } from './webkit.ts';
+import { web, ORIGIN } from './webkit.ts';
 import { talk, AGREE } from './chatkit.ts';
 import { cakeId, withNapoleonRecipe, TODAY, NOW } from './helpers.ts';
 import { runChat } from '../src/domain/proposals.ts';
@@ -67,7 +68,7 @@ test('merge_and_slice_sale_via_http', async () => {
   const s = await w.post('/bakes', { cakeId: cake, weight: '2,4', sliceG: '200', slicePrice: '', dueDate: '2026-12-21', dueTime: '12:00', dueTimeEnd: '18:00' });
   assert.equal(s.status, 303);
   const sale = Number(/\/bakes\/(\d+)/.exec(s.location)![1]);
-  assert.equal(getBake(w.db, sale)!.slice_price_cents, 700);
+  assert.equal(getBake(w.db, sale)!.kg_price_cents, 3500);
   const add = await w.post(`/bakes/${sale}/lines`, { clientName: 'Rita', slices: '13' });
   assert.equal(add.status, 303); assert.match(add.location, /w=1/);
   const page = await w.get(add.location);
@@ -217,4 +218,255 @@ test('static css and js are linked by content hash and the service worker cache 
   // the worker carries the same build hash the server computed
   const { BUILD } = await import('../src/web/assets.ts');
   assert.ok(sw.body.includes(`"${BUILD}"`));
+});
+
+test('slice_forms_no_price_field', async () => {
+  const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
+  const form = await w.get(`/bakes/new?cake=${cake}`);
+  assert.equal(form.status, 200);
+  assert.doesNotMatch(form.body, /Ціна шматочка|name="slicePrice"/);
+  assert.match(form.body, /Ціна — лише за вагу: 35,00\s€\/кг × 200 г = 7,00\s€ за шматочок/);
+  const s = await w.post('/bakes', { cakeId: cake, weight: '2,4', sliceG: '150', slicePrice: '9,99', dueDate: '2026-12-21', dueTime: '12:00', dueTimeEnd: '18:00' });
+  assert.equal(s.status, 303);
+  const sale = Number(/\/bakes\/(\d+)/.exec(s.location)![1]);
+  assert.equal(getBake(w.db, sale)!.kg_price_cents, 3500, 'a posted slice price is ignored');
+  const page = await w.get(`/bakes/${sale}`);
+  assert.doesNotMatch(page.body, /Ціна шматочка|name="slicePrice"/);
+  assert.match(page.body, /35,00\s€\/кг · шматочок 150 г — 5,25\s€/);
+  const edit = await w.post(`/bakes/${sale}`, { version: getBake(w.db, sale)!.version, weight: '2,4', sliceG: '200', reserve: '0', slicePrice: '1' });
+  assert.equal(edit.status, 303);
+  assert.deepEqual([getBake(w.db, sale)!.slice_g, getBake(w.db, sale)!.kg_price_cents], [200, 3500]);
+  await w.post(`/bakes/${sale}/lines`, { clientName: 'Rita', slices: '2' });
+  assert.match((await w.get(`/bakes/${sale}`)).body, /2 шм\. · 14,00\s€/);
+});
+
+test('settings_models_editable', async () => {
+  const w = await web();
+  const page = await w.get('/more/settings');
+  assert.match(page.body, /Модель швидка/); assert.match(page.body, /value="gpt-6-luna"/);
+  assert.match(page.body, /Модель розумна/); assert.match(page.body, /value="gpt-6.2-sol"/);
+  assert.match(page.body, /Курс USD→EUR/);
+  const { getSettings } = await import('../src/domain/settings.ts');
+  const ok = await w.post('/more/settings', { modelFast: 'gpt-5.4-nano', modelSmart: 'gpt-6.1-terra', usdToEur: '0,95' });
+  assert.equal(ok.status, 303);
+  assert.deepEqual([getSettings(w.db).modelFast, getSettings(w.db).modelSmart, getSettings(w.db).usdToEur], ['gpt-5.4-nano', 'gpt-6.1-terra', 0.95]);
+  for (const bad of [{ modelFast: '' }, { modelSmart: 'gpt 6' }, { usdToEur: '0' }, { modelFast: 'x'.repeat(61) }] as Record<string, string>[]) {
+    const r = await w.post('/more/settings', bad);
+    assert.equal(r.status, 400, JSON.stringify(bad)); assert.match(r.body, /<title>Помилка/);
+  }
+  assert.deepEqual([getSettings(w.db).modelFast, getSettings(w.db).modelSmart, getSettings(w.db).usdToEur], ['gpt-5.4-nano', 'gpt-6.1-terra', 0.95], 'nothing saved on error');
+});
+
+// ---------- Product photos over HTTP (A29–A32, A34, A35, A50)
+async function photoKit() {
+  const { createProduct, getProduct } = await import('../src/domain/catalog.ts');
+  const w = await web();
+  const id = createProduct(w.db, { name: 'Масло', base_unit: 'g', pack_qty: 250, store: 'Lidl', price_cents: 249, price_date: '2026-12-01' }, NOW);
+  w.db.prepare("INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, 'Lidl', 'MANTEIGA S/SAL 250G', '2026-12-01')").run(id);
+  const upload = async (bytes: Buffer, filename = 'p.png', cookie = w.cookie) => {
+    const b = '----abw' + Math.random().toString(16).slice(2);
+    const payload = Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="photo"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), bytes, Buffer.from(`\r\n--${b}--\r\n`)]);
+    const r = await w.app.inject({ method: 'POST', url: `/prices/${id}/photo/upload`, headers: { cookie, origin: ORIGIN, 'content-type': `multipart/form-data; boundary=${b}` }, payload });
+    return { status: r.statusCode, body: r.body, location: String(r.headers.location ?? '') };
+  };
+  return { w, id, p: () => getProduct(w.db, id)!, upload };
+}
+const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+test('find_photo_button', async () => {
+  const { w, id, p } = await photoKit();
+  const page = await w.get(`/prices/${id}`);
+  assert.match(page.body, new RegExp(`action="/prices/${id}/photo/find"`));
+  assert.match(page.body, /Знайти фото на lidl\.pt/);
+  w.db.prepare('UPDATE products SET photo_off = 1 WHERE id = ?').run(id);
+  const r = await w.post(`/prices/${id}/photo/find`, {});
+  assert.equal(r.status, 303); assert.match(r.location, /t=photo_found/);
+  assert.deepEqual([p().photo_off, p().photo_source, p().lidl_title], [0, 'lidl', 'NOVA AÇORES Manteiga']);
+  assert.equal(w.lidlLog.urls[0], 'https://www.lidl.pt/q/search?q=manteiga%20sem%20sal');
+  const after = await w.get(`/prices/${id}`);
+  assert.match(after.body, new RegExp(`<img class="thumb prod lg" src="${p().photo_url}"`));
+  assert.match(after.body, /lidl\.pt: <a href="https:\/\/www\.lidl\.pt\/p\/nova-acores-manteiga\/p11511975" target="_blank" rel="noopener noreferrer" lang="pt">NOVA AÇORES Manteiga<\/a>/);
+  const img = await w.get(p().photo_url!);
+  assert.equal(img.status, 200, 'the stored photo is served from /media');
+  // a product that lidl.pt does not have: the answer says so and nothing is shown
+  const { createProduct } = await import('../src/domain/catalog.ts');
+  const other = createProduct(w.db, { name: 'Fermento', base_unit: 'g', pack_qty: 11, store: 'Continente', price_cents: 50 }, NOW);
+  const none = await w.post(`/prices/${other}/photo/find`, {});
+  assert.match(none.location, /t=photo_none/);
+  assert.match((await w.get(none.location.split('#')[0])).body, /На lidl\.pt такого товару не знайшлося/);
+});
+
+test('choose_candidate_only_from_list', async () => {
+  const { w, id, p } = await photoKit();
+  await w.post(`/prices/${id}/photo/find`, {});
+  const page = await w.get(`/prices/${id}`);
+  assert.match(page.body, /Це не той товар — інші результати \(5\)/);
+  const radios = [...page.body.matchAll(/<input type="radio" name="url" value="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(radios.length, 5);
+  assert.ok(radios.length <= 6);
+  const before = p();
+  const evil = await w.post(`/prices/${id}/photo/choose`, { url: 'https://www.lidl.pt/p/other/p999' });
+  assert.equal(evil.status, 400); assert.match(evil.body, /Цього товару немає в списку/);
+  const after = p();
+  assert.deepEqual([after.photo_url, after.lidl_url, after.lidl_title], [before.photo_url, before.lidl_url, before.lidl_title], 'nothing changes');
+  const r = await w.post(`/prices/${id}/photo/choose`, { url: 'https://www.lidl.pt/p/mimosa-manteiga-magra/p11511439' });
+  if (r.status !== 303) { const x = radios.find((u) => /mimosa/.test(u))!; assert.fail(`choose failed: ${r.status} (${x})`); }
+  assert.equal(p().lidl_title, 'MIMOSA Manteiga Magra');
+  assert.notEqual(p().photo_url, before.photo_url);
+  assert.match(p().photo_url!, /^\/media\/products\//);
+  const gone = await w.post('/prices/999999/photo/choose', { url: radios[0] });
+  assert.equal(gone.status, 404);
+});
+
+test('own_photo_wins_and_upload_limits', async () => {
+  const { w, id, p, upload } = await photoKit();
+  const MB8 = 8 * 1024 * 1024;
+  const big = Buffer.concat([PNG1, Buffer.alloc(MB8 + 1 - PNG1.length)]);
+  const r413 = await upload(big);
+  assert.equal(r413.status, 413); assert.match(r413.body, /Фото завелике — до 8 МБ/); assert.match(r413.body, /id="e-photo"/);
+  assert.equal(p().photo_url, null, 'nothing changed');
+  const r415 = await upload(Buffer.from('%PDF-1.7 not an image'), 'x.pdf');
+  assert.equal(r415.status, 415); assert.match(r415.body, /Підходять фото JPG, PNG або WebP/);
+  assert.equal(p().photo_url, null);
+  const exact = Buffer.concat([PNG1, Buffer.alloc(MB8 - PNG1.length)]);
+  const ok = await upload(exact);
+  assert.equal(ok.status, 303, 'exactly 8 MB is accepted');
+  const own = p().photo_url;
+  assert.equal(p().photo_source, 'own');
+  // «Знайти фото» and a candidate choice update only the Lidl match
+  const f = await w.post(`/prices/${id}/photo/find`, {});
+  assert.match(f.location, /t=photo_kept/);
+  assert.deepEqual([p().photo_url, p().photo_source, p().lidl_title], [own, 'own', 'NOVA AÇORES Manteiga']);
+  await w.post(`/prices/${id}/photo/choose`, { url: 'https://www.lidl.pt/p/mimosa-manteiga-magra/p11511439' });
+  assert.deepEqual([p().photo_url, p().lidl_title], [own, 'MIMOSA Manteiga Magra']);
+  // the worker never replaces it either
+  const { photoPass } = await import('../src/domain/productPhotos.ts');
+  const { LidlSite } = await import('../src/integrations/lidlSite.ts');
+  const { fixtureFetch } = await import('../src/integrations/lidlFixtures.ts');
+  await photoPass({ db: w.db, lidl: new LidlSite(w.db, fixtureFetch(), { now: () => NOW, sleep: async () => {} }), mediaDir: w.mediaDir, now: () => NOW + 30 * 86400_000 });
+  assert.equal(p().photo_url, own);
+  // «Без фото» removes it
+  const n = await w.post(`/prices/${id}/photo/none`, {});
+  assert.equal(n.status, 303);
+  assert.deepEqual([p().photo_url, p().photo_off], [null, 1]);
+});
+
+test('connections_shows_lidl_site_notice', async () => {
+  const w = await web({ lidlFetch: (async () => new Response('busy', { status: 503 })) as typeof fetch });
+  const { createProduct } = await import('../src/domain/catalog.ts');
+  const id = createProduct(w.db, { name: 'Manteiga', base_unit: 'g', pack_qty: 250, store: 'Lidl', price_cents: 249 }, NOW);
+  const before = await w.get('/more/connections');
+  assert.doesNotMatch(before.body, /lidl\.pt не відповідає/);
+  assert.match(before.body, /Фото з lidl\.pt/);
+  const r = await w.post(`/prices/${id}/photo/find`, {});
+  assert.match(r.location, /t=photo_error/);
+  const page = await w.get('/more/connections');
+  assert.match(page.body, /lidl\.pt не відповідає/);
+  assert.match(page.body, /Ціни, чеки й решта працюють як завжди/);
+  assert.equal((await w.get('/prices')).status, 200);
+  assert.equal((await w.get(`/prices/${id}`)).status, 200);
+});
+
+test('no_hotlinked_product_photos', async () => {
+  const { w, id } = await photoKit();
+  w.db.prepare("UPDATE products SET photo_url = 'https://img.lidlplus.example/m.png' WHERE id = ?").run(id);
+  for (const url of ['/prices', `/prices/${id}`]) {
+    const b = (await w.get(url)).body;
+    assert.doesNotMatch(b, /img\.lidlplus\.example/, url);
+    assert.doesNotMatch(b, /<img[^>]+src="https?:/, `${url}: no outside image`);
+  }
+  w.db.prepare("UPDATE products SET photo_url = '/media/products/1-abc.png' WHERE id = ?").run(id);
+  assert.match((await w.get('/prices')).body, /<img class="thumb prod sm" src="\/media\/products\/1-abc\.png"/);
+});
+
+test('photo_routes_guarded', async () => {
+  const { w, id, p, upload } = await photoKit();
+  for (const a of ['find', 'choose', 'none', 'upload']) {
+    const anon = await w.post(`/prices/${id}/photo/${a}`, {}, { cookie: '' });
+    assert.ok([401, 303].includes(anon.status), `${a} without a session: ${anon.status}`);
+    if (anon.status === 303) assert.match(anon.location, /\/login/);
+    const cross = await w.post(`/prices/${id}/photo/${a}`, {}, { origin: 'https://evil.example' });
+    assert.equal(cross.status, 403, `${a} cross-origin`);
+    const missing = await w.post(`/prices/999999/photo/${a}`, { url: 'x' });
+    assert.equal(missing.status, 404, `${a} unknown product`);
+    assert.ok([404, 405].includes((await w.get(`/prices/${id}/photo/${a}`)).status), `${a}: no GET route`);
+  }
+  assert.equal((await upload(PNG1, 'p.png', '')).status === 303 ? 'changed' : 'refused', 'refused');
+  assert.deepEqual([p().photo_url, p().photo_off, p().lidl_url], [null, 0, null], 'nothing changed');
+  assert.equal(w.lidlLog.urls.length, 0, 'no lidl.pt request was made');
+});
+
+// ---------- Review round 1 (F1, F2) and HEIC uploads (spec §4)
+const HEIC_FIXTURE = () => readFileSync(new URL('./fixtures/heic/small.heic', import.meta.url));
+async function rawPost(w: Awaited<ReturnType<typeof web>>, url: string, contentType: string, payload: Buffer | string) {
+  const r = await w.app.inject({ method: 'POST', url, headers: { cookie: w.cookie, origin: ORIGIN, 'content-type': contentType }, payload });
+  return { status: r.statusCode, body: r.body, location: String(r.headers.location ?? '') };
+}
+const multipart = (name: string, filename: string, bytes: Buffer) => {
+  const b = '----abwF' + Math.random().toString(16).slice(2);
+  return { type: `multipart/form-data; boundary=${b}`, body: Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${name}"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`), bytes, Buffer.from(`\r\n--${b}--\r\n`)]) };
+};
+
+test('malformed_multipart_is_a_field_error', async () => {
+  const { w, id, p } = await photoKit();
+  const cases: [string, string, string | Buffer][] = [
+    ['no boundary', 'multipart/form-data', 'garbage'],
+    ['garbage body', 'multipart/form-data; boundary=XYZ', Buffer.from('this is not multipart at all \u0000\u0001\u0002')],
+    ['cut off', 'multipart/form-data; boundary=XYZ', '--XYZ\r\nContent-Disposition: form-data; name="photo"; filename="a.png"\r\n\r\n\u0089PNG'],
+  ];
+  for (const [label, type, body] of cases) {
+    const r = await rawPost(w, `/prices/${id}/photo/upload`, type, body);
+    assert.ok(r.status < 500, `${label}: ${r.status}`);
+    if (r.status !== 303) { assert.equal(r.status, 400, label); assert.match(r.body, /id="e-photo"/, `${label}: a field error on the photo`); }
+  }
+  const r = await rawPost(w, '/receipts', 'multipart/form-data; boundary=XYZ', Buffer.from('nonsense'));
+  assert.equal(r.status, 400); assert.match(r.body, /id="e-file"/);
+  assert.equal((await rawPost(w, '/receipts', 'multipart/form-data', 'x')).status, 400);
+  assert.equal(p().photo_url, null, 'nothing was saved');
+});
+
+test('malformed_lidl_tile_no_500', async () => {
+  const enc = (v: unknown) => `<div data-grid-data="${JSON.stringify(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></div>`;
+  const page = '<section id="search-results">' + [null, { fullTitle: 123, canonicalUrl: '/p/x/p1', image: 'https://www.lidl.pt/assets/b.png' },
+    { fullTitle: 'NOVA AÇORES Manteiga', canonicalUrl: '/p/nova-acores-manteiga/p11511975', image: 'https://www.lidl.pt/assets/a.png', price: { packaging: { text: 9 } } }].map(enc).join('') + '</section>';
+  const { TINY_PNG } = await import('../src/integrations/lidlFixtures.ts');
+  const w = await web({ lidlFetch: (async (u: string) => new URL(String(u)).pathname.startsWith('/assets/') ? new Response(new Uint8Array(TINY_PNG), { status: 200 }) : new Response(page, { status: 200 })) as typeof fetch });
+  const id = createProduct(w.db, { name: 'Manteiga', base_unit: 'g', pack_qty: 250, store: 'Lidl', price_cents: 249 }, NOW);
+  const r = await w.post(`/prices/${id}/photo/find`, {});
+  assert.equal(r.status, 303); assert.match(r.location, /t=photo_found/);
+  const { getProduct } = await import('../src/domain/catalog.ts');
+  assert.equal(getProduct(w.db, id)!.lidl_title, 'NOVA AÇORES Manteiga');
+});
+
+test('heic_uploads_become_jpeg', async () => {
+  const { w, id, p } = await photoKit();
+  // product photo
+  const m = multipart('photo', 'IMG_0001.HEIC', HEIC_FIXTURE());
+  const r = await rawPost(w, `/prices/${id}/photo/upload`, m.type, m.body);
+  assert.equal(r.status, 303);
+  assert.match(p().photo_url!, /^\/media\/products\/.+\.jpg$/);
+  const stored = readFileSync(`${w.mediaDir}/products/${p().photo_url!.split('/').pop()}`);
+  assert.deepEqual([...stored.subarray(0, 3)], [0xff, 0xd8, 0xff], 'stored as JPEG');
+  assert.equal(p().photo_source, 'own');
+  // a broken HEIC: a field error, nothing changed
+  const before = p().photo_url;
+  const bad = multipart('photo', 'broken.heic', HEIC_FIXTURE().subarray(0, 300));
+  const rb = await rawPost(w, `/prices/${id}/photo/upload`, bad.type, bad.body);
+  assert.equal(rb.status, 400); assert.match(rb.body, /Не вдалося відкрити фото HEIC/); assert.match(rb.body, /id="e-photo"/);
+  assert.equal(p().photo_url, before);
+  // receipt: stored as .jpg and sent to the AI as image/jpeg
+  const seen: string[] = [];
+  const orig = w.ai.receipt.bind(w.ai);
+  w.ai.receipt = async (f, mime, products) => { seen.push(`${mime}:${f.subarray(0, 3).toString('hex')}`); return orig(f, mime, products); };
+  const rm = multipart('file', 'IMG_0002.HEIC', HEIC_FIXTURE());
+  const rr = await rawPost(w, '/receipts', rm.type, rm.body);
+  assert.equal(rr.status, 303);
+  assert.deepEqual(seen, ['image/jpeg:ffd8ff']);
+  const row = w.db.prepare('SELECT file_path FROM receipts ORDER BY id DESC LIMIT 1').get() as { file_path: string };
+  assert.match(row.file_path, /\.jpg$/);
+  assert.deepEqual([...readFileSync(`${w.mediaDir}/${row.file_path}`).subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  const rbad = multipart('file', 'broken.heic', HEIC_FIXTURE().subarray(0, 300));
+  const rbr = await rawPost(w, '/receipts', rbad.type, rbad.body);
+  assert.equal(rbr.status, 400); assert.match(rbr.body, /Не вдалося відкрити фото HEIC/);
+  assert.equal(seen.length, 1, 'a broken HEIC never reaches the AI');
 });

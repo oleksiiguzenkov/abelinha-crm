@@ -5,23 +5,35 @@ import { getSettings } from '../domain/settings.ts';
 import { notify } from '../domain/notify.ts';
 import { eur } from '../lib/money.ts';
 
-/** USD per million tokens (input, output), from the Anthropic price list cached 2026-11-03. */
-export const PRICES: Record<string, [number, number]> = {
-  'claude-haiku-5-5': [0.10, 0.50],
-  'claude-sonnet-5-5': [2, 10],
-  'claude-opus-5-5': [4, 20],
+/** USD per million tokens [input, cached input, output], from https://developers.openai.com/api/docs/pricing (read 2026-12-11, standard tier, ≤ 272K context). */
+export const PRICES: Record<string, [number, number, number]> = {
+  'gpt-6-luna': [0.10, 0.01, 0.50],
+  'gpt-6.1-terra': [1.00, 0.05, 5.00],
+  'gpt-6-sol': [2.00, 0.20, 10.00],
+  'gpt-6.1-sol': [2.00, 0.10, 10.00],
+  'gpt-6.2-sol': [2.00, 0.10, 10.00],
+  'gpt-6.2-astra': [8.00, 0.40, 40.00],
+  'gpt-6-astra': [10.00, 1.00, 50.00],
+  'gpt-5.6-luna': [0.20, 0.02, 1.20],
+  'gpt-5.6-terra': [2.00, 0.20, 12.00],
+  'gpt-5.4-mini': [0.75, 0.075, 4.50],
+  'gpt-5.4-nano': [0.20, 0.02, 1.25],
+  'gpt-4.1-mini': [0.40, 0.10, 1.60],
+  'gpt-4o-mini': [0.15, 0.075, 0.60],
 };
-export const USD_TO_EUR = 0.86;
+/** An unknown model (the owner may type any id in Settings) is charged at the dearest known rate: the warning comes early, never late. */
+const DEAREST = Object.values(PRICES).reduce((a, b) => (b[0] + b[2] > a[0] + a[2] ? b : a));
 
 export type Task = 'filter' | 'proposal' | 'reply' | 'translate' | 'receipt' | 'import' | 'history' | 'stt';
 
-export function costMicroEur(model: string, inTok: number, outTok: number): number {
-  const [pi, po] = PRICES[model] ?? PRICES['claude-opus-5-5'];
-  return Math.round(((inTok * pi + outTok * po) / 1e6) * USD_TO_EUR * 1e6);
+export function costMicroEur(model: string, inTok: number, outTok: number, usdToEur: number, cachedTok = 0): number {
+  const [pi, pc, po] = PRICES[model] ?? DEAREST;
+  const cached = Math.min(Math.max(0, cachedTok), inTok);
+  return Math.round((((inTok - cached) * pi + cached * pc + outTok * po) / 1e6) * usdToEur * 1e6);
 }
 
-export function recordUsage(db: DB, u: { task: Task; model: string; inputTokens: number; outputTokens: number; costMicroEur?: number; oneOff?: boolean }, now: number): void {
-  const cost = u.costMicroEur ?? costMicroEur(u.model, u.inputTokens, u.outputTokens);
+export function recordUsage(db: DB, u: { task: Task; model: string; inputTokens: number; outputTokens: number; cachedTokens?: number; costMicroEur?: number; oneOff?: boolean }, now: number): void {
+  const cost = u.costMicroEur ?? costMicroEur(u.model, u.inputTokens, u.outputTokens, getSettings(db).usdToEur, u.cachedTokens ?? 0);
   const month = monthOf(localDate(now));
   db.prepare('INSERT INTO ai_usage(at, month, task, model, input_tokens, output_tokens, cost_microeur, one_off) VALUES (?,?,?,?,?,?,?,?)')
     .run(now, month, u.task, u.model, u.inputTokens, u.outputTokens, cost, u.oneOff ? 1 : 0);

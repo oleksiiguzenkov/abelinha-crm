@@ -17,6 +17,7 @@ import { secretSet, secretGet, kvGet } from '../../domain/kv.ts';
 import { encrypt, sha256 } from '../../lib/crypto.ts';
 import { saveSubscription } from '../../jobs/push.ts';
 import { budgetState } from '../../ai/budget.ts';
+import { siteStatus } from '../../domain/productPhotos.ts';
 import { eur } from '../../lib/money.ts';
 import { ukDayShort, localTime, localDate } from '../../lib/time.ts';
 import { log } from '../../lib/log.ts';
@@ -146,7 +147,7 @@ ${button('Відкрити', { sm: true })}</form>`)}</div>` : empty('Спові
     const body = html`${topbar('Ще', { logo: true })}
 ${section('Робота', html`<div class="list">${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
 ${item('/receipts', 'receipt', 'Чеки', 'Завантажити чек, Lidl Plus')}${item('/clients', 'people', 'Клієнти', 'Нотатки, обʼєднання, експорт і стирання')}${item('/analytics', 'chart', 'Аналітика', 'Прибуток, торти, місяці')}</div>`)}
-${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus')}
+${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus, lidl.pt')}
 ${item('/more/import', 'book', 'Імпорт рецептів з ChatGPT', 'conversations.json з експорту')}${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}
 <div class="card hstack between" id="ai"><span><span class="label">ШІ цього місяця</span><br><strong class="num">${eur(b.spentCents)}</strong> <span class="muted">з ${eur(b.budgetCents)}</span></span>
 ${b.level === 'over100' ? chip(`перевищено на ${eur(b.overCents)}`, 'alert') : b.level === 'warn80' ? chip('80% бюджету', 'warn') : chip('у межах', 'ok')}</div>
@@ -176,6 +177,8 @@ ${f('priceRiseThresholdPct', 'Підказка підняти ціну, коли
 ${section('ШІ та канали', html`<div class="card pad stack" id="ai"><p style="margin:0">Цього місяця: <strong class="num">${eur(b.spentCents)}</strong> з ${eur(b.budgetCents)} · разові задачі ${eur(b.oneOffCents)}
 ${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.overCents)}`, 'alert')}` : ''}</p>
 ${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
+<div class="grid2">${f('modelFast', 'Модель швидка (пошук домовленостей)', s.modelFast, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6-luna' })}${f('modelSmart', 'Модель розумна (відповіді, чеки, імпорт)', s.modelSmart, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6.2-sol' })}</div>
+${f('usdToEur', 'Курс USD→EUR для підрахунку витрат', String(s.usdToEur).replace('.', ','), { hint: 'OpenAI рахує в доларах. 1 $ = … €' })}
 <div class="grid2">${f('igStandardHours', 'Instagram: звичайне вікно, год', s.igStandardHours)}${f('igHumanAgentDays', 'Instagram: HUMAN_AGENT, днів', s.igHumanAgentDays)}</div>
 <div class="grid2">${f('waDelayMinMs', 'WhatsApp: пауза від, мс', s.waDelayMinMs)}${f('waDelayMaxMs', 'WhatsApp: пауза до, мс', s.waDelayMaxMs)}</div></div>`)}
 ${button('Зберегти налаштування', { kind: 'primary', block: true })}</form>`;
@@ -192,6 +195,7 @@ ${button('Зберегти налаштування', { kind: 'primary', block: 
       ovenPreheatKwh: num('ovenPreheatKwh'), ovenKwhPerHour: num('ovenKwhPerHour'), tariffEurPerKwh: num('tariffEurPerKwh'), ovenClientMultiplier: num('ovenClientMultiplier'),
       weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
       weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
+      modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'),
       igStandardHours: num('igStandardHours'), igHumanAgentDays: num('igHumanAgentDays'), waDelayMinMs: num('waDelayMinMs'), waDelayMaxMs: num('waDelayMaxMs'),
     };
     for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
@@ -244,6 +248,7 @@ ${button('Змінити пароль', { kind: 'primary' })}<span class="small 
     const tg = login.get('telegram'); const wa = login.get('whatsapp');
     const qrSvg = wa?.qr ? raw(await QRCode.toString(wa.qr, { type: 'svg', margin: 1, width: 240 })) : null;
     const lidl = kvGet<{ status?: string; lastSync?: number } | null>(db, 'lidl', null);
+    const site = siteStatus(db);
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
     const tgStep = tg?.step ?? '';
     return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
@@ -266,7 +271,12 @@ ${st('instagram') === 'connected' ? postButton('/more/connections/instagram/disc
 ${section('Lidl Plus', html`<form method="post" action="/more/connections/lidl" class="card pad stack" id="lidl">
 <div class="between"><strong>Lidl Plus</strong>${lidl?.status === 'expired' ? chip('увійдіть знову', 'alert') : lidl?.status === 'ok' ? chip('працює', 'ok') : chip(secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'збережено' : 'не підключено')}</div>
 ${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Як отримати — див. OPERATOR.md. Якщо Lidl Plus не працює, ціни можна вводити вручну й з чеків.' })}
-${button('Зберегти', { kind: 'primary' })}</form>`)}`;
+${button('Зберегти', { kind: 'primary' })}</form>`)}
+${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site">
+<div class="between"><strong>Фото продуктів з lidl.pt</strong>${site?.status === 'error' ? chip('lidl.pt не відповідає', 'warn') : site?.status === 'ok' ? chip('працює', 'ok') : chip('ще не шукали')}</div>
+<p class="small muted" style="margin:0">${site?.status === 'error'
+    ? `lidl.pt не відповідає (${site.reason === 'layout' ? 'сайт змінився' : site.reason === 'blocked' ? 'сайт не пускає' : 'немає відповіді'}) — пошук фото на паузі до ${localTime(site.pausedUntil ?? site.at)}. Ціни, чеки й решта працюють як завжди.`
+    : 'Фото Lidl-продуктів шукаються на публічному сайті lidl.pt після кожного чека — не частіше одного запиту на секунду, без входу й без ваших даних.'}</p></div>`)}`;
   };
   app.get('/more/connections', async (req, reply) => sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', body: await connectionsPage(), toast: q(req).t })));
   const CH = /^(telegram|whatsapp|instagram)$/;
@@ -341,5 +351,5 @@ const LABELS: Record<string, string> = {
   packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата', ovenPreheatKwh: 'Розігрів', ovenKwhPerHour: 'Випікання',
   tariffEurPerKwh: 'Тариф', ovenClientMultiplier: 'Робота духовки', weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
   staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
-  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до',
+  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR',
 };

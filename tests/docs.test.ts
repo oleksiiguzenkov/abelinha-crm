@@ -32,3 +32,24 @@ test('operator_privacy_section', () => {
   assert.match(o, /\*\*English\*\*[\s\S]*erased[\s\S]*CNPD/);
   assert.match(o, /Data deletion requests/);
 });
+
+test('no_anthropic_dependency', () => {
+  const pkg = JSON.parse(read('package.json')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+  assert.equal(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).some((d) => /anthropic/i.test(d)), false);
+  assert.doesNotMatch(read('package-lock.json'), /@anthropic-ai/);
+  const walk = (d: URL): URL[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(new URL(`${e.name}/`, d)) : [new URL(e.name, d)]);
+  for (const f of walk(new URL('../src/', import.meta.url))) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /@anthropic-ai|ANTHROPIC_API_KEY/, f.pathname);
+});
+
+test('docs_name_openai_processor', () => {
+  const r = read('README.md'); const o = read('OPERATOR.md');
+  assert.match(r, /\| `OPENAI_API_KEY` \| yes \|/);
+  assert.doesNotMatch(r, /ANTHROPIC_API_KEY|Groq/);
+  assert.doesNotMatch(r, /\| `STT_API_KEY` \| yes/);
+  assert.doesNotMatch(o, /Anthropic|Groq/);
+  const record = o.slice(o.indexOf('Record of processing'), o.indexOf('Privacy notice for clients'));
+  assert.match(record, /OpenAI/); assert.match(record, /store: false/); assert.match(record, /30 days/); assert.match(record, /not used for training/);
+  assert.match(record, /Transfers outside the EU \| OpenAI \(USA\)[^|]*Standard Contractual Clauses/);
+  assert.match(o, /\*\*Português\*\*[\s\S]*IA \(OpenAI, EUA/);
+  assert.match(o, /\*\*English\*\*[\s\S]*AI assistant \(OpenAI, USA/);
+});

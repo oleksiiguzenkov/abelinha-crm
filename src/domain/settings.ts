@@ -27,12 +27,13 @@ export const SettingsSchema = z.object({
   igHumanAgentDays: z.number().min(0).max(30),
   waDelayMinMs: z.number().int().min(0).max(20000),
   waDelayMaxMs: z.number().int().min(0).max(30000),
-  sttEurPerMin: z.number().min(0).max(1),
+  sttUsdPerMin: z.number().min(0).max(1),
+  usdToEur: z.number().gt(0).max(10),
   sliceGDefault: z.number().int().min(50).max(1000),
   sliceContainerCents: z.number().int().min(0).max(10000),
   slicePrepayFull: z.boolean(),
-  modelFast: z.string().min(3).max(60),
-  modelSmart: z.string().min(3).max(60),
+  modelFast: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
+  modelSmart: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -62,12 +63,13 @@ export const DEFAULTS: Settings = {
   igHumanAgentDays: 7,
   waDelayMinMs: 1000,
   waDelayMaxMs: 3000,
-  sttEurPerMin: 0.002,
+  sttUsdPerMin: 0.0045, // gpt-transcribe, developers.openai.com/api/docs/pricing (2026-12-11)
+  usdToEur: 0.92, // ECB 2026-12-11: 1 EUR = 1.0820 USD
   sliceGDefault: 200,
   sliceContainerCents: 30,
   slicePrepayFull: true,
-  modelFast: 'claude-haiku-5-5',
-  modelSmart: 'claude-opus-5-5',
+  modelFast: 'gpt-6-luna',
+  modelSmart: 'gpt-6.2-sol',
 };
 
 export function getSettings(db: DB): Settings {

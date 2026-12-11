@@ -105,6 +105,20 @@
     }
   });
 
+  // Slice sale form: the price note follows the chosen cake and slice size (price is only by weight).
+  const note = document.getElementById('slice-price-note');
+  const noteForm = note && note.closest('form');
+  if (noteForm) {
+    const eur = (c) => (c / 100).toFixed(2).replace('.', ',') + '\u00a0€';
+    const upd = () => {
+      const o = noteForm.querySelector('select[name=cakeId] option:checked');
+      const kg = o && Number(o.getAttribute('data-kg'));
+      const g = Number((noteForm.querySelector('input[name=sliceG]:checked') || {}).value || 0);
+      if (kg && g) note.textContent = `Ціна — лише за вагу: ${eur(kg)}/кг × ${g} г = ${eur(Math.round(kg * g / 1000))} за шматочок.`;
+    };
+    noteForm.addEventListener('change', upd);
+  }
+
   // Weight stepper: ± 0,5 kg on the text field (the field keeps accepting typed values).
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-action="step"]');

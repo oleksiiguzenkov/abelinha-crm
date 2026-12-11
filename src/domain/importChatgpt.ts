@@ -39,7 +39,7 @@ export async function importChatgpt(db: DB, ai: AiClient, buf: Buffer, now: numb
         let pid = matchProduct(products, i.name);
         if (!pid) {
           pid = createProduct(db, { name: i.name.slice(0, 80), base_unit: i.unit, pack_qty: i.unit === 'pcs' ? 10 : 1000, store: 'Lidl', price_cents: null }, now);
-          products.push({ id: pid, name: i.name, base_unit: i.unit, pack_qty: 1, store: 'Lidl', price_cents: null, price_date: null, photo_url: null, group_name: 'Інше', not_bought: 0, aliases: '[]' });
+          products.push({ id: pid, name: i.name, base_unit: i.unit, pack_qty: 1, store: 'Lidl', price_cents: null, price_date: null, photo_url: null, group_name: 'Інше', not_bought: 0, aliases: '[]', photo_source: null, photo_off: 0, lidl_url: null, lidl_title: null, lidl_candidates: '[]', lidl_checked_at: null });
         }
         return { productId: pid, rawName: i.name, qty: i.qtyPerKg };
       });

@@ -1,4 +1,4 @@
-// Worker process: owns channel sessions, the outbox, the AI pipeline, reminders and push, retention, backups and the Lidl Plus sync.
+// Worker process: owns channel sessions, the outbox, the AI pipeline, reminders and push, retention, backups, the Lidl Plus sync and product photos.
 import { loadConfig, ConfigError } from './config.ts';
 import { openDb } from './db/index.ts';
 import { ensureChannels, setAdapter, unregisterChannel } from './channels/registry.ts';
@@ -6,10 +6,12 @@ import { startTelegram, startWhatsApp, type LiveCtx } from './channels/live.ts';
 import { InstagramAdapter } from './channels/adapters.ts';
 import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
 import { secretGet, kvGet, kvSet } from './domain/kv.ts';
-import { ClaudeAi } from './ai/client.ts';
+import { OpenAiClient } from './ai/openai.ts';
 import { webPushSender } from './jobs/push.ts';
 import { retention, createBackup, pruneBackups, uploadBackup } from './jobs/maintenance.ts';
 import { syncLidl, LidlPlusHttp } from './integrations/lidlPlus.ts';
+import { LidlSite } from './integrations/lidlSite.ts';
+import { photoPass } from './domain/productPhotos.ts';
 import { pass } from './pipeline.ts';
 import { pathsFor } from './paths.ts';
 import { deriveKey } from './lib/crypto.ts';
@@ -29,7 +31,7 @@ async function main() {
   const key = deriveKey(cfg.appSecret, 'secrets');
   const backupKey = deriveKey(cfg.appSecret, 'backup');
   ensureChannels(db);
-  const ai = new ClaudeAi(db, cfg, now);
+  const ai = new OpenAiClient(db, cfg, now);
   const push = await webPushSender({ publicKey: cfg.vapidPublic, privateKey: cfg.vapidPrivate, subject: cfg.vapidSubject });
   const live: LiveCtx = {
     db, config: cfg, key, now,
@@ -79,6 +81,13 @@ async function main() {
     db.prepare("INSERT INTO heartbeats(name, at) VALUES ('worker', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at").run(now());
   };
   setInterval(() => { void loop(); }, 5000);
+  // product photos from lidl.pt: at most 3 products a minute, never overlapping, failures pause it (productPhotos.ts)
+  const site = new LidlSite(db);
+  let photosBusy = false;
+  setInterval(() => {
+    if (photosBusy) return; photosBusy = true;
+    void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now }).catch((e) => log('photo_pass_failed', { err: errCode(e) })).finally(() => { photosBusy = false; });
+  }, 60_000);
   setInterval(() => { void daily(); }, 15 * 60_000);
   void loop(); void daily();
   log('worker_started', {});

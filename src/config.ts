@@ -9,7 +9,8 @@ export interface Config {
   publicOrigin: string;
   appSecret: string;
   sessionSecret: string;
-  anthropicKey: string;
+  openaiKey: string;
+  openaiBaseUrl: string;
   telegramApiId: number;
   telegramApiHash: string;
   sttApiKey: string;
@@ -37,6 +38,24 @@ function need(env: NodeJS.ProcessEnv, key: string, minLen = 1): string {
   return v;
 }
 
+/** An API key that is still a template after its `sk-` prefix (sk-xxxx…, sk-your-key-here, sk-proj-REPLACE_ME…) — refused in production (review F5). */
+export function placeholderApiKey(v: string): boolean {
+  const body = v.replace(/^sk-(?:proj-|svcacct-|admin-)?/i, '');
+  return /x{4,}|your|replace|key[-_ ]?here|change[-_ ]?me|placeholder|example|dummy|<|>|\.\.\./i.test(body) || /^[0_-]*$/.test(body);
+}
+function apiKey(env: NodeJS.ProcessEnv, key: string, minLen: number, mode: Config['env']): string {
+  const v = need(env, key, minLen);
+  if (mode === 'production' && placeholderApiKey(v)) throw new ConfigError(`${key} has a placeholder value`);
+  return v;
+}
+
+function baseUrl(env: NodeJS.ProcessEnv, key: string, def: string): string {
+  const v = (env[key] ?? '').trim().replace(/\/+$/, '');
+  if (!v) return def;
+  if (!/^https:\/\/[^\s/]+(\/\S*)?$/.test(v)) throw new ConfigError(`${key} must be an https URL`);
+  return v;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const mode = (env.NODE_ENV === 'test' ? 'test' : env.NODE_ENV === 'development' ? 'development' : 'production') as Config['env'];
   const fakes = env.ABELINHA_FAKES === '1';
@@ -49,6 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicOrigin = need(env, 'PUBLIC_ORIGIN');
   if (!/^https?:\/\/[^/]+$/.test(publicOrigin)) throw new ConfigError('PUBLIC_ORIGIN must be an origin like https://crm.abelinhafeliz.pt');
   if (mode === 'production' && !publicOrigin.startsWith('https://')) throw new ConfigError('PUBLIC_ORIGIN must be https in production');
+  const openaiKey = apiKey(env, 'OPENAI_API_KEY', 20, mode);
   return {
     env: mode,
     port: Number(env.PORT ?? 3000),
@@ -57,12 +77,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicOrigin,
     appSecret,
     sessionSecret,
-    anthropicKey: need(env, 'ANTHROPIC_API_KEY', 20),
+    openaiKey,
+    openaiBaseUrl: baseUrl(env, 'OPENAI_BASE_URL', 'https://api.openai.com/v1'),
     telegramApiId: apiId,
     telegramApiHash: need(env, 'TELEGRAM_API_HASH', 16),
-    sttApiKey: need(env, 'STT_API_KEY', 16),
-    sttBaseUrl: env.STT_BASE_URL ?? 'https://api.groq.com/openai/v1',
-    sttModel: env.STT_MODEL ?? 'whisper-large-v3',
+    // one key covers speech-to-text too; STT_* stay as optional overrides for another OpenAI-compatible endpoint
+    sttApiKey: env.STT_API_KEY?.trim() ? apiKey(env, 'STT_API_KEY', 16, mode) : openaiKey,
+    sttBaseUrl: baseUrl(env, 'STT_BASE_URL', 'https://api.openai.com/v1'),
+    sttModel: env.STT_MODEL?.trim() || 'gpt-transcribe',
     vapidPublic: need(env, 'VAPID_PUBLIC_KEY', 40),
     vapidPrivate: need(env, 'VAPID_PRIVATE_KEY', 20),
     vapidSubject: need(env, 'VAPID_SUBJECT'),

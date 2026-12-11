@@ -162,7 +162,7 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - `page()` shell: head, top bar, tab bar / rail, banners, toasts (`src/web/ui.ts`).
 - `button()` primary / secondary / danger / ghost; `fab()`.
 - `card()`, `section()` with an uppercase label, `chip()` ok / warn / alert / neutral.
-- `channelTag()` dot plus channel name; `cakeThumb()` photo with placeholder.
+- `channelTag()` dot plus channel name; `cakeThumb()` photo with placeholder. `productThumb()` product packshot: only a local `/media/` file, `object-fit: contain` on white with a hairline border (never cropped), initials tile when there is none; shown on phone too. Product page «Фото» card: thumb + lidl.pt title link, «Знайти фото на lidl.pt», «Без фото», a `<details>` «Це не той товар» with candidate pick-cards (`.cands`, text only — no outside images), and a `fileDrop` for the own photo.
 - `field()` label + input + inline error; `errorSummary()` focused on load; `moneyRow()` for price and cost lines.
 - `orderCard()` for lists; `aiPanel()` for proposals; `stepper()` for weight ±.
 - `dialogPage()` renders modals (new order, change, close, cancel) as a sheet on phone and a centred dialog on tablet.

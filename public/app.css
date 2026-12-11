@@ -631,7 +631,7 @@ ul.shop .pt { display: block; }
 .shop-r { display: flex; flex-direction: column; align-items: flex-end; gap: 0; flex: none; }
 .shop-r .btn.sm { min-height: 44px; padding: 0 8px; font-size: 12px; color: var(--sand-ink); }
 button.check[aria-pressed="false"] { border-color: var(--control-line); }
-@media (max-width: 480px) { ul.shop .thumb { display: none; } }
+@media (max-width: 480px) { ul.shop .thumb.ini { display: none; } ul.shop .thumb.prod { width: 44px; height: 44px; border-radius: 10px; } }
 .rangeform > * { min-width: 0; }
 .rangeform { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
 .rangeform .btn { grid-column: 1 / -1; }
@@ -690,3 +690,19 @@ button.check[aria-pressed="true"]::before { background-color: var(--honey); back
 html:has(.sticky-actions) { --bar-h: 150px; scroll-padding-bottom: calc(var(--tab) + var(--bar-h)); }
 @media (min-width: 768px) { html:has(.sticky-actions) { --bar-h: 104px; } }
 form:has(> .sticky-actions, .sticky-actions) :is(input, select, textarea, button, a, label) { scroll-margin-bottom: calc(var(--tab) + var(--bar-h, 0px)); }
+
+/* Product photos (lidl.pt packshots or the owner's own): the whole pack on white, never cropped */
+.thumb.prod { object-fit: contain; background: #fff; border: 1px solid var(--line-soft); padding: 3px; box-sizing: border-box; }
+.thumb.prod.lg { width: 120px; height: 120px; border-radius: 16px; padding: 6px; }
+.thumb.ini.lg { width: 120px; height: 120px; border-radius: 16px; font-size: 28px; }
+.prodphoto { display: flex; gap: 14px; align-items: flex-start; }
+.prodphoto .grow { min-width: 0; }
+.prodphoto .lidl-t { overflow-wrap: anywhere; }
+.cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cands label.pick { position: relative; margin: 0; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); background: var(--card); }
+.cands label.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.cands label.pick:has(input:focus-visible) { outline: 3px solid var(--honey); outline-offset: 2px; }
+.cands .thumb.prod { width: 100%; height: 110px; }
+.cands .small { overflow-wrap: anywhere; }
+.cands .chip { align-self: flex-start; }
+@media (max-width: 480px) { .prodphoto .thumb.lg { width: 88px; height: 88px; } .cands { grid-template-columns: 1fr 1fr; } }

@@ -86,7 +86,8 @@ export function getRecipeRow(db: DB, cakeId: number) {
 }
 
 // ---- products
-export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date: string | null; photo_url: string | null; group_name: string; not_bought: number; aliases: string }
+export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date: string | null; photo_url: string | null; group_name: string; not_bought: number; aliases: string;
+  photo_source: 'lidl' | 'own' | 'lidlplus' | null; photo_off: number; lidl_url: string | null; lidl_title: string | null; lidl_candidates: string; lidl_checked_at: number | null }
 export function getProduct(db: DB, id: number): Product | undefined { return db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Product | undefined; }
 export function listProducts(db: DB): Product[] { return db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all() as Product[]; }
 

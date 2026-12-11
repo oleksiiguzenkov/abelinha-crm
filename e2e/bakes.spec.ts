@@ -45,3 +45,25 @@ test('merge and slice sale', async ({ page }) => {
   await page.getByRole('button', { name: /Згенерувати оголошення/ }).click();
   await expect(page.getByLabel('Português')).toHaveValue(/fatia/);
 });
+
+test('slice sale priced by weight', async ({ page }) => {
+  await page.goto('/bakes/new');
+  // no slice price anywhere: the price is the cake's €/kg × slice weight
+  await expect(page.locator('main')).not.toContainText('Ціна шматочка');
+  await expect(page.locator('input[name=slicePrice]')).toHaveCount(0);
+  const v = await page.locator('select[name=cakeId] option', { hasText: 'Наполеон класичний' }).getAttribute('value');
+  await page.locator('#cake').selectOption(v!);
+  await page.getByLabel('Вага торта, кг').fill('3');
+  await page.locator('label', { hasText: '250 г' }).click();
+  await page.getByLabel('Дата').fill(isoIn(6));
+  await page.getByRole('button', { name: 'Створити продаж' }).click();
+  await expect(page).toHaveURL(/\/bakes\/\d+/);
+  await expect(page.locator('main')).toContainText(/35,00\s€\/кг · шматочок 250 г — 8,75\s€/);
+  await page.getByLabel('Клієнт').fill('Weight Buyer');
+  await page.getByLabel('Шматочків').fill('3');
+  await page.getByRole('button', { name: 'Додати', exact: true }).click();
+  // 3 × 250 g × 35 €/kg = 26,25 €
+  await expect(page.locator('main')).toContainText(/3 шм\. · 26,25\s€/);
+  await page.getByRole('button', { name: /Згенерувати оголошення/ }).click();
+  await expect(page.getByLabel('Português')).toHaveValue(/35,00 €\/kg: 250 g — 8,75 €/);
+});

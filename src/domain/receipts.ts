@@ -149,7 +149,7 @@ export function applyReceipt(db: DB, id: number, now: number): ApplyResult {
           .run(p.id, price, p.pack_qty, store, r.purchased_at, id, now, l.raw);
         remember.run(p.id, store, l.raw.trim(), r.purchased_at);
         const aliases = new Set(JSON.parse(p.aliases) as string[]); aliases.add(l.raw);
-        db.prepare("UPDATE products SET aliases = ?, photo_url = CASE WHEN photo_url IS NULL OR trim(photo_url) = '' THEN COALESCE(?, photo_url) ELSE photo_url END WHERE id = ?").run(JSON.stringify([...aliases].slice(-20)), l.photo_url, p.id);
+        db.prepare("UPDATE products SET aliases = ?, photo_url = CASE WHEN photo_off = 0 AND (photo_url IS NULL OR trim(photo_url) = '') THEN COALESCE(?, photo_url) ELSE photo_url END WHERE id = ?").run(JSON.stringify([...aliases].slice(-20)), l.photo_url, p.id);
         if (last === null || r.purchased_at > last) {
           db.prepare('UPDATE products SET price_cents = ?, price_date = ?, store = ? WHERE id = ?').run(price, r.purchased_at, store, p.id);
           res.updated++;

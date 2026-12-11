@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { DB } from '../db/index.ts';
 import type { Config } from '../config.ts';
 import type { AiClient } from '../ai/client.ts';
+import { LidlSite } from '../integrations/lidlSite.ts';
 import { clientIp, csrfOk, securityHeaders } from './security.ts';
 import { sessionFor, AuthError, type Session } from './auth.ts';
 import { DomainError } from '../domain/catalog.ts';
@@ -30,8 +31,10 @@ export interface AppDeps {
   db: DB; cfg: Config; ai: AiClient; paths: Paths; now?: () => number;
   /** called after a chat message is queued, so a dev/test process can drain the outbox at once */
   onQueued?: () => void;
+  /** lidl.pt client for «Знайти фото»; tests and fakes mode pass one that reads recorded pages */
+  lidl?: LidlSite;
 }
-export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean }
+export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean; lidl: LidlSite }
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -42,7 +45,7 @@ export const PUBLIC_ROUTES = new Set(['/login', '/login/code', '/login/recovery'
 export const FORM_LIMIT = 256 * 1024;
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { routeTable: { method: string; url: string }[] }> {
-  const ctx: Ctx = { ...deps, now: deps.now ?? Date.now, secretKey: deriveKey(deps.cfg.appSecret, 'secrets'), https: deps.cfg.publicOrigin.startsWith('https://') };
+  const ctx: Ctx = { ...deps, lidl: deps.lidl ?? new LidlSite(deps.db), now: deps.now ?? Date.now, secretKey: deriveKey(deps.cfg.appSecret, 'secrets'), https: deps.cfg.publicOrigin.startsWith('https://') };
   const app = Fastify({ logger: false, bodyLimit: FORM_LIMIT, trustProxy: false, return503OnClosing: true, routerOptions: { ignoreTrailingSlash: true } }) as unknown as FastifyInstance & { routeTable: { method: string; url: string }[] };
   const routeTable: { method: string; url: string }[] = [];
   app.routeTable = routeTable;

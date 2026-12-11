@@ -5,7 +5,8 @@ import { openDb, ensurePrivateDir } from './db/index.ts';
 import { ensureChannels } from './channels/registry.ts';
 import { seedCatalog } from './domain/catalog.ts';
 import { buildApp } from './web/app.ts';
-import { ClaudeAi, FakeAi, type AiClient } from './ai/client.ts';
+import { FakeAi, type AiClient } from './ai/client.ts';
+import { OpenAiClient } from './ai/openai.ts';
 import { pathsFor } from './paths.ts';
 import { log, errCode } from './lib/log.ts';
 
@@ -21,16 +22,25 @@ async function main() {
   const now = () => Date.now();
   ensureChannels(db);
   seedCatalog(db, now());
-  const ai: AiClient = cfg.fakes ? new FakeAi(db, now) : new ClaudeAi(db, cfg, now);
+  const ai: AiClient = cfg.fakes ? new FakeAi(db, now) : new OpenAiClient(db, cfg, now);
   let onQueued: (() => void) | undefined;
+  let lidl: import('./integrations/lidlSite.ts').LidlSite | undefined;
   if (cfg.fakes) {
     const { setupFakes } = await import('./demo.ts');
     const { pass } = await import('./pipeline.ts');
     await setupFakes(db, p.dataDir, now);
     onQueued = () => { void pass(db, ai, now, { mediaDir: p.mediaDir }); };
     setInterval(onQueued, 2000).unref();
+    // lidl.pt is never contacted in fakes mode: recorded pages answer instead
+    const { LidlSite } = await import('./integrations/lidlSite.ts');
+    const { fixtureFetch } = await import('./integrations/lidlFixtures.ts');
+    const { photoPass } = await import('./domain/productPhotos.ts');
+    const site = new LidlSite(db, fixtureFetch());
+    lidl = site;
+    let busy = false;
+    setInterval(() => { if (busy) return; busy = true; void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now }).finally(() => { busy = false; }); }, 3000).unref();
   }
-  const app = await buildApp({ db, cfg, ai, paths: p, now, onQueued });
+  const app = await buildApp({ db, cfg, ai, paths: p, now, onQueued, lidl });
   if (cfg.fakes) {
     const { registerTestHooks } = await import('./demo.ts');
     registerTestHooks(app, db, ai, now, p.mediaDir);

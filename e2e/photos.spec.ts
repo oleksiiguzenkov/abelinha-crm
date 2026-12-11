@@ -1,0 +1,121 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Product photos from lidl.pt (fakes mode answers from tests/fixtures/lidl), own photo, «Без фото»; design shots (A29–A32, A36, A51).
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+async function newProduct(page: Page, name: string, store: string): Promise<string> {
+  await page.goto('/prices/new');
+  await page.getByLabel('Назва українською').fill(name);
+  await page.getByLabel('Упаковка').fill('250');
+  await page.getByLabel('Магазин').fill(store);
+  await page.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
+  return new URL(page.url()).pathname;
+}
+
+test('find, wrong item, no photo, own photo', async ({ page }) => {
+  // a Continente product is never searched by the worker: only the button finds its photo
+  const url = await newProduct(page, 'Manteiga caseira', 'Continente');
+  const photo = page.locator('#photo');
+  await expect(photo).toContainText('Фото ще немає');
+  await photo.getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await expect(page.locator('.toast, [role=status]').first()).toContainText('Фото знайдено на lidl.pt');
+  await expect(photo).toContainText('NOVA AÇORES Manteiga');
+  const img = photo.locator('img.thumb.prod');
+  await expect(img).toHaveAttribute('src', /^\/media\/products\//);
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBeGreaterThan(0);
+  const first = await img.getAttribute('src');
+
+  // «Це не той товар»: pick another of the listed products
+  await photo.getByText(/Це не той товар/).click();
+  await photo.locator('label.pick', { hasText: 'MIMOSA Manteiga Magra' }).click();
+  await photo.getByRole('button', { name: 'Взяти фото цього товару' }).click();
+  await expect(page.locator('#photo')).toContainText('lidl.pt: MIMOSA Manteiga Magra');
+  await expect(page.locator('#photo img.thumb.prod')).not.toHaveAttribute('src', first!);
+
+  // «Без фото» removes it and it stays off
+  await page.locator('#photo').getByRole('button', { name: 'Без фото' }).click();
+  await expect(page.locator('#photo')).toContainText('Без фото');
+  await expect(page.locator('#photo img.thumb.prod')).toHaveCount(0);
+  await page.waitForTimeout(3500); // one fakes-mode photo pass
+  await page.goto(url);
+  await expect(page.locator('#photo img.thumb.prod')).toHaveCount(0);
+
+  // a wrong file is refused with a field error, then her own photo wins over lidl.pt
+  await page.locator('#pf').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await page.getByRole('button', { name: 'Завантажити фото' }).click();
+  await expect(page.locator('#e-photo')).toContainText('Підходять фото JPG, PNG або WebP');
+  await page.locator('#pf').setInputFiles({ name: 'own.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByRole('button', { name: 'Завантажити фото' }).click();
+  await expect(page.locator('#photo')).toContainText('Своє фото');
+  const own = await page.locator('#photo img.thumb.prod').getAttribute('src');
+  await page.locator('#photo').getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await expect(page.locator('.toast, [role=status]').first()).toContainText('ваше фото залишилось');
+  await expect(page.locator('#photo img.thumb.prod')).toHaveAttribute('src', own!);
+});
+
+test('heic photo from an iPhone', async ({ page }) => {
+  const fs = await import('node:fs');
+  const heic = fs.readFileSync('tests/fixtures/heic/small.heic');
+  await newProduct(page, 'Natas iPhone', 'Continente');
+  await page.locator('#pf').setInputFiles({ name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer: heic });
+  await page.getByRole('button', { name: 'Завантажити фото' }).click();
+  await expect(page.locator('#photo')).toContainText('Своє фото');
+  const img = page.locator('#photo img.thumb.prod');
+  await expect(img).toHaveAttribute('src', /^\/media\/products\/.+\.jpg$/);
+  await expect.poll(() => img.evaluate((e: HTMLImageElement) => e.complete && e.naturalWidth)).toBe(64);
+  // a receipt photo in HEIC is read like any photo
+  await page.goto('/receipts/new');
+  await page.locator('#rf').setInputFiles({ name: 'IMG_0002.HEIC', mimeType: 'image/heic', buffer: heic });
+  await page.getByRole('button', { name: 'Розпізнати' }).click();
+  await expect(page).toHaveURL(/\/receipts\/\d+\?t=draft/);
+});
+
+test('photo on prices and shopping', async ({ page }) => {
+  // the demo Lidl products get their photos from the background pass
+  await expect.poll(async () => { await page.goto('/prices?store=Lidl'); return page.locator('img.thumb.prod').count(); }, { timeout: 20_000 }).toBeGreaterThan(0);
+  for (const [w, h] of [[1280, 800], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto('/prices?store=Lidl');
+    await expect(page.locator('.list img.thumb.prod').first()).toBeVisible();
+    await page.goto('/shopping?period=week');
+    const shop = page.locator('ul.shop img.thumb.prod').first();
+    await expect(shop).toBeVisible();
+    const box = (await shop.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(40);
+    // no row overflows the phone width
+    const over = await page.evaluate(() => [...document.querySelectorAll('ul.shop > li')].some((li) => li.getBoundingClientRect().right > window.innerWidth + 1));
+    expect(over).toBe(false);
+    expect(await page.evaluate(() => [...document.images].filter((i) => /^https?:/.test(i.getAttribute('src') ?? '') && !i.src.startsWith(location.origin)).length)).toBe(0);
+  }
+});
+
+test('design shots', async ({ page }) => {
+  const url = await newProduct(page, 'Manteiga design', 'Lidl');
+  await page.locator('#photo').getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await expect(page.locator('#photo img.thumb.prod')).toBeVisible();
+  const shots: [string, string, (p: Page) => Promise<void>][] = [
+    ['product', url, async (p) => { await p.locator('#photo').getByText(/Це не той товар/).click(); }],
+    ['slice-new', '/bakes/new', async (p) => {
+      const v = await p.locator('select[name=cakeId] option', { hasText: 'Наполеон класичний' }).getAttribute('value');
+      await p.locator('#cake').selectOption(v!);
+      await p.locator('label', { hasText: '250 г' }).click();
+      await expect(p.locator('#slice-price-note')).toContainText(/35,00\s€\/кг × 250 г = 8,75\s€ за шматочок/);
+    }],
+    ['settings', '/more/settings', async (p) => { await p.locator('#f-modelFast').scrollIntoViewIfNeeded(); }],
+    ['connections', '/more/connections#lidl-site', async () => {}],
+  ];
+  for (const [w, h, tag] of [[1280, 800, 'laptop'], [390, 844, 'phone']] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const [name, u, prep] of shots) {
+      if (tag === 'phone' && name === 'connections') continue; // 7 shots in all
+      await page.goto(u);
+      await prep(page);
+      await page.evaluate(() => document.fonts.ready);
+      const scrollW = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollW, `${tag}-${name}: no sideways scroll`).toBeLessThanOrEqual(w);
+      const buf = await page.screenshot({ path: `test-results/design/${tag}-${name}.png`, fullPage: name !== 'settings' && !(tag === 'phone' && name === 'product') });
+      expect(buf.length).toBeGreaterThan(5000);
+    }
+  }
+});

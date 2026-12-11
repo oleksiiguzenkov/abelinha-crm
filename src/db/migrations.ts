@@ -158,4 +158,23 @@ ALTER TABLE receipts ADD COLUMN online INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE receipts ADD COLUMN fees_cents INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE receipt_lines ADD COLUMN is_fee INTEGER NOT NULL DEFAULT 0;
 `,
+  /* 6: OpenAI instead of Anthropic · lidl.pt product photos · slices priced by weight */ `
+DELETE FROM settings WHERE key IN ('modelFast', 'modelSmart') AND value LIKE '"claude-%';
+DELETE FROM settings WHERE key = 'sttEurPerMin';
+-- €/kg of a past slice sale is kept at sub-cent precision (a REAL value), so every existing line total
+-- round(weight_g × €/kg / 1000) equals its old slices × slice price exactly, open, closed or cancelled (review F3)
+ALTER TABLE bakes ADD COLUMN kg_price_cents INTEGER NOT NULL DEFAULT 0;
+UPDATE bakes SET kg_price_cents = CASE
+  WHEN mode = 'slices' AND slice_price_cents > 0 AND slice_g > 0 THEN slice_price_cents * 1000.0 / slice_g
+  ELSE COALESCE((SELECT price_cents FROM cakes WHERE cakes.id = bakes.cake_id), 0) END;
+UPDATE orders SET unit_price_cents = unit_price_cents * 1000.0 * slices / weight_g
+  WHERE sale_kind = 'slices' AND slices > 0 AND weight_g > 0;
+ALTER TABLE bakes DROP COLUMN slice_price_cents;
+ALTER TABLE products ADD COLUMN photo_source TEXT CHECK(photo_source IN ('lidl','own','lidlplus'));
+ALTER TABLE products ADD COLUMN photo_off INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN lidl_url TEXT;
+ALTER TABLE products ADD COLUMN lidl_title TEXT;
+ALTER TABLE products ADD COLUMN lidl_candidates TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE products ADD COLUMN lidl_checked_at INTEGER;
+`,
 ];

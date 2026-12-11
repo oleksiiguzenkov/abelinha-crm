@@ -116,6 +116,11 @@ export function bakeMode(db: DB, bakeId: number): string | undefined {
   return (db.prepare('SELECT mode FROM bakes WHERE id = ?').get(bakeId) as { mode: string } | undefined)?.mode;
 }
 
+/** Grams at a €/kg price, rounded once to the cent. */
+export function weightPriceCents(grams: number, kgPriceCents: number): number {
+  return Math.round((grams * kgPriceCents) / 1000);
+}
+
 /** A client line on a shared bake (A111): its own price; product, oven and slice-container cost belong to the bake. */
 export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
   const q = quote({
@@ -124,7 +129,8 @@ export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
   });
   const own = o.packaging_cost_cents + (q.decorCostCents ?? 0);
   if (o.sale_kind === 'slices') {
-    const price = (o.slices ?? 0) * o.unit_price_cents;
+    // by weight only (request 3): N slices × slice g at the sale's €/kg, rounded once; the weigh-in never changes it
+    const price = weightPriceCents(o.weight_g ?? 0, o.unit_price_cents);
     return { ...q, baseCents: price, packagingCents: 0, decorCents: 0, ovenClientCents: 0, ovenCostCents: 0, ovenKwh: 0, priceCents: price,
       prepayCents: s.slicePrepayFull ? price : Math.round((price * s.prepayPct) / 100), ingredients: [], ingredientsCents: 0, costCents: 0, costIncomplete: false, missing: [],
       packagingCostCents: 0, decorCostCents: 0, profitCents: price, marginPct: price ? 100 : 0, workMinutes: 0 };

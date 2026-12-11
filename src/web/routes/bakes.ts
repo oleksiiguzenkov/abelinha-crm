@@ -6,9 +6,9 @@ import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
 import {
   createSliceBake, addSliceLine, setLineSlices, updateBake, mergeOrders, mergePreview, unmergeBake, closeBake, mustBake, bakeSummary, bakeEvents,
-  defaultSlicePrice, SLICE_SIZES, RESERVES, mergeSuggestions, type MergeOpts,
+  slicesCents, SLICE_SIZES, RESERVES, mergeSuggestions, type MergeOpts,
 } from '../../domain/bakes.ts';
-import { getOrder, type Order, type Ctx as DCtx } from '../../domain/orders.ts';
+import { getOrder, weightPriceCents, type Order, type Ctx as DCtx } from '../../domain/orders.ts';
 import { sliceRequests, acceptSliceRequest, acceptAllSliceRequests } from '../../domain/proposals.ts';
 import { draftAnnouncement } from '../../domain/reply.ts';
 import { queueSend } from '../../domain/outbox.ts';
@@ -89,10 +89,10 @@ ${button('Порахувати', { name: 'op', value: 'preview' })}` : ''}</div>
     const sliceG = Number(v.sliceG || s.sliceGDefault);
     const body = html`${topbar('Продаж шматочками', { back: '/orders' })}
 <form method="post" action="/bakes" class="card pad stack narrow">${errorSummary(errors)}
-<div class="field" id="f-cakeId"><label for="cake">Торт</label><select id="cake" name="cakeId"><option value="">Оберіть торт</option>${cakes.map((c) => html`<option value="${c.id}" ${String(c.id) === v.cakeId ? raw('selected') : ''}>${c.name} · ${eur(c.price_cents)}/кг</option>`)}</select>${errors.find((e) => e.field === 'cakeId') ? html`<span class="err">${errors.find((e) => e.field === 'cakeId')!.message}</span>` : ''}</div>
+<div class="field" id="f-cakeId"><label for="cake">Торт</label><select id="cake" name="cakeId"><option value="">Оберіть торт</option>${cakes.map((c) => html`<option value="${c.id}" data-kg="${c.price_cents}" ${String(c.id) === v.cakeId ? raw('selected') : ''}>${c.name} · ${eur(c.price_cents)}/кг</option>`)}</select>${errors.find((e) => e.field === 'cakeId') ? html`<span class="err">${errors.find((e) => e.field === 'cakeId')!.message}</span>` : ''}</div>
 ${field({ name: 'weight', label: 'Вага торта, кг', value: v.weight ?? '2,4', inputmode: 'decimal', errors })}
 <fieldset class="field" id="f-sliceG"><legend>Шматочок</legend><div class="seg">${SLICE_SIZES.map((g) => html`<label><input type="radio" name="sliceG" value="${g}" ${sliceG === g ? raw('checked') : ''}><span>${g} г</span></label>`)}</div></fieldset>
-${field({ name: 'slicePrice', label: 'Ціна шматочка, €', value: v.slicePrice ?? '', inputmode: 'decimal', errors, optional: true, hint: cake ? `Порожньо — ${eur(defaultSlicePrice(cake.price_cents, sliceG))} (ціна за кг × вага шматочка, до 0,50 €)` : 'Порожньо — ціна за кг × вага шматочка, до 0,50 €' })}
+<p class="small muted" id="slice-price-note" aria-live="polite">Ціна — лише за вагу: ${cake ? html`${eur(cake.price_cents)}/кг × ${sliceG} г = ${eur(slicesCents(1, sliceG, cake.price_cents))} за шматочок` : 'ціна торта за кг × вага шматочка'}.</p>
 <div class="grid3">${field({ name: 'dueDate', label: 'Дата', type: 'date', value: v.dueDate ?? '', errors })}${field({ name: 'dueTime', label: 'Видача з', type: 'time', value: v.dueTime ?? '12:00', errors })}${field({ name: 'dueTimeEnd', label: 'до', type: 'time', value: v.dueTimeEnd ?? '18:00', errors, optional: true })}</div>
 ${button('Створити продаж', { kind: 'primary', block: true })}</form>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + 'Продаж шматочками', active: 'orders', body, error: errors.length > 0 }), status);
@@ -103,7 +103,7 @@ ${button('Створити продаж', { kind: 'primary', block: true })}</fo
     try {
       const id = createSliceBake(db, {
         cakeId: Number(b.cakeId) || 0, weightG: parseKgToGrams(b.weight) ?? NaN, sliceG: Number(b.sliceG) || undefined,
-        slicePriceCents: b.slicePrice?.trim() ? parseEur(b.slicePrice) ?? NaN : null, dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', dueTimeEnd: b.dueTimeEnd || null,
+        dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', dueTimeEnd: b.dueTimeEnd || null,
       }, dctx());
       return see(reply, `/bakes/${id}?t=added`);
     } catch (e) { const f = fieldErrors(e); return salePage(reply, b, f.errors, f.status); }
@@ -121,7 +121,7 @@ ${button('Створити продаж', { kind: 'primary', block: true })}</fo
     const qs = q(req);
     const warning = extra.warning ?? (qs.w ? sum.oversell?.text : null) ?? sum.oversell?.text ?? null;
     const lineRow = (o: Order) => html`<div class="row"><span class="grow"><strong>${clientName(o.client_id) || 'без клієнта'}</strong>
-<span class="sub">${orderAmount(o)}${o.sale_kind === 'slices' ? ` · ${eur((o.slices ?? 0) * o.unit_price_cents)}` : ''} · ${o.prepaid_cents ? 'оплачено' : 'не оплачено'}</span>
+<span class="sub">${orderAmount(o)}${o.sale_kind === 'slices' ? ` · ${eur(weightPriceCents(o.weight_g ?? 0, o.unit_price_cents))}` : ''} · ${o.prepaid_cents ? 'оплачено' : 'не оплачено'}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}</span></span>
 ${o.sale_kind === 'slices' && b.status === 'open' && o.status !== 'cancelled' && o.status !== 'closed' ? html`<form method="post" action="/bakes/${id}/lines/${o.id}/slices" class="stepper"><label class="sr-only" for="sl-${o.id}">Шматочків</label><input id="sl-${o.id}" name="slices" type="number" min="1" max="100" value="${o.slices ?? 1}" inputmode="numeric">${button('OK', { sm: true })}</form>` : ''}
 ${button('Відкрити', { href: `/orders/${o.id}`, sm: true, kind: 'ghost' })}</div>`;
@@ -134,7 +134,7 @@ ${postButton(`/bakes/${id}/requests/accept-all`, `Додати всі (${reqs.re
 <div class="cols"><div class="stack">
 <div class="card pad stack"><div class="hstack">${cakeThumb(cake?.photo_url, b.cake_name, 'lg')}<div class="stack"><strong>${kg(b.real_weight_g ?? b.weight_g ?? 0)}${b.real_weight_g ? ' (зважено)' : ''}</strong>
 <span>${ukDayLong(b.due_date)}, ${b.due_time}${b.due_time_end ? `–${b.due_time_end}` : ''}</span>
-${b.mode === 'slices' ? html`<span class="muted">Шматочок ${b.slice_g} г · ${eur(b.slice_price_cents)} · запас ${b.reserve_slices}</span>` : ''}</div></div>
+${b.mode === 'slices' ? html`<span class="muted">${eur(b.kg_price_cents)}/кг · шматочок ${b.slice_g} г — ${eur(slicesCents(1, b.slice_g, b.kg_price_cents))} · запас ${b.reserve_slices}</span>` : ''}</div></div>
 ${b.mode === 'slices' ? html`<div class="grid3"><div class="stat"><span class="label">Продано</span><strong>${sum.soldSlices} з ${sum.totalSlices}</strong></div><div class="stat"><span class="label">Вільні</span><strong>${sum.freeSlices}</strong></div><div class="stat"><span class="label">Непродані</span><strong>${eur(sum.unsoldCents)}</strong></div></div>` : ''}
 <div class="lines">${moneyLine('Виручка (сума позицій)', sum.revenueCents)}${moneyLine('Собівартість торта', sum.costCents, { sub: sum.containersCents ? `у т.ч. контейнери ${eur(sum.containersCents)}` : '' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>
 ${section(`Клієнти (${live.length})`, html`<div class="list">${sum.lines.map(lineRow)}</div>${!sum.lines.length ? html`<p class="small muted">Поки нікого. Додайте покупця або надішліть оголошення.</p>` : ''}`)}
@@ -157,7 +157,6 @@ ${button('Надіслати', { kind: 'primary' })}</form>` : postButton(`/bake
 ${b.status === 'open' ? html`<form method="post" action="/bakes/${id}" class="card pad stack" id="edit"><h2 class="serif">Параметри</h2><input type="hidden" name="version" value="${b.version}">
 ${field({ name: 'weight', label: 'Вага, кг', value: kg(b.weight_g ?? 0).replace(/\s?кг$/, ''), inputmode: 'decimal', errors })}
 ${b.mode === 'slices' ? html`<fieldset class="field"><legend>Шматочок</legend><div class="seg">${SLICE_SIZES.map((g) => html`<label><input type="radio" name="sliceG" value="${g}" ${b.slice_g === g ? raw('checked') : ''}><span>${g} г</span></label>`)}</div></fieldset>
-${field({ name: 'slicePrice', label: 'Ціна шматочка, €', value: (b.slice_price_cents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal', errors })}
 <fieldset class="field"><legend>Запас</legend><div class="seg">${RESERVES.map((r) => html`<label><input type="radio" name="reserve" value="${r}" ${b.reserve_slices === r ? raw('checked') : ''}><span>${r}</span></label>`)}</div></fieldset>` : ''}
 ${button('Зберегти', {})}</form>
 ${!live.some((o) => o.sale_kind === 'slices') ? postButton(`/bakes/${id}/unmerge`, 'Розʼєднати', { kind: 'ghost', confirm: 'Повернути кожне замовлення окремим тортом?' }) : ''}` : ''}
@@ -174,7 +173,7 @@ ${!live.some((o) => o.sale_kind === 'slices') ? postButton(`/bakes/${id}/unmerge
     const b = body(req);
     updateBake(db, id, {
       weightG: b.weight?.trim() ? parseKgToGrams(b.weight) ?? NaN : undefined, sliceG: b.sliceG ? Number(b.sliceG) : undefined,
-      slicePriceCents: b.slicePrice?.trim() ? parseEur(b.slicePrice) ?? NaN : undefined, reserve: b.reserve !== undefined ? Number(b.reserve) : undefined,
+      reserve: b.reserve !== undefined ? Number(b.reserve) : undefined,
     }, Number(b.version), dctx());
   }));
   app.post('/bakes/:id/lines', act((req, id) => {

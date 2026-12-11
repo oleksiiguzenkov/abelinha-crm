@@ -27,9 +27,10 @@ The browser tests start the web process with `NODE_ENV=test ABELINHA_FAKES=1` (f
 |---|---|---|
 | `PUBLIC_ORIGIN` | yes | `https://crm.abelinhafeliz.pt` (https in production) |
 | `APP_SECRET_KEY`, `SESSION_SECRET` | yes | 32+ random chars each, different; the app refuses placeholders |
-| `ANTHROPIC_API_KEY` | yes | AI proposals, replies, receipts, recipe import |
+| `OPENAI_API_KEY` | yes | the one AI key: order detection, replies and translation, receipts (photo/PDF), recipe import, slice announcements and speech-to-text. Models and the USD→EUR rate are set in **Ще → Налаштування** (defaults `gpt-6-luna` for detection, `gpt-6.2-sol` for the rest) |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | yes | from my.telegram.org |
-| `STT_API_KEY` | yes | speech-to-text for voice replies (Groq Whisper by default; `STT_BASE_URL`, `STT_MODEL` to change) |
+| `OPENAI_BASE_URL` | no | default `https://api.openai.com/v1` (e.g. an EU data-residency endpoint) |
+| `STT_MODEL`, `STT_BASE_URL`, `STT_API_KEY` | no | speech-to-text overrides; default `gpt-transcribe` at OpenAI with `OPENAI_API_KEY` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | yes | web push (`npx web-push generate-vapid-keys`) |
 | `INSTAGRAM_APP_SECRET`, `INSTAGRAM_VERIFY_TOKEN` | for Instagram | Meta app secret (webhook signature) and the verify token you choose |
 | `TRUSTED_PROXIES` | behind a proxy | exact proxy IPs whose `X-Forwarded-For` is honoured |
@@ -41,7 +42,8 @@ The browser tests start the web process with `NODE_ENV=test ABELINHA_FAKES=1` (f
 - `src/web` — Fastify server, server-rendered pages, auth, security headers.
 - `src/domain` — orders, bakes, pricing, recipes, receipts, shopping, analytics, privacy.
 - `src/channels` — Telegram (MTProto user session), WhatsApp (linked device), Instagram (Meta Graph API) adapters behind one registry.
-- `src/jobs`, `src/worker.ts` — reminders, weight push, retention, backups, Lidl price sync.
+- `src/jobs`, `src/worker.ts` — reminders, weight push, retention, backups, Lidl price sync, Lidl product photos from lidl.pt.
+- `src/ai` — OpenAI client (Responses API, strict JSON schemas, transcription), the price table and the monthly budget.
 - `public` — CSS, client script (progressive enhancement), service worker, icons.
 
 Deployment and the privacy record: see [OPERATOR.md](OPERATOR.md).

@@ -7,6 +7,8 @@ import { DomainError } from '../../domain/catalog.ts';
 import { asset } from '../assets.ts';
 
 export const TOASTS: Record<string, string> = {
+  photo_found: 'Фото знайдено на lidl.pt', photo_none: 'На lidl.pt такого товару не знайшлося', photo_error: 'lidl.pt не відповідає — спробуйте пізніше',
+  photo_chosen: 'Фото замінено', photo_off: 'Фото прибрано', photo_own: 'Своє фото збережено', photo_kept: 'Знайдено на lidl.pt — ваше фото залишилось',
   saved: 'Збережено', created: 'Замовлення створено', updated: 'Замовлення оновлено', closed: 'Замовлення закрито', cancelled: 'Замовлення скасовано',
   deleted: 'Видалено', queued: 'Повідомлення надсилається', prepaid: 'Передоплату записано', status: 'Статус змінено', snoozed: 'Сховано до нового повідомлення',
   rejected: 'Позначено: це не замовлення', applied: 'Ціни оновлено', draft: 'Чек розпізнано — перевірте й застосуйте', merged: 'Клієнтів обʼєднано',

@@ -41,8 +41,8 @@ Health: `curl -s https://crm.abelinhafeliz.pt/healthz` → `{"ok":true,"db":"ok"
 | Lawful basis | Contract (art. 6(1)(b)) for clients' order data; legitimate interest (art. 6(1)(f)) for keeping the conversation history that documents an order |
 | Data subjects | Clients and people who write to the business; the owner's personal contacts whose chats sync from her own Telegram/WhatsApp (shown only to her; the owner can hide or turn off any chat) |
 | Data | Name, phone or messenger handle, chat messages and media, clients' voice notes as received; the owner's own voice replies are transcribed and the recording is not stored, orders (cake, weight, date, price, payments) |
-| Recipients / processors | Anthropic (AI reading of chats, drafts, receipts — only chats not hidden or turned off; no training on API data), Groq (speech-to-text of the owner's own voice replies), Meta (Instagram messages, official API), Telegram and WhatsApp (the messengers themselves), Hetzner (hosting and Storage Box, EU) |
-| Transfers outside the EU | Anthropic and Groq (USA) under their Data Processing Addenda with Standard Contractual Clauses |
+| Recipients / processors | OpenAI (AI reading of chats, drafts, translations, receipts, and speech-to-text of the owner's own voice replies — only chats not hidden or turned off; API data is not used for training; requests are sent with `store: false`; OpenAI keeps API abuse-monitoring logs for up to 30 days, transcriptions are not retained), Meta (Instagram messages, official API), Telegram and WhatsApp (the messengers themselves), Hetzner (hosting and Storage Box, EU) |
+| Transfers outside the EU | OpenAI (USA) under its Data Processing Addendum with Standard Contractual Clauses |
 | Retention | Chat messages not linked to an order: 24 months, then deleted. Orders and the messages linked to them: kept for bookkeeping (anonymised on erasure). AI usage records: 12 months. Login failures: 2 days. Sessions: 30 days idle / 180 days maximum. Backups: 30 days rolling. Application logs: no message text or phone numbers, only ids. |
 | Security | Single owner account: argon2id password + device code sent to her Telegram; recovery codes; HTTPS only; CSRF and rate limits; encrypted backups; data volume private to the containers |
 | Rights | Access/export: **Клієнт → Експорт** (JSON). Erasure: **Клієнт → Стерти** or **Чат → Стерти** — removes messages and media, anonymises orders, records the erasure so a restored backup is erased again; backups age out in 30 days |
@@ -51,11 +51,11 @@ Health: `curl -s https://crm.abelinhafeliz.pt/healthz` → `{"ok":true,"db":"ok"
 
 **Português**
 
-> **Privacidade — Abelinha Feliz.** Para preparar a sua encomenda guardamos o seu nome, o contacto da conversa (Telegram, WhatsApp ou Instagram), as mensagens sobre o bolo e os dados da encomenda. Usamos um assistente de IA (Anthropic) para ler as mensagens e preparar respostas; nada é enviado para publicidade. As mensagens sem encomenda são apagadas após 24 meses; os dados das encomendas ficam para a contabilidade. Pode pedir uma cópia dos seus dados ou que os apaguemos a qualquer momento, por mensagem. Pode também reclamar junto da CNPD (www.cnpd.pt).
+> **Privacidade — Abelinha Feliz.** Para preparar a sua encomenda guardamos o seu nome, o contacto da conversa (Telegram, WhatsApp ou Instagram), as mensagens sobre o bolo e os dados da encomenda. Usamos um assistente de IA (OpenAI, EUA, com cláusulas contratuais-tipo) para ler as mensagens e preparar respostas; nada é enviado para publicidade. As mensagens sem encomenda são apagadas após 24 meses; os dados das encomendas ficam para a contabilidade. Pode pedir uma cópia dos seus dados ou que os apaguemos a qualquer momento, por mensagem. Pode também reclamar junto da CNPD (www.cnpd.pt).
 
 **English**
 
-> **Privacy — Abelinha Feliz.** To prepare your order we keep your name, the chat contact (Telegram, WhatsApp or Instagram), the messages about the cake and the order details. An AI assistant (Anthropic) reads the messages and drafts replies; nothing is used for advertising. Messages without an order are deleted after 24 months; order records are kept for bookkeeping. You can ask for a copy of your data or for it to be erased at any time, just send us a message. You may also complain to the CNPD (www.cnpd.pt).
+> **Privacy — Abelinha Feliz.** To prepare your order we keep your name, the chat contact (Telegram, WhatsApp or Instagram), the messages about the cake and the order details. An AI assistant (OpenAI, USA, under Standard Contractual Clauses) reads the messages and drafts replies; nothing is used for advertising. Messages without an order are deleted after 24 months; order records are kept for bookkeeping. You can ask for a copy of your data or for it to be erased at any time, just send us a message. You may also complain to the CNPD (www.cnpd.pt).
 
 ## 5. Privacy policy text for the Meta app (Instagram API)
 
@@ -66,7 +66,7 @@ Paste at a public URL (for example `https://abelinhafeliz.pt/privacidade`) and e
 > Abelinha Feliz is a small cake kitchen in Portugal. Our private CRM connects to our own Instagram professional account through the Instagram API to receive and answer direct messages sent to us.
 >
 > **What we receive:** the Instagram-scoped user id, username/name, and the messages and attachments you send to our account, and our replies.
-> **Why:** to answer you and to take and deliver your cake order. We do not use the data for advertising and do not sell or share it with third parties, except the processors that run the service: Hetzner (hosting, EU) and Anthropic (AI reading of messages to draft replies and order summaries, under a Data Processing Addendum).
+> **Why:** to answer you and to take and deliver your cake order. We do not use the data for advertising and do not sell or share it with third parties, except the processors that run the service: Hetzner (hosting, EU) and OpenAI (AI reading of messages to draft replies and order summaries, USA, under a Data Processing Addendum with Standard Contractual Clauses; not used to train models).
 > **How long:** messages without an order are deleted after 24 months; order records are kept for bookkeeping; backups are kept 30 days.
 > **Your rights:** you can ask for a copy of your data or for its deletion by sending us a direct message or writing to the e-mail on abelinhafeliz.pt. Data deletion requests are carried out within 30 days, including backups as they rotate. You may complain to the Portuguese data protection authority, CNPD (www.cnpd.pt).
 > **Contact:** the e-mail address on abelinhafeliz.pt.
@@ -75,4 +75,6 @@ Paste at a public URL (for example `https://abelinhafeliz.pt/privacidade`) and e
 
 - Monthly: glance at **Ще → Підключення** (channel status) and `/healthz`.
 - Telegram or WhatsApp logged out (new phone, long offline): reconnect from **Підключення**; messages missed while disconnected are fetched on reconnect where the messenger allows.
+- OpenAI: create a project key at platform.openai.com → API keys, put it in `OPENAI_API_KEY`, restart. Spending shows in **Ще → Налаштування → ШІ та канали** (warns at 80 % and 100 % of the monthly budget, never stops). Models and the USD→EUR rate are edited there too, no restart; prices are in `src/ai/budget.ts` (an unknown model is counted at the dearest known price).
+- Lidl product photos: the worker looks up Lidl products on the public lidl.pt search (at most 1 request per second, no login, only product words are sent) after each receipt, and **Ціни → продукт → «Знайти фото на lidl.pt»** does it on demand. «Це не той товар» picks another of up to 6 results, «Без фото» removes it for good, «Своє фото» uploads a photo that always wins. lidl.pt shows only part of the range online, so some products get no photo (tried again after 7 days). If lidl.pt changes or blocks, **Підключення → Фото з lidl.pt** shows it and nothing else is affected.
 - Instagram token: long-lived tokens last 60 days. Before it expires (or when the connection shows an error), generate a new one in the Meta app and paste it in **Підключення**.
