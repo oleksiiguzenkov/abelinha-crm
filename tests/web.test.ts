@@ -34,14 +34,14 @@ test('every_screen_renders', async () => {
 
 test('manual_order_via_form', async () => {
   const w = await web(); const { cake } = withNapoleonRecipe(w.db);
-  const form = { form_token: '11111111-1111-4111-8111-111111111111', cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', pack: 'Коробка', decor: '', decorLabel: '', op: 'save' };
+  const form = { form_token: '11111111-1111-4111-8111-111111111111', cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '4', decor: '', decorLabel: '', op: 'save' };
   const pre = await w.post('/orders', { ...form, op: 'preview' });
   assert.equal(pre.status, 200); assert.match(pre.body, /Що купити/); assert.match(pre.body, /Масло 82%/);
   const r = await w.post('/orders', form);
   assert.equal(r.status, 303);
   const id = Number(/\/orders\/(\d+)/.exec(r.location)![1]);
   const o = getOrder(w.db, id)!;
-  assert.deepEqual([o.weight_g, o.packaging_label, o.packaging_cents], [1500, 'Коробка', 400]);
+  assert.deepEqual([o.weight_g, o.packaging_label, o.packaging_cents, o.packaging_cost_cents], [1500, 'Упаковка', 400, 400]);
   assert.equal((await w.post('/orders', form)).location, r.location.replace('created', 'updated'), 'same form twice → one order');
   const bad = await w.post('/orders', { ...form, form_token: '22222222-2222-4222-8222-222222222222', weight: 'abc' });
   assert.equal(bad.status, 400); assert.match(bad.body, /Помилка: перевірте форму/);
@@ -129,7 +129,7 @@ test('price_form_keeps_grouped_pack', async () => {
 test('create_requires_form_token', async () => {
   const w = await web(); const { cake } = withNapoleonRecipe(w.db);
   const count = () => (w.db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n;
-  const base = { cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', pack: '', op: 'save' };
+  const base = { cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '', op: 'save' };
   for (const bad of [{}, { form_token: '' }, { form_token: 'tok-a' }] as Record<string, string>[]) {
     const r = await w.post('/orders', { ...base, ...bad });
     assert.equal(r.status, 400);
@@ -507,4 +507,126 @@ test('chatgpt_import_malformed_multipart_is_400', async () => {
     assert.match(r.body, /id="e-file"/, `${label}: a field error on the file`);
   }
   assert.equal(recipes(), before, 'nothing is imported');
+});
+
+const TOK = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+const orderForm = (cake: number, extra: Record<string, string> = {}) => ({ cakeId: String(cake), weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '', decor: '', decorLabel: '', notes: '', op: 'save', ...extra });
+const orderCount = (w: { db: any }) => (w.db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n;
+const savedId = (location: string) => Number(/\/orders\/(\d+)/.exec(location)![1]);
+
+test('form_weight_boundary', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const bad = await w.post('/orders', { ...orderForm(cake, { weight: '0,199' }), form_token: TOK(1) });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body, /id="e-weight"[^>]*>Вага від 200 г/);
+  assert.match(bad.body, /name="weight" type="text" value="0,199"/, 'input kept');
+  assert.equal(orderCount(w), 0);
+  const ok = await w.post('/orders', { ...orderForm(cake, { weight: '0,2' }), form_token: TOK(2) });
+  assert.equal(ok.status, 303);
+  assert.equal(getOrder(w.db, savedId(ok.location))!.weight_g, 200);
+  const big = await w.post('/orders', { ...orderForm(cake, { weight: '120' }), form_token: TOK(3) });
+  assert.equal(big.status, 303);
+  assert.equal(getOrder(w.db, savedId(big.location))!.weight_g, 120000);
+});
+
+test('packaging_input_via_form', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const r = await w.post('/orders', { ...orderForm(cake, { packaging: '4,50' }), form_token: TOK(1) });
+  assert.equal(r.status, 303);
+  const o = getOrder(w.db, savedId(r.location))!;
+  assert.deepEqual([o.packaging_label, o.packaging_cents, o.packaging_cost_cents], ['Упаковка', 450, 450]);
+  for (const [i, v] of [['', 2], ['0', 3]] as const) {
+    const n = getOrder(w.db, savedId((await w.post('/orders', { ...orderForm(cake, { packaging: i }), form_token: TOK(v) })).location))!;
+    assert.deepEqual([n.packaging_label, n.packaging_cents, n.packaging_cost_cents], ['', 0, 0], `packaging «${i}»`);
+  }
+  const before = orderCount(w);
+  for (const [v, t] of [['abc', 4], ['-1', 5], ['1000,01', 6]] as const) {
+    const b = await w.post('/orders', { ...orderForm(cake, { packaging: v }), form_token: TOK(t) });
+    assert.equal(b.status, 400, v);
+    assert.match(b.body, /id="e-packaging"/, `${v}: error beside the packaging field`);
+  }
+  assert.equal(orderCount(w), before);
+  const max = await w.post('/orders', { ...orderForm(cake, { packaging: '1000' }), form_token: TOK(7) });
+  assert.equal(getOrder(w.db, savedId(max.location))!.packaging_cents, 100000);
+  // the quote shows the same amount in the client price and in the cost
+  const q = await w.post('/orders/quote', orderForm(cake, { packaging: '4,50' }));
+  const [price, cost] = q.body.split('Собівартість</h2>');
+  assert.match(price, /Упаковка[^€]{0,160}4,50/, 'packaging line in the client price');
+  assert.match(cost, /Упаковка[^€]{0,160}4,50/, 'packaging line in the cost');
+});
+
+test('new_order_form_fields', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const o = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00' }, { now: NOW, today: TODAY }).id;
+  const chat = talk(w.db, 'whatsapp', AGREE); const pid = await runChat(w.db, w.ai, chat, { now: NOW });
+  for (const u of ['/orders/new', `/orders/new?cake=${cake}`, `/orders/${o}/edit`, `/proposals/${pid}`]) {
+    const r = await w.get(u);
+    assert.equal(r.status, 200, u);
+    assert.ok(!r.body.includes('Порахувати'), `${u}: no Порахувати`);
+    assert.ok(!/name="oven"|Духовка, хв/.test(r.body), `${u}: no oven field`);
+    assert.ok(!/name="recipient"|Хто забере/.test(r.body), `${u}: no recipient field`);
+    assert.ok(!/name="pack"/.test(r.body), `${u}: no packaging presets`);
+    assert.match(r.body, /name="packaging"/, u);
+    assert.match(r.body, /data-quote-url="\/orders\/(quote|\d+\/quote)"/, u);
+    assert.ok(!r.body.includes('Електрика духовки'), `${u}: no oven electricity in cost`);
+    assert.ok(!/<span[^>]*>Духовка</.test(r.body), `${u}: no oven line in price`);
+  }
+  assert.match((await w.get(`/orders/new?cake=${cake}`)).body, /Собівартість/, 'price block rendered without JS');
+  // the presets stay stored in Settings; the surcharge multiplier is gone from Settings
+  const set = await w.get('/more/settings');
+  assert.match(set.body, /name="pack_label_0"/);
+  assert.ok(!set.body.includes('ovenClientMultiplier'));
+  assert.match(set.body, /name="tariffEurPerKwh"/);
+});
+
+test('edit_keeps_stored_extras', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', recipient: 'Marta', ovenMinutes: 80, packagingLabel: 'Коробка', packagingCents: 400, packagingCostCents: 140 }, { now: NOW, today: TODAY }).id;
+  const page = await w.get(`/orders/${id}/edit`);
+  assert.match(page.body, /name="packaging" type="text" value="4"/);
+  const r = await w.post(`/orders/${id}`, { ...orderForm(cake, { packaging: '4', notes: 'змінено' }), version: String(getOrder(w.db, id)!.version) });
+  assert.equal(r.status, 303, r.body.slice(0, 300));
+  const o = getOrder(w.db, id)!;
+  assert.deepEqual([o.notes, o.recipient, o.oven_minutes, o.packaging_label, o.packaging_cents, o.packaging_cost_cents], ['змінено', 'Marta', 80, 'Коробка', 400, 140]);
+  assert.match((await w.get(`/orders/${id}`)).body, /забере: Marta/);
+  // a changed packaging price is passed through at cost
+  await w.post(`/orders/${id}`, { ...orderForm(cake, { packaging: '5' }), version: String(o.version) });
+  const o2 = getOrder(w.db, id)!;
+  assert.deepEqual([o2.packaging_label, o2.packaging_cents, o2.packaging_cost_cents, o2.recipient], ['Упаковка', 500, 500, 'Marta']);
+});
+
+test('quote_endpoint', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const r = await w.post('/orders/quote', orderForm(cake, { weight: '2' }));
+  assert.equal(r.status, 200);
+  assert.match(r.body, /Ціна для клієнта/); assert.match(r.body, /70,00/); assert.ok(!r.body.includes('<html'), 'a fragment, not a page');
+  const r2 = await w.post('/orders/quote', orderForm(cake, { weight: '3' }));
+  assert.match(r2.body, /105,00/, 'follows the weight');
+  for (const junk of [{ cakeId: 'x', weight: 'abc' }, {}, { cakeId: String(cake), weight: '9'.repeat(400) }, { cakeId: String(cake), packaging: 'abc' }]) {
+    const j = await w.post('/orders/quote', junk as Record<string, string>);
+    assert.equal(j.status, 200, JSON.stringify(junk).slice(0, 60)); assert.ok(!/NaN|undefined/.test(j.body));
+  }
+  assert.match((await w.post('/orders/quote', {})).body, /Ціна зʼявиться тут/);
+  const cross = await w.post('/orders/quote', orderForm(cake), { origin: 'https://evil.example' });
+  assert.equal(cross.status, 403);
+  assert.equal(orderCount(w), 0, 'quoting stores nothing');
+  // edit quote uses the order's own unit price
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '15:00' }, { now: NOW, today: TODAY }).id;
+  w.db.prepare('UPDATE orders SET unit_price_cents = 3000 WHERE id = ?').run(id);
+  assert.match((await w.post(`/orders/${id}/quote`, orderForm(cake, { weight: '2' }))).body, /60,00/);
+  assert.equal((await w.post(`/orders/${id}/quote`, orderForm(cake), { origin: 'https://evil.example' })).status, 403);
+});
+
+test('chat_orders_empty_state', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', AGREE);
+  w.db.prepare('UPDATE chats SET prefilter_hit = 1, client_id = NULL, hidden = 0 WHERE id = ?').run(chat);
+  const on = await w.get(`/chats/${chat}`);
+  assert.equal(on.status, 200);
+  assert.match(on.body, /Коли в чаті домовитесь, ШІ сам запропонує замовлення — ви лише підтвердите\./);
+  assert.ok(!on.body.includes('ШІ для цього чату вимкнено'));
+  w.db.prepare('UPDATE chats SET prefilter_hit = 0, client_id = NULL WHERE id = ?').run(chat);
+  const off = await w.get(`/chats/${chat}`);
+  assert.match(off.body, /ШІ для цього чату вимкнено — створіть замовлення кнопкою «Замовлення» вгорі\./);
+  assert.ok(!off.body.includes('ШІ сам запропонує'));
 });

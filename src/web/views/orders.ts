@@ -10,18 +10,22 @@ import { ptNameFor } from '../../domain/receipts.ts';
 import { eur, kg, num, parseEur, parseKgToGrams } from '../../lib/money.ts';
 import { ukDayShort } from '../../lib/time.ts';
 
+export const PACKAGING_LABEL = 'Упаковка';
+/** Wrapper attributes for the weight / quantity field: both are rendered, the one for the other unit is hidden (app.js toggles it). */
+const unitWrap = (unit: 'kg' | 'piece', hide: boolean) => `data-unit-field="${unit}"${hide ? ' hidden' : ''}`;
+
 export interface FormVals {
-  cakeId: string; weight: string; qty: string; pack: string; packCustom: string; decorLabel: string; decor: string; oven: string;
-  dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; recipient: string; notes: string;
+  cakeId: string; weight: string; qty: string; packaging: string; decorLabel: string; decor: string;
+  dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; notes: string;
 }
 
 export function valsFromInput(i: Partial<OrderInput> & { cakeName?: string }, clientName = ''): FormVals {
   return {
     cakeId: i.cakeId ? String(i.cakeId) : '', weight: i.weightG ? num(i.weightG / 1000, 3).replace(/,?0+$/, '') : '', qty: i.qty ? String(i.qty) : '',
-    pack: i.packagingLabel ? i.packagingLabel : '', packCustom: i.packagingCents ? num(i.packagingCents / 100) : '',
-    decorLabel: i.decorLabel ?? '', decor: i.decorCents ? num(i.decorCents / 100) : '', oven: i.ovenMinutes ? String(i.ovenMinutes) : '',
+    packaging: i.packagingCents ? num(i.packagingCents / 100) : '',
+    decorLabel: i.decorLabel ?? '', decor: i.decorCents ? num(i.decorCents / 100) : '',
     dueDate: i.dueDate ?? '', dueTime: i.dueTime ?? '12:00', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
-    recipient: i.recipient ?? '', notes: i.notes ?? '',
+    notes: i.notes ?? '',
   };
 }
 
@@ -33,25 +37,26 @@ export function valsFromOrder(db: DB, o: Order): FormVals {
   }, client);
 }
 
-/** Form body → OrderInput. Unparseable numbers become NaN so the domain rejects them with a field message. */
-export function inputFromBody(db: DB, b: Record<string, string>): OrderInput {
-  const s = getSettings(db);
-  const preset = s.packaging.find((p) => p.label === b.pack);
-  const custom = b.pack === '__custom';
-  const packCents = preset ? preset.priceCents : custom ? parseEur(b.packCustom) ?? NaN : 0;
+/**
+ * Form body → OrderInput. Unparseable numbers become NaN so the domain rejects them with a field message.
+ * The form has no oven or recipient field: they stay undefined, so an edit keeps the stored values.
+ * Packaging is one price, passed through at cost (spec 2026-12-11-new-order-form §3).
+ */
+export function inputFromBody(b: Record<string, string>): OrderInput {
+  const packCents = b.packaging?.trim() ? parseEur(b.packaging) ?? NaN : 0;
   const decor = b.decor?.trim() ? parseEur(b.decor) ?? NaN : 0;
   const weight = b.weight?.trim() ? parseKgToGrams(b.weight) ?? NaN : null;
   return {
     cakeId: Number(b.cakeId) || 0, weightG: weight, qty: b.qty?.trim() ? Number(b.qty) : null,
-    packagingLabel: preset ? preset.label : custom ? (b.packCustomLabel?.trim() || 'Своя упаковка') : '', packagingCents: packCents, packagingCostCents: preset ? preset.costCents : null,
-    decorLabel: b.decorLabel ?? '', decorCents: decor, ovenMinutes: b.oven?.trim() ? Number(b.oven.replace(',', '.')) : null,
+    packagingLabel: packCents ? PACKAGING_LABEL : '', packagingCents: packCents, packagingCostCents: Number.isNaN(packCents) ? null : packCents,
+    decorLabel: b.decorLabel ?? '', decorCents: decor,
     dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
-    chatId: b.chatId ? Number(b.chatId) : null, recipient: b.recipient ?? '', notes: b.notes ?? '',
+    chatId: b.chatId ? Number(b.chatId) : null, notes: b.notes ?? '',
   };
 }
 
 export function valsFromBody(b: Record<string, string>): FormVals {
-  const k = ['cakeId', 'weight', 'qty', 'pack', 'packCustom', 'decorLabel', 'decor', 'oven', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'recipient', 'notes'] as const;
+  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decorLabel', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes'] as const;
   return Object.fromEntries(k.map((x) => [x, b[x] ?? ''])) as unknown as FormVals;
 }
 
@@ -67,30 +72,23 @@ export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: { loc
   const s = getSettings(db);
   const cakes = listCakes(db);
   const cake = cakes.find((c) => String(c.id) === v.cakeId);
-  const isCustom = v.pack && v.pack !== '__none' && !s.packaging.some((p) => p.label === v.pack);
-  const packVal = !v.pack ? '__none' : isCustom ? '__custom' : v.pack;
+  const piece = cake?.unit === 'piece';
   const clients = db.prepare('SELECT id, name FROM clients ORDER BY name COLLATE NOCASE LIMIT 500').all() as { id: number; name: string }[];
   return html`${errorSummary(errors)}
 ${opts.lockCake ? html`<input type="hidden" name="cakeId" value="${v.cakeId}">` : cakePicker(cakes, v.cakeId, errors)}
 <div class="grid2">
-${!cake || cake.unit === 'kg' ? stepperField({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Напр. 1,5', step: 0.5, unit: 'кг' }) : field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors })}
+${stepperField({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Від 0,2 кг. Напр. 1,5', step: 0.5, unit: 'кг', wrap: unitWrap('kg', piece) })}
+${field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors, wrap: unitWrap('piece', !piece) })}
 ${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
 ${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors })}
-${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off' })}
+${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off', cls: 'wide-m' })}
 </div>
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
 ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">` : ''}${v.chatId ? html`<input type="hidden" name="chatId" value="${v.chatId}">` : ''}
-<fieldset class="field" id="f-packaging"><legend>Упаковка <span class="opt">· необовʼязково</span></legend>
-<div class="seg grid" role="radiogroup">
-<label><input type="radio" name="pack" value="__none" ${packVal === '__none' ? raw('checked') : ''}><span>Без</span></label>
-${s.packaging.map((p) => html`<label><input type="radio" name="pack" value="${p.label}" ${packVal === p.label ? raw('checked') : ''}><span>${p.label} · ${eur(p.priceCents)}</span></label>`)}
-<label><input type="radio" name="pack" value="__custom" ${packVal === '__custom' ? raw('checked') : ''}><span>Своя</span></label></div>
-${field({ name: 'packCustom', label: 'Своя упаковка, €', value: isCustom ? v.packCustom : '', inputmode: 'decimal', errors, optional: true })}</fieldset>
 <div class="grid2">
 ${field({ name: 'decorLabel', label: 'Декор', value: v.decorLabel, errors, optional: true, hint: 'Напр. квіти, напис' })}
 ${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: `Від ${eur(s.decorMinCents)}` })}
-${field({ name: 'oven', label: 'Духовка, хв', value: v.oven, inputmode: 'numeric', errors, optional: true, hint: 'Порожньо — з рецепта' })}
-${field({ name: 'recipient', label: 'Хто забере', value: v.recipient, errors, optional: true })}
+${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 </div>
 <div class="field"><label for="f-notes">Нотатки <span class="opt">· необовʼязково</span></label><textarea id="f-notes" name="notes" rows="2" maxlength="2000">${v.notes}</textarea></div>`;
 }
@@ -98,7 +96,7 @@ ${field({ name: 'recipient', label: 'Хто забере', value: v.recipient, e
 /** Price, cost and the shopping list for one order (spec: shown on confirm). */
 export function quotePanel(db: DB, q: Quote, opts: { unitLabel?: string } = {}): Raw {
   const s = getSettings(db);
-  return html`<div class="card pad stack quote" aria-live="polite">
+  return html`<div class="card pad stack quote">
 <h2 class="serif">Ціна для клієнта</h2>
 <div class="lines">
 ${moneyLine(opts.unitLabel ?? 'Торт', q.baseCents)}
@@ -113,12 +111,11 @@ ${moneyLine('Передоплата', q.prepayCents, { sub: `${s.prepayPct}%` })
 ${moneyLine('Продукти', q.ingredientsCents)}
 ${q.packagingCostCents ? moneyLine('Упаковка', q.packagingCostCents) : ''}
 ${q.decorCostCents ? moneyLine('Декор', q.decorCostCents) : ''}
-${moneyLine('Електрика духовки', q.ovenCostCents, { sub: `${num(q.ovenKwh)} кВт·год` })}
 ${moneyLine('Собівартість', q.costCents, { total: true })}
 ${moneyLine('Прибуток', q.profitCents, { sub: `${Math.round(q.marginPct)}%` })}
 </div>
 ${q.costIncomplete ? html`<p class="small" role="status">${chip('Неповна собівартість', 'warn')} Немає ціни: ${q.missing.join(', ')}. <a href="/prices">Додати ціни</a></p>` : ''}
-${q.ingredients.length ? html`<details open><summary><strong>Що купити</strong> · ${q.ingredients.length} позицій</summary>${ingredientList(db, q)}</details>` : html`<p class="small muted">Рецепта ще немає — собівартість лише з упаковки й духовки. <a href="/recipes">Додати рецепт</a></p>`}
+${q.ingredients.length ? html`<details open><summary><strong>Що купити</strong> · ${q.ingredients.length} позицій</summary>${ingredientList(db, q)}</details>` : html`<p class="small muted">Рецепта ще немає — собівартість лише з упаковки й декору. <a href="/recipes">Додати рецепт</a></p>`}
 </div>`;
 }
 

@@ -18,7 +18,6 @@ test('change prepay percent', async ({ page }) => {
   await page.goto('/orders/new');
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
   await page.getByLabel('Вага, кг').fill('1');
-  await page.getByRole('button', { name: 'Порахувати' }).click();
   await expect(page.locator('.quote')).toContainText('40%');
   await page.goto('/more/settings');
   await page.getByLabel('Передоплата, %').fill('50');

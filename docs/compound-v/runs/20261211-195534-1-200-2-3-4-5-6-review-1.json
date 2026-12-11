@@ -1,0 +1,54 @@
+{
+  "snapshot": "2f39b6806f7deff075df566008a88de158b95257",
+  "summary": "Meets the request: the 199/200/201 g boundaries, no upper limit, the slice and unchanged-old-weight exceptions, packaging parsing (comma, negative, 1000/1000,01, garbage), the removed oven/recipient/Порахувати controls, edits keeping stored recipient/oven/preset packaging, the quote endpoint (401 without session, 403 on cross-site/null/missing Origin, 404/405 on other methods, 410 on a gone id, 413 on an oversized body, no writes, no 500) and the no-JS save all hold, and unit tests plus e2e/new-order.spec.ts (390 px client width, no-JS) pass. One medium gap: open orders created before the change are re-quoted live, so their agreed client price silently loses the old oven surcharge. Ship after deciding on F1.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no new public create or code lookup; the only new route is the owner-only quote endpoint, which returns 401 without a session",
+    "4",
+    "5 skipped: no config, secret or start-up change in this diff",
+    "6 skipped: no session, login or credential code touched",
+    "7 skipped: no new personal field; the recipient column is kept and erasure is unchanged",
+    "8",
+    "9 skipped: single-owner app with no roles; probed only that unauthenticated quote calls get 401"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Open orders saved before the change lose the oven surcharge from their client price (inference about the pre-change price)",
+      "evidence": "src/domain/orders.ts:109-117 orderQuote re-quotes every non-closed order from settings on each view, and src/domain/pricing.ts:53-56 now returns ovenClientCents 0 (OVEN_SURCHARGE_TO_CLIENT = false). Probe: an open order with oven_minutes 90 and packaging 3,00 now quotes price 3800, ovenClient 0, ovenCost 34. With the earlier multiplier of 1 it would have been 3834. The spec says 'Orders already saved keep their stored numbers', but open orders store no price, and A22 only covers closed orders (snapshot). So the amount the client agreed to in chat changes, and so does the cost. The before-value is inferred from ovenSurchargeCents(34, s, true); I did not run the old build.",
+      "reproduce": "cd /tmp/tmp.9If64C5Nni/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/probe1.test.ts | grep openOldQuote",
+      "file": "src/domain/orders.ts",
+      "line_start": 109,
+      "line_end": 117,
+      "confidence": 0.7,
+      "recommendation": "Ask the owner whether open orders should keep the surcharge. If yes, keep it for orders whose created_at is before the cut-over (or store a per-order oven_surcharge flag in a migration) and add a test next to closed_order_keeps_snapshot."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "A weight above the safe-integer guard gets the misleading error «Вага від 200 г»",
+      "evidence": "src/domain/orders.ts:71-74: weight '99999999999999' kg fails Number.isSafeInteger, and the user is told the minimum is 200 g (probe1.out line 'weight \"99999999999999\" 400 ... err= Вага від 200 г (0,2 кг)'). The same message appears for 'abc' and '1e3'.",
+      "reproduce": "cd /tmp/tmp.9If64C5Nni/tree && grep '99999999999999' .review-probes/probe1.out",
+      "file": "src/domain/orders.ts",
+      "line_start": 71,
+      "line_end": 74,
+      "confidence": 0.9,
+      "recommendation": "Use a separate message such as 'Перевірте вагу' when the value is non-numeric or not a safe integer, and keep «Вага від 200 г» for values below 200."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Without JS, the price cannot be recalculated before saving",
+      "evidence": "src/web/routes/orders.ts:134-143,172: the op=preview path is still handled, but the form no longer has a button that sends it, so a no-JS user sees a computed block only on the initial GET (?cake=) or after a failed submit. The save itself works (e2e 'works without JS' passed).",
+      "reproduce": "cd /tmp/tmp.9If64C5Nni/tree && grep -c 'value=\"preview\"' src/web/routes/orders.ts src/web/views/orders.ts",
+      "file": "src/web/routes/orders.ts",
+      "line_start": 134,
+      "line_end": 143,
+      "confidence": 0.6,
+      "recommendation": "Optionally add a <noscript> recalculate button (name=op value=preview). Otherwise record it as accepted."
+    }
+  ]
+}

@@ -119,6 +119,29 @@
     noteForm.addEventListener('change', upd);
   }
 
+  // Order form: the price block recalculates live on the server (debounced POST, the older request aborted);
+  // the weight / quantity field follows the chosen cake's unit. Without JS the server renders both on submit.
+  const qf = $('form[data-quote-url]');
+  const qout = $('[data-quote-out]');
+  if (qf && qout) {
+    let timer = 0; let ctl = null;
+    const unitSync = () => {
+      const c = qf.querySelector('input[name=cakeId]:checked'); if (!c) return;
+      $$('[data-unit-field]', qf).forEach((el) => { el.hidden = el.getAttribute('data-unit-field') !== c.getAttribute('data-unit'); });
+    };
+    const run = () => {
+      if (ctl) ctl.abort();
+      const mine = ctl = new AbortController();
+      fetch(qf.dataset.quoteUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(new FormData(qf)), signal: mine.signal })
+        .then((r) => (r.ok ? r.text() : null))
+        .then((h) => { if (h !== null && ctl === mine) qout.innerHTML = h; })
+        .catch(() => {});
+    };
+    const later = (e) => { if (e.target && e.target.name === 'cakeId') unitSync(); clearTimeout(timer); timer = setTimeout(run, 300); };
+    qf.addEventListener('input', later);
+    qf.addEventListener('change', later);
+  }
+
   // Weight stepper: ± 0,5 kg on the text field (the field keeps accepting typed values).
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-action="step"]');

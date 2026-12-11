@@ -169,7 +169,8 @@ ${s.packaging.map((p, i) => html`<div class="grid2">${field({ name: `pack_label_
 <div class="grid2">${f('decorMinCents', 'Декор від, €', (s.decorMinCents / 100).toFixed(2).replace('.', ','))}${f('decorCostPct', 'Матеріали декору, % від ціни', s.decorCostPct)}</div>
 ${f('prepayPct', 'Передоплата, %', s.prepayPct)}</div>`)}
 ${section('Духовка', html`<div class="card pad stack"><div class="grid2">${f('ovenPreheatKwh', 'Розігрів, кВт·год', String(s.ovenPreheatKwh).replace('.', ','))}${f('ovenKwhPerHour', 'Випікання, кВт·год за годину', String(s.ovenKwhPerHour).replace('.', ','))}</div>
-<div class="grid2">${f('tariffEurPerKwh', 'Тариф, € за кВт·год', String(s.tariffEurPerKwh).replace('.', ','))}${f('ovenClientMultiplier', 'Робота духовки для клієнта, × собівартості', String(s.ovenClientMultiplier).replace('.', ','))}</div></div>`)}
+<div class="grid2">${f('tariffEurPerKwh', 'Тариф, € за кВт·год', String(s.tariffEurPerKwh).replace('.', ','))}</div>
+<p class="small muted">Лише для аналітики електрики: у ціну й собівартість замовлень духовка не входить.</p></div>`)}
 ${section('Нагадування', html`<div class="card pad stack"><div class="grid2">${f('weightPushTime', 'Питати вагу о', s.weightPushTime, { type: 'time', inputmode: undefined })}${f('morningTime', 'Ранкові нагадування о', s.morningTime, { type: 'time', inputmode: undefined })}</div>
 <label class="check"><input type="checkbox" name="remindToday" value="1" ${s.remindToday ? raw('checked') : ''}> «Сьогодні видача» зранку</label>
 <label class="check"><input type="checkbox" name="remindPrepay" value="1" ${s.remindPrepay ? raw('checked') : ''}> «Передоплата не надійшла» через добу</label>

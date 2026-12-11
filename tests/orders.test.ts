@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOrder, getOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, deleteOrder, closeOrder, cancelHint,
-  orderQuote, orderEvents, addReference, previewQuote,
+  orderQuote, orderEvents, addReference, previewQuote, previewEditQuote,
 } from '../src/domain/orders.ts';
 import { updateProduct, DomainError } from '../src/domain/catalog.ts';
 import { getSettings } from '../src/domain/settings.ts';
@@ -116,7 +116,7 @@ test('close_recalculates', () => {
   markPrepaid(db, id, 4720, 1, ctx);
   assert.throws(() => closeOrder(db, id, { realWeightG: 2100, method: 'bitcoin' }, 2, ctx), code('method'));
   const o = closeOrder(db, id, { realWeightG: 2100, method: 'mbway' }, 2, ctx);
-  const expected = 7350 + 400 + 37; // 2,1 kg × 35 € + box + oven 98 min (1,77 kWh × 0,207)
+  const expected = 7350 + 400; // 2,1 kg × 35 € + box; no oven surcharge since 2026-12-11
   assert.equal(o.status, 'closed'); assert.equal(o.real_weight_g, 2100);
   assert.equal(o.final_price_cents, expected);
   assert.equal(o.balance_paid_cents, o.final_price_cents! - 4720);
@@ -124,14 +124,59 @@ test('close_recalculates', () => {
   assert.ok(orderEvents(db, id).some((e) => e.kind === 'closed'));
 });
 
-test('weight_bounds', () => {
+test('weight_min_200', () => {
   const db = freshDb();
+  const n = () => (db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n;
+  assert.throws(() => createOrder(db, base(db, { weightG: 199 }), ctx), (e: unknown) => code('weight')(e) && (e as DomainError).message.includes('200 г'));
   assert.throws(() => createOrder(db, base(db, { weightG: 0 }), ctx), code('weight'));
-  assert.throws(() => createOrder(db, base(db, { weightG: 50001 }), ctx), code('weight'));
-  assert.ok(createOrder(db, base(db, { weightG: 1 }), ctx).id);
-  const id = createOrder(db, base(db, { weightG: 50000 }), ctx).id;
+  assert.equal(n(), 0);
+  const a = createOrder(db, base(db, { weightG: 200 }), ctx).id;
+  const b = createOrder(db, base(db, { weightG: 201 }), ctx).id;
+  assert.deepEqual([getOrder(db, a)!.weight_g, getOrder(db, b)!.weight_g], [200, 201]);
+});
+
+test('weight_no_upper_limit', () => {
+  const db = freshDb();
+  for (const g of [50001, 1000000]) assert.equal(getOrder(db, createOrder(db, base(db, { weightG: g }), ctx).id)!.weight_g, g);
+  assert.throws(() => createOrder(db, base(db, { weightG: 2 ** 60 }), ctx), code('weight'));
+  assert.throws(() => createOrder(db, base(db, { weightG: NaN }), ctx), code('weight'));
+  const id = createOrder(db, base(db, { weightG: 60000 }), ctx).id;
   assert.throws(() => closeOrder(db, id, { realWeightG: 0, method: 'cash' }, 1, ctx), code('weight'));
-  assert.throws(() => closeOrder(db, id, { realWeightG: 50001, method: 'cash' }, 1, ctx), code('weight'));
+  closeOrder(db, id, { realWeightG: 61000, method: 'cash' }, 1, ctx);
+  assert.equal(getOrder(db, id)!.real_weight_g, 61000);
+});
+
+test('edit_keeps_old_small_weight', () => {
+  const db = freshDb();
+  const id = createOrder(db, base(db, { weightG: 500 }), ctx).id;
+  db.prepare('UPDATE orders SET weight_g = 150 WHERE id = ?').run(id); // stored before the 200 g rule
+  const o = getOrder(db, id)!;
+  updateOrder(db, id, { weightG: 150, notes: 'нова нотатка' }, o.version, ctx);
+  assert.deepEqual([getOrder(db, id)!.weight_g, getOrder(db, id)!.notes], [150, 'нова нотатка']);
+  assert.throws(() => updateOrder(db, id, { weightG: 199 }, getOrder(db, id)!.version, ctx), code('weight'));
+  assert.equal(getOrder(db, id)!.weight_g, 150);
+});
+
+test('closed_order_keeps_snapshot', () => {
+  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
+  closeOrder(db, id, { realWeightG: 2000, method: 'cash' }, 1, ctx);
+  const snap = JSON.parse(getOrder(db, id)!.snapshot!).quote;
+  snap.costCents += 35; snap.ovenClientCents = 35; // a snapshot stored when the oven still counted
+  db.prepare('UPDATE orders SET snapshot = ? WHERE id = ?').run(JSON.stringify({ quote: snap }), id);
+  const q = orderQuote(db, getOrder(db, id)!);
+  assert.deepEqual([q.costCents, q.ovenClientCents], [snap.costCents, 35]);
+});
+
+test('edit_quote_uses_stored_order', () => {
+  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00', ovenMinutes: 90 }, ctx).id;
+  db.prepare('UPDATE orders SET unit_price_cents = 3000 WHERE id = ?').run(id); // catalogue price is 35 €/kg
+  const o = getOrder(db, id)!;
+  const q = previewEditQuote(db, o, { cakeId: cake, weightG: 1000 });
+  assert.equal(q.baseCents, 3000);
+  assert.equal(q.ovenMinutes, 90);
+  assert.equal(previewQuote(db, { cakeId: cake, weightG: 1000, dueDate: '', dueTime: '' }).baseCents, 3500);
 });
 
 test('recipient_notes_reference', () => {

@@ -267,7 +267,7 @@ test('new order layout', async ({ page }) => {
   const cards = await page.locator('label.cakeopt').evaluateAll((els) => els.map((e) => ({ h: Math.round(e.getBoundingClientRect().height), pr: Math.round(e.querySelector('.pr')!.getBoundingClientRect().height) })));
   expect(Math.max(...cards.map((c) => c.h)) - Math.min(...cards.map((c) => c.h))).toBeLessThanOrEqual(1);
   for (const c of cards) expect(c.pr, 'price on one line').toBeLessThan(24);
-  await expect(page.locator('#f-packaging .seg.grid')).toBeVisible();
+  await expect(page.getByLabel('Упаковка, €')).toBeVisible();
   const f = await page.locator('main form').first().boundingBox(); const s = await page.locator('.sumcol').boundingBox();
   expect(s!.y).toBeGreaterThanOrEqual(f!.y + f!.height - 1);
   for (const w of [820, 1440]) {

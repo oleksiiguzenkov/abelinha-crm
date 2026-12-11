@@ -45,6 +45,17 @@ export interface Quote {
   workMinutes: number;
 }
 
+/**
+ * The oven surcharge on the client price («Духовка»): removed by the owner on 2026-12-11 («убрать»).
+ * Oven electricity counts neither in the client price nor in the cost price; ovenCostCents stays only as
+ * the electricity estimate for analytics. Closed orders keep their stored snapshot.
+ */
+export const OVEN_SURCHARGE_TO_CLIENT = false;
+
+export function ovenSurchargeCents(ovenCostCents: number, s: Settings, enabled = OVEN_SURCHARGE_TO_CLIENT): number {
+  return enabled ? Math.round(ovenCostCents * s.ovenClientMultiplier) : 0;
+}
+
 export function unitFactor(unit: 'kg' | 'piece', weightG?: number | null, qty?: number | null): number {
   return unit === 'kg' ? (weightG ?? 0) / 1000 : (qty ?? 0);
 }
@@ -63,7 +74,7 @@ export function quote(i: QuoteInput): Quote {
   if (ovenMinutes === null) missing.push('час випікання');
   const kwh = ovenKwh(ovenMinutes ?? 0, s);
   const ovenCostCents = Math.round(kwh * s.tariffEurPerKwh * 100);
-  const ovenClientCents = Math.round(ovenCostCents * s.ovenClientMultiplier);
+  const ovenClientCents = ovenSurchargeCents(ovenCostCents, s);
   const decorCostCents = i.decorCostCents ?? Math.round((i.decorCents * s.decorCostPct) / 100);
 
   const ingredients: IngredientCost[] = [];
@@ -81,7 +92,8 @@ export function quote(i: QuoteInput): Quote {
     ingredients.push({ productId: l.productId, name: l.name, need, baseUnit: l.baseUnit, costCents, store: l.store, photo: l.photo, group: l.group });
   }
   const priceCents = baseCents + i.packagingCents + i.decorCents + ovenClientCents;
-  const costCents = ingredientsCents + i.packagingCostCents + decorCostCents + ovenCostCents;
+  // oven electricity is not part of the cost price (owner, 2026-12-11)
+  const costCents = ingredientsCents + i.packagingCostCents + decorCostCents;
   const profitCents = priceCents - costCents;
   return {
     factor, baseCents, packagingCents: i.packagingCents, decorCents: i.decorCents,

@@ -10,7 +10,8 @@ import { isValidDate, isValidTime, daysBetween, localDate, monthOf } from '../li
 import { eur, kg } from '../lib/money.ts';
 import { weekLoad } from './load.ts';
 
-export const MAX_WEIGHT_G = 50000;
+export const MAX_WEIGHT_G = 50000; // bakes pages only; orders have no upper limit
+export const MIN_ORDER_WEIGHT_G = 200;
 export const MAX_QTY = 1000;
 export const PAY_METHODS = { mbway: 'MB Way', cash: 'Готівка', card: 'Картка', transfer: 'Переказ' } as const;
 export type PayMethod = keyof typeof PAY_METHODS;
@@ -58,14 +59,18 @@ export function cleanText(v: string | undefined | null, max: number, field: stri
 }
 
 /** Validation for create and update (A6, A7, A10, A28). */
-export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating: boolean; currentCakeId?: number | null; currentDueDate?: string }): void {
+export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating: boolean; currentCakeId?: number | null; currentDueDate?: string; currentWeightG?: number | null; partOfBake?: boolean }): void {
   const s = ctx.settings ?? getSettings(db);
   const cake = getCake(db, i.cakeId);
   if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
   if (cake.archived && (ctx.creating || ctx.currentCakeId !== i.cakeId)) throw new DomainError('cake_archived', 'Цей торт в архіві', 409, 'cakeId');
   if (cake.unit === 'kg') {
-    if (!Number.isInteger(i.weightG) || (i.weightG as number) <= 0 || (i.weightG as number) > MAX_WEIGHT_G) {
-      throw new DomainError('weight', 'Вага від 0,001 до 50 кг', 400, 'weight');
+    // a whole order weighs at least 200 g, no upper limit (owner, 2026-12-11); slice and shared-cake lines
+    // only need a positive weight; an unchanged old weight on an update stays allowed
+    const g = i.weightG as number;
+    const min = ctx.partOfBake || (!ctx.creating && g === ctx.currentWeightG) ? 1 : MIN_ORDER_WEIGHT_G;
+    if (!Number.isSafeInteger(g) || g < min) {
+      throw new DomainError('weight', min === MIN_ORDER_WEIGHT_G ? 'Вага від 200 г (0,2 кг)' : 'Вкажіть вагу', 400, 'weight');
     }
   } else if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > MAX_QTY) {
     throw new DomainError('qty', 'Кількість від 1 до 1000', 400, 'qty');
@@ -169,7 +174,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       if (ex) return { id: ex.id, existed: true, loadWarning: null };
     }
     const s = ctx.settings ?? getSettings(db);
-    validateOrderInput(db, i, { ...ctx, settings: s, creating: true });
+    validateOrderInput(db, i, { ...ctx, settings: s, creating: true, partOfBake: !!ctx.attach });
     const cake = getCake(db, i.cakeId)!;
     if (ctx.expectedPriceCents !== undefined && ctx.expectedPriceCents !== null) {
       const q = previewQuote(db, i, s);
@@ -250,6 +255,34 @@ export function syncBake(db: DB, o: Order, before: Order | null, now: number): v
   }
 }
 
+function mergePatch(o: Order, patch: Partial<OrderInput>): OrderInput {
+  const next: OrderInput = { ...orderToInput(o) };
+  for (const k of EDITABLE) if (patch[k] !== undefined) (next as any)[k] = patch[k];
+  return next;
+}
+function extrasCost(s: Settings, next: OrderInput, patch: Partial<OrderInput>): { decorCost: number; packCost: number } {
+  return {
+    decorCost: patch.decorCents !== undefined && patch.decorCostCents === undefined ? Math.round(((next.decorCents ?? 0) * s.decorCostPct) / 100) : next.decorCostCents ?? 0,
+    packCost: patch.packagingCents !== undefined && patch.packagingCostCents === undefined ? packagingCost(s, next) : next.packagingCostCents ?? 0,
+  };
+}
+
+/** The quote an edit would save (live price block on the edit form): the order's own unit price and oven minutes unless changed. */
+export function previewEditQuote(db: DB, o: Order, patch: Partial<OrderInput>, settings?: Settings): Quote {
+  const s = settings ?? getSettings(db);
+  const next = mergePatch(o, patch);
+  const cake = getCake(db, next.cakeId);
+  if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
+  const { decorCost, packCost } = extrasCost(s, next, patch);
+  const cakeChanged = next.cakeId !== o.cake_id;
+  return orderQuote(db, {
+    ...o, cake_id: cake.id, unit: cake.unit, unit_price_cents: cakeChanged ? cake.price_cents : o.unit_price_cents,
+    weight_g: cake.unit === 'kg' ? next.weightG ?? null : null, qty: cake.unit === 'piece' ? next.qty ?? null : null,
+    packaging_cents: next.packagingCents ?? 0, packaging_cost_cents: packCost, decor_cents: next.decorCents ?? 0, decor_cost_cents: decorCost,
+    oven_minutes: next.ovenMinutes ?? null,
+  }, s);
+}
+
 /** "Зміна замовлення": writes one history event with before/after (A18, A26). */
 export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, version: number, ctx: Ctx & { reason?: string }): Order {
   return tx(db, () => {
@@ -257,16 +290,14 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
     checkVersion(o, version);
     if (!isOpen(o.status)) throw new DomainError('closed', 'Закрите або скасоване замовлення не змінюється', 409);
     const cur = orderToInput(o);
-    const next: OrderInput = { ...cur };
-    for (const k of EDITABLE) if (patch[k] !== undefined) (next as any)[k] = patch[k];
-    validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id, currentDueDate: o.due_date });
+    const next = mergePatch(o, patch);
+    validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id, currentDueDate: o.due_date, currentWeightG: o.weight_g, partOfBake: o.sale_kind !== 'whole' });
     const cake = getCake(db, next.cakeId)!;
     const s = ctx.settings ?? getSettings(db);
     const before: Record<string, unknown> = {}; const after: Record<string, unknown> = {};
     for (const k of EDITABLE) if (JSON.stringify((cur as any)[k]) !== JSON.stringify((next as any)[k])) { before[k] = (cur as any)[k]; after[k] = (next as any)[k]; }
     if (!Object.keys(after).length) return o;
-    const decorCost = patch.decorCents !== undefined && patch.decorCostCents === undefined
-      ? Math.round(((next.decorCents ?? 0) * s.decorCostPct) / 100) : next.decorCostCents ?? 0;
+    const { decorCost, packCost } = extrasCost(s, next, patch);
     const cakeChanged = next.cakeId !== o.cake_id;
     if (cakeChanged && o.bake_id && bakeMode(db, o.bake_id) !== 'single') throw new DomainError('shared_bake', 'Це замовлення в спільному торті — спершу роз’єднайте, щоб змінити торт', 409, 'cakeId');
     bumped(db, o, `cake_id=?, cake_name=?, cake_photo=?, unit=?, unit_price_cents=?, weight_g=?, qty=?, packaging_label=?, packaging_cents=?, packaging_cost_cents=?,
@@ -274,7 +305,7 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
       cake.id, cakeChanged ? cake.name : o.cake_name, cakeChanged ? cakePhoto(cake.photo_url) : o.cake_photo, cake.unit,
       cakeChanged ? cake.price_cents : o.unit_price_cents, cake.unit === 'kg' ? next.weightG : null, cake.unit === 'piece' ? next.qty : null,
       cleanText(next.packagingLabel, 60, 'packagingLabel'), next.packagingCents ?? 0,
-      patch.packagingCents !== undefined && patch.packagingCostCents === undefined ? packagingCost(s, next) : next.packagingCostCents ?? 0,
+      packCost,
       cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, next.ovenMinutes ?? null, next.dueDate, next.dueTime,
       cleanText(next.recipient, 120, 'recipient'), cleanText(next.notes, 2000, 'notes')], ctx.now);
     event(db, id, ctx.now, 'changed', ctx.reason ?? 'змінено вручну.', before, after);
@@ -360,7 +391,7 @@ export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null;
     const shared = !!o.bake_id && bakeMode(db, o.bake_id) !== 'single';
     if (o.unit === 'kg' && !shared) {
       real = c.realWeightG ?? null;
-      if (!Number.isInteger(real) || (real as number) <= 0 || (real as number) > MAX_WEIGHT_G) throw new DomainError('weight', 'Реальна вага від 0,001 до 50 кг', 400, 'realWeight');
+      if (!Number.isSafeInteger(real) || (real as number) <= 0) throw new DomainError('weight', 'Вкажіть реальну вагу', 400, 'realWeight');
     }
     const s = ctx.settings ?? getSettings(db);
     const q = orderQuote(db, o, s, real ? { weightG: real } : {});

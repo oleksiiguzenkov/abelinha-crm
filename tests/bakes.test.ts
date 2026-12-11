@@ -284,3 +284,10 @@ test('merge_suggestion', () => {
   assert.deepEqual(mergeSuggestions(db, TODAY)[0].orderIds, [a, b]);
   void c;
 });
+
+test('slice_line_under_200_allowed', () => {
+  const db = freshDb();
+  const id = sale(db, { sliceG: 150 });
+  const l = addSliceLine(db, id, { slices: 1, clientName: 'Rita' }, ctx);
+  assert.equal(getOrder(db, l.orderId)!.weight_g, 150);
+});

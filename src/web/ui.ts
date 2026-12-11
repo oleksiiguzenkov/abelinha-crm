@@ -145,17 +145,17 @@ export function errorSummary(errors: FieldErr[]): Raw {
   if (!errors.length) return html``;
   return html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка: перевірте форму</h2><ul>${errors.map((e) => html`<li><a href="#f-${e.field}">${e.message}</a></li>`)}</ul></div>`;
 }
-export function field(o: { name: string; label: string; value?: string | number | null; type?: string; errors?: FieldErr[]; optional?: boolean; attrs?: string; inputmode?: string; hint?: string; autocomplete?: string }): Raw {
+export function field(o: { name: string; label: string; value?: string | number | null; type?: string; errors?: FieldErr[]; optional?: boolean; attrs?: string; inputmode?: string; hint?: string; autocomplete?: string; cls?: string; wrap?: string }): Raw {
   const err = o.errors?.find((e) => e.field === o.name);
-  return html`<div class="field"><label for="f-${o.name}">${o.label}${o.optional ? html` <span class="opt">· необовʼязково</span>` : ''}</label>
+  return html`<div class="field${o.cls ? ` ${o.cls}` : ''}" ${raw(o.wrap ?? '')}><label for="f-${o.name}">${o.label}${o.optional ? html` <span class="opt">· необовʼязково</span>` : ''}</label>
 <input id="f-${o.name}" name="${o.name}" type="${o.type ?? 'text'}" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="${o.autocomplete ?? 'off'}" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''} ${raw(o.attrs ?? '')}>
 ${o.hint ? html`<span class="small muted">${o.hint}</span>` : ''}${err ? html`<span class="err" id="e-${o.name}">${err.message}</span>` : ''}</div>`;
 }
 /** A number field with − / + buttons (app.js steps it by `step`); the field still accepts typed values and posts the same name. */
-export function stepperField(o: { name: string; label: string; value?: string; errors?: FieldErr[]; inputmode?: string; hint?: string; step: number; unit: string }): Raw {
+export function stepperField(o: { name: string; label: string; value?: string; errors?: FieldErr[]; inputmode?: string; hint?: string; step: number; unit: string; wrap?: string }): Raw {
   const err = o.errors?.find((e) => e.field === o.name);
   const st = String(o.step).replace('.', ',');
-  return html`<div class="field stepf"><label for="f-${o.name}">${o.label}</label><div class="stepper">
+  return html`<div class="field stepf" ${raw(o.wrap ?? '')}><label for="f-${o.name}">${o.label}</label><div class="stepper">
 <button type="button" class="btn" data-action="step" data-step="-${o.step}" data-for="f-${o.name}" aria-label="Менше на ${st} ${o.unit}">−</button>
 <input id="f-${o.name}" name="${o.name}" type="text" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="off" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''}>
 <button type="button" class="btn" data-action="step" data-step="${o.step}" data-for="f-${o.name}" aria-label="Більше на ${st} ${o.unit}">+</button></div>

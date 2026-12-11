@@ -581,6 +581,8 @@ label.iconbtn { cursor: pointer; }
 .cakeopt:hover { border-color: #D9C8AE; }
 .sumcol { min-width: 0; }
 .field.stepf { grid-column: 1 / -1; }
+/* a field that spans the whole form row on phone (the client on the order form); half width from 641 px */
+@media (max-width: 640px) { .grid2 > .field.wide-m { grid-column: 1 / -1; } }
 /* paired fields: labels, inputs and hints line up across the two columns even when one label wraps */
 @supports (grid-template-rows: subgrid) {
   .grid2 { row-gap: 0; column-gap: 10px; }

@@ -4,7 +4,7 @@ import { type Ctx, body, q, idParam, sendHtml, see, type Req, type Rep } from '.
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, menu, chipRadios, type FieldErr } from '../ui.ts';
-import { chatById, chatMessages, setHidden, otherChats, type Chat } from '../../domain/sync.ts';
+import { chatById, chatMessages, setHidden, otherChats, chatAllowsAi, type Chat } from '../../domain/sync.ts';
 import { openProposals, getProposal, type Proposal } from '../../domain/proposals.ts';
 import { draftReply, voiceReply, clientLang, LANGS } from '../../domain/reply.ts';
 import { queueSend } from '../../domain/outbox.ts';
@@ -121,7 +121,7 @@ ${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'for
 <form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" id="voice-form" data-voice><input type="hidden" name="lang" value="${lang}"></form>
 </div><aside class="stack">
 ${c.client_id ? html`<a class="row card asidecard" href="/clients/${c.client_id}">${icon('user', 20)}<span class="grow"><strong>Картка клієнта</strong><span class="sub">Нотатки, замовлення, експорт</span></span>${icon('chev', 18)}</a>` : ''}
-${section('Замовлення з цього чату', orders.length ? html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>` : html`<p class="small muted">Ще немає. Коли домовитесь, натисніть «Замовлення» вгорі.</p>`)}
+${section('Замовлення з цього чату', orders.length ? html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>` : html`<p class="small muted">${chatAllowsAi(c) ? 'Ще немає. Коли в чаті домовитесь, ШІ сам запропонує замовлення — ви лише підтвердите.' : 'ШІ для цього чату вимкнено — створіть замовлення кнопкою «Замовлення» вгорі.'}</p>`)}
 ${others.length ? section('Інші канали клієнта', html`<div class="list">${others.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>`) : ''}
 </aside></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));

@@ -83,3 +83,26 @@
 {"at": "2026-12-11T18:46:43+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
 {"at": "2026-12-11T18:46:44+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1107}
 {"at": "2026-12-11T18:47:03+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "question", "prompt_chars": 33}
+{"at": "2026-12-11T18:48:51+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "open run", "prompt_chars": 38}
+{"at": "2026-12-11T18:49:01+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 388}
+{"at": "2026-12-11T18:49:48+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 400}
+{"at": "2026-12-11T19:04:19+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "question", "prompt_chars": 29}
+{"at": "2026-12-11T19:04:45+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 386}
+{"at": "2026-12-11T19:54:48+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 332}
+{"at": "2026-12-11T20:01:13+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "light", "reason": "open run", "prompt_chars": 31}
+{"at": "2026-12-11T20:03:14+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 185}
+{"at": "2026-12-11T20:04:20+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 53}
+{"at": "2026-12-11T20:05:39+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 18}
+{"at": "2026-12-11T20:06:13+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 30}
+{"at": "2026-12-11T20:08:24+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "question", "prompt_chars": 57}
+{"at": "2026-12-11T20:09:06+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
+{"at": "2026-12-11T20:09:06+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3804}
+{"at": "2026-12-11T20:10:10+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "open run", "prompt_chars": 191}
+{"at": "2026-12-11T20:11:25+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 381}
+{"at": "2026-12-11T20:12:32+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "open run", "prompt_chars": 214}
+{"at": "2026-12-11T20:13:41+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 408}
+{"at": "2026-12-11T20:14:34+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 102}
+{"at": "2026-12-11T20:15:59+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 59}
+{"at": "2026-12-11T20:16:43+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1054}
+{"at": "2026-12-11T20:16:56+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
+{"at": "2026-12-11T20:16:57+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3436}

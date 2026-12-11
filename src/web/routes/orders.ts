@@ -7,7 +7,7 @@ import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
 import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, type FormVals } from '../views/orders.ts';
 import {
-  createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, orderEvents,
+  createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
   bakeMode,
 } from '../../domain/orders.ts';
@@ -132,37 +132,53 @@ ${tabs}${content}`;
   // A create needs the form's one-time token (A-double-submit); a post without it is refused and the form gets a fresh token.
   const validToken = (t: string | undefined): t is string => typeof t === 'string' && /^[0-9a-f-]{36}$/i.test(t);
   const MISSING_TOKEN: FieldErr = { field: 'form', message: 'Форма застаріла — перевірте дані й надішліть ще раз' };
-  const newPage = (reply: Rep, v: FormVals, errors: FieldErr[], o: { status?: number; token?: string; quote?: Raw; action?: string; title?: string; hidden?: Raw; intro?: Raw; submit?: string } = {}) => {
+  const newPage = (reply: Rep, v: FormVals, errors: FieldErr[], o: { status?: number; token?: string; quote?: Raw; action?: string; title?: string; hidden?: Raw; intro?: Raw; submit?: string; quoteUrl?: string } = {}) => {
     const token = o.token ?? randomUUID();
     const body = html`${topbar(o.title ?? 'Нове замовлення', { back: '/orders' })}
-<div class="cols"><form method="post" action="${o.action ?? '/orders'}" class="card pad stack" novalidate>
+<div class="cols"><form method="post" action="${o.action ?? '/orders'}" class="card pad stack" novalidate data-quote-url="${o.quoteUrl ?? '/orders/quote'}">
 ${o.intro ?? ''}<input type="hidden" name="form_token" value="${token}">${o.hidden ?? ''}
 ${orderFields(db, v, errors)}
-<div class="hstack sticky-actions">${button('Порахувати', { name: 'op', value: 'preview' })}${button(o.submit ?? 'Створити замовлення', { kind: 'primary', name: 'op', value: 'save' })}</div>
+<div class="hstack sticky-actions">${button(o.submit ?? 'Створити замовлення', { kind: 'primary', name: 'op', value: 'save' })}</div>
 ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Продаєте торт шматочками? <a href="/bakes/new">Продаж шматочками</a></p>` : ''}
-</form><div class="sumcol">${o.quote ?? empty('Ціна зʼявиться тут', 'Оберіть торт, вагу й дату та натисніть «Порахувати» — тут буде ціна для клієнта, собівартість і що купити.', undefined, 'scale')}</div></div>`;
+</form><div class="sumcol" data-quote-out aria-live="polite">${quoteBlock(o.quote)}</div></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + (o.title ?? 'Нове замовлення'), active: 'orders', body, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
   };
-  const tryQuote = (b: Record<string, string>): Raw | undefined => {
-    try { const i = inputFromBody(db, b); if (!i.cakeId) return undefined; const cake = getCake(db, i.cakeId); return quotePanel(db, previewQuote(db, i), { unitLabel: cake ? `${cake.name}${i.weightG ? ` · ${kg(i.weightG)}` : ''}` : 'Торт' }); } catch { return undefined; }
+  // The price block: server-rendered for the current values (no JS) and re-fetched live by app.js (POST …/quote).
+  const quoteBlock = (qt?: Raw): Raw => qt ?? empty('Ціна зʼявиться тут', 'Оберіть торт і вагу — тут одразу буде ціна для клієнта, собівартість і що купити.', undefined, 'scale');
+  // An edit keeps the stored packaging (label, cost) when its price is not changed.
+  const editPatch = (b: Record<string, string>, o: Order) => {
+    const i = inputFromBody(b);
+    if (i.packagingCents === o.packaging_cents) { delete i.packagingLabel; delete i.packagingCents; delete i.packagingCostCents; }
+    return i;
+  };
+  const tryQuote = (b: Record<string, string>, o?: Order): Raw | undefined => {
+    try {
+      const i = o ? editPatch(b, o) : inputFromBody(b); if (!i.cakeId) return undefined;
+      const cake = getCake(db, i.cakeId); const w = cake?.unit === 'kg' && Number.isSafeInteger(i.weightG) ? i.weightG : null;
+      const qt = o ? previewEditQuote(db, o, i) : previewQuote(db, i);
+      if (!Number.isFinite(qt.priceCents)) return undefined;
+      return quotePanel(db, qt, { unitLabel: cake ? `${cake.name}${w ? ` · ${kg(w)}` : ''}` : 'Торт' });
+    } catch { return undefined; }
   };
   app.get('/orders/new', async (req, reply) => {
     const qs = q(req); const v = valsFromInput({ dueTime: '12:00' });
     if (qs.cake) v.cakeId = qs.cake; if (qs.date && isValidDate(qs.date)) v.dueDate = qs.date; if (qs.chat) v.chatId = qs.chat;
     if (qs.chat) { const ch = chatById(db, Number(qs.chat)); if (ch) { v.clientName = clientName(ch.client_id) || ch.title; if (ch.client_id) v.clientId = String(ch.client_id); } }
-    return newPage(reply, v, []);
+    return newPage(reply, v, [], { quote: tryQuote(v as unknown as Record<string, string>) });
   });
+  app.post('/orders/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(body(req))).toString()));
+  app.post('/orders/:id/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(body(req), mustOrder(db, idParam(req)))).toString()));
   app.post('/orders', async (req, reply) => {
     const b = body(req); const v = valsFromBody(b);
     if (b.op === 'preview') return newPage(reply, v, [], { token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) });
     try {
       if (!validToken(b.form_token)) return newPage(reply, v, [MISSING_TOKEN], { status: 400, quote: tryQuote(b) });
-      const r = createOrder(db, inputFromBody(db, b), { ...dctx(), formToken: b.form_token });
+      const r = createOrder(db, inputFromBody(b), { ...dctx(), formToken: b.form_token });
       return see(reply, `/orders/${r.id}?t=${r.existed ? 'updated' : 'created'}${r.loadWarning ? '&w=load' : ''}`);
     } catch (e) { const f = fieldErrors(e, 'form'); return newPage(reply, v, f.errors, { status: f.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
   });
   app.post('/orders/preview', async (req, reply) => {
-    try { const q2 = previewQuote(db, inputFromBody(db, body(req))); return reply.send(q2); } catch (e) { const f = fieldErrors(e); return reply.code(f.status).send({ errors: f.errors }); }
+    try { const q2 = previewQuote(db, inputFromBody(body(req))); return reply.send(q2); } catch (e) { const f = fieldErrors(e); return reply.code(f.status).send({ errors: f.errors }); }
   });
 
   // ---------- Order card
@@ -212,7 +228,7 @@ ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`
 
   // ---------- Edit
   const editPage = (reply: Rep, o: Order, v: FormVals, errors: FieldErr[], status?: number, quote?: Raw) =>
-    newPage(reply, v, errors, { status, action: `/orders/${o.id}`, title: 'Змінити замовлення', hidden: html`<input type="hidden" name="version" value="${o.version}">`, submit: 'Зберегти зміни', quote: quote ?? quotePanel(db, orderQuote(db, o)) });
+    newPage(reply, v, errors, { status, action: `/orders/${o.id}`, quoteUrl: `/orders/${o.id}/quote`, title: 'Змінити замовлення', hidden: html`<input type="hidden" name="version" value="${o.version}">`, submit: 'Зберегти зміни', quote: quote ?? quotePanel(db, orderQuote(db, o)) });
   app.get('/orders/:id/edit', async (req, reply) => {
     const o = mustOrder(db, idParam(req));
     if (!isOpen(o.status)) return see(reply, `/orders/${o.id}`);
@@ -220,14 +236,14 @@ ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`
   });
   app.post('/orders/:id', async (req, reply) => {
     const o = mustOrder(db, idParam(req)); const b = body(req); const v = valsFromBody(b);
-    if (b.op === 'preview') return editPage(reply, o, v, [], 200, tryQuote(b));
+    if (b.op === 'preview') return editPage(reply, o, v, [], 200, tryQuote(b, o));
     try {
-      const i = inputFromBody(db, b);
+      const i = editPatch(b, o);
       if (!b.clientName?.trim()) i.clientId = null;
       else if (b.clientName.trim() === clientName(o.client_id)) i.clientId = o.client_id;
       updateOrder(db, o.id, i, Number(b.version), dctx());
       return see(reply, `/orders/${o.id}?t=updated`);
-    } catch (e) { const f = fieldErrors(e); return editPage(reply, o, v, f.errors, f.status, tryQuote(b)); }
+    } catch (e) { const f = fieldErrors(e); return editPage(reply, o, v, f.errors, f.status, tryQuote(b, o)); }
   });
 
   // ---------- Status, prepay, delete
@@ -331,7 +347,7 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
     if (b.op === 'preview') return proposalPage(reply, p, v, [], 200, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b));
     try {
       if (!validToken(b.form_token)) return proposalPage(reply, p, v, [MISSING_TOKEN], 400, undefined, tryQuote(b));
-      const r = confirmProposal(db, p.id, inputFromBody(db, b), { ...dctx(), formToken: b.form_token, expectedPriceCents: null });
+      const r = confirmProposal(db, p.id, inputFromBody(b), { ...dctx(), formToken: b.form_token, expectedPriceCents: null });
       return see(reply, `/orders/${r.orderId}?t=created${r.loadWarning ? '&w=load' : ''}`);
     } catch (e) { const f = fieldErrors(e); return proposalPage(reply, p, v, f.errors, f.status, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b)); }
   });
@@ -350,7 +366,7 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
     if (!p || !p.order_id) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
     const o = mustOrder(db, p.order_id);
     try {
-      const i = inputFromBody(db, b); i.clientId = o.client_id; i.chatId = o.chat_id;
+      const i = editPatch(b, o); i.clientId = o.client_id; i.chatId = o.chat_id;
       applyChange(db, p.id, i, Number(b.version), dctx());
       return see(reply, `/orders/${o.id}?t=updated`);
     } catch (e) { const f = fieldErrors(e); return changePage(reply, p, o, valsFromBody(b), f.errors, f.status); }

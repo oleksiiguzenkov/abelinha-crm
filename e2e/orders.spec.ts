@@ -8,8 +8,7 @@ test('manual order end to end', async ({ page }) => {
   await page.getByLabel('Дата видачі').fill(isoIn(4));
   await page.getByLabel('Час').fill('15:00');
   await page.getByLabel('Клієнт').fill('Sofia Almeida');
-  await page.getByRole('radio', { name: /^Коробка ·/ }).check();
-  await page.getByRole('button', { name: 'Порахувати' }).click();
+  await page.getByLabel('Упаковка, €').fill('4');
   await expect(page.locator('.quote')).toContainText('Що купити');
   await expect(page.locator('.quote')).toContainText('Масло 82%');
   await page.getByRole('button', { name: 'Створити замовлення' }).click();
