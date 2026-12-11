@@ -30,7 +30,7 @@ Source: the open PR https://github.com/Przemko92/home-assistant-lidlplus/pull/5 
 3. **Target list:**
    - If she has several lists, she picks one once in Settings → Підключення → Lidl Plus. The default is the first list.
    - **Store:** the Store-Id is entered or selected there once. It may be pre-filled from Lidl Plus receipts if a receipt carries the store key.
-4. **Never delete:** the CRM never deletes items it did not create and never touches checked items in Lidl Plus.
+4. **Removal (owner decision «да», 2026-12-11):** on a send, the CRM removes the items **it created itself** that are no longer needed (bought or ticked in the CRM, «Є вдома», or out of the period). It never deletes or changes items the owner added by hand, and never items she ticked in the app.
 5. **Errors:**
    - A missing or expired token gives «Lidl Plus: увійдіть знову» with a link to Підключення. The CRM shopping list keeps working.
    - Network or API errors give a plain error message. No 500.

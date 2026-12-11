@@ -1,6 +1,6 @@
 # Plan: send the shopping list to the Lidl Plus app
 
-**Goal.** A «Відправити в Lidl Plus» button on «Закупи» puts the CRM's still-needed Lidl items into the owner's Lidl Plus «Lista de compras», without duplicates, never deleting or touching what the CRM did not create or what is checked.
+**Goal.** A «Відправити в Lidl Plus» button on «Закупи» puts the CRM's still-needed Lidl items into the owner's Lidl Plus «Lista de compras», without duplicates, never deleting or touching what the CRM did not create or what is checked (CRM-created items no longer needed are removed, O4).
 **Spec:** docs/compound-v/specs/2026-12-11-lidl-plus-shopping-list.md (builds on docs/compound-v/specs/2026-12-11-abelinha-crm.md).
 **Stack:** Node 22, TypeScript (tsx), Fastify server-rendered HTML, better-sqlite3. Started by `src/main.ts` (web) and `src/worker.ts`; in fakes mode (`NODE_ENV=test ABELINHA_FAKES=1`, `scripts/e2e-server.sh`) every outside service is faked in-process.
 
@@ -32,7 +32,7 @@ Source: PR https://github.com/Przemko92/home-assistant-lidlplus/pull/5, head `Ki
 - **O1 (changes what is built: nothing; changes whether it works):** the real API accepts these shapes for Portugal. Not callable now (no token). Default: the PR's shapes. **Live row L1** at deploy: with her token, list her lists, send 1 test item, read it back, delete only that test item.
 - **O2:** the Store-Id format for Portugal (`PT` + digits assumed, as `PL2338`). Default: normalise digits-only input to `PT<digits>`, accept `^[A-Z]{2}[A-Z0-9]{1,12}$`; pre-fill from the Lidl Plus favourite store when the owner loads her lists.
 - **O3:** maximum title length on Lidl's side is unknown. Default (builder's call): titles cut to 100 characters.
-- **O4:** items the CRM created that are no longer needed (bought / «Є вдома» / out of period) are **left in Lidl Plus** (the spec allows no deletion; she removes them in the app).
+- **O4 (answered by the owner «да», built in run 20261211-183635):** items the CRM created that are no longer needed are **removed** on the next send via `deletedItems`; the owner's own items and items she ticked in the app are never touched.
 - **O5:** Lidl's terms of use may not allow unofficial clients; the owner accepted the risk by asking for it ("да" after research). The feature is off until she saves a token and a list.
 
 ### Libraries
@@ -83,7 +83,7 @@ No new dependency. `node:crypto.randomUUID` (Node 22 built-in) for item ids; `Ab
 | A6 | A product ticked «Куплено» or «Є вдома» is not sent | test: `send_adds_only_open_lidl_items` | spec §1 |
 | A7 | Network failure, timeout, or a 5xx gives «Lidl Plus не відповідає — спробуйте пізніше» with status 303 → 200 page, never a 500; the mapping is unchanged | test: `send_network_and_5xx_errors_no_500` | spec §5 |
 | A8 | Every request carries `Authorization: Bearer`, `App: com.lidl.eci.lidlplus`, `App-Version`, `Operating-System`, `OS-Version`, `Accept-Language`, `Accept: application/json`, `Country: PT`; the PATCH also carries `Store-Id` with the configured store | test: `requests_carry_app_headers` | DR4 |
-| A9 | The write's `list.itemIds` = the downloaded order followed by the new ids; `deletedItems` is always empty | test: `write_sends_full_order_never_deletes` | DR1, spec §4 |
+| A9 | The write's `list.itemIds` = the downloaded order followed by the new ids; `deletedItems` holds only CRM-created stale items (never the owner's or ticked items; see run 20261211-183635) | test: `write_sends_full_order_never_deletes` | DR1, spec §4 |
 | A10 | Items the CRM did not create, and items checked in Lidl Plus, are byte-for-byte unchanged on the fake server after a send (also when a checked item is one the CRM created and still needs: it is skipped and counted «вже відмічено») | test: `foreign_and_checked_items_untouched` | spec §4 |
 | A11 | A second send after the need changed (pack count 2 → 3, or renamed product) updates the same Lidl item (same id) instead of adding one; a second send with no change sends no item | test: `resend_updates_no_duplicates` | spec §2 |
 | A12 | An item the CRM sent that the owner deleted in the app is re-added (new id) only when it is still needed and she presses send again; nothing re-adds it otherwise (no background job sends) | test: `deleted_in_app_readded_only_on_send` | spec §2 |
