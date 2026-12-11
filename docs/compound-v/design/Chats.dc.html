@@ -51,11 +51,12 @@
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { f: 'all' }; }
   renderVals() {
-    const TG = '#2B7BB9', WA = '#1F8A4C';
+    const TG = '#2B7BB9', WA = '#1F8A4C', IG = '#C13584';
     const tag = (t, kind) => ({ tag: t, kind });
     const data = [
       { ini: 'SA', name: 'Sofia Almeida', ch: 'wa', time: '11:24', last: 'Perfeito, então fica o Napoleão de 2 kg…', ai: 'ШІ · нове замовлення', unread: 2, href: 'Chat.dc.html', a: ['#F3D9C4', '#7A3E22'] },
       { ini: 'JM', name: 'John Miller', ch: 'wa', time: '10:52', last: 'Could you write “Happy 40th, Tom” on top?', ai: 'ШІ · зміна', ...tag("П'яна вишня · 15.12", 'order'), unread: 1, href: 'EditOrder.dc.html', a: ['#DDE6F0', '#24476B'] },
+      { ini: 'BL', name: 'Beatriz Lopes', ch: 'ig', time: '10:31', last: 'Vi o vosso bolo no Instagram! Fazem para dia 20?', ai: 'ШІ · запит', ...tag('відповісти до 16:40', 'warn'), noOrder: true, unread: 1, href: 'Chat.dc.html', a: ['#F9E1EE', '#7A1D52'] },
       { ini: 'MS', name: 'Maria Santos', ch: 'tg', time: '10:05', last: 'Obrigada! Até sábado.', ...tag('Київський · 12.12', 'order'), href: 'Chat.dc.html', a: ['#E8E0F0', '#4B3470'] },
       { ini: 'ОК', name: 'Олена Коваль', ch: 'wa', time: 'вчора', last: 'Дякую, о 17:00 буду', ...tag('Медовик · сьогодні', 'ready'), href: 'Chat.dc.html', a: ['#E3EFE4', '#2F5C3E'] },
       { ini: 'AR', name: 'Ana Ribeiro', ch: 'wa', time: 'ср', last: 'Vou fazer o MB Way amanhã de manhã', ...tag('без передоплати', 'warn'), href: 'Chat.dc.html', a: ['#F8E3E3', '#8F2733'] },
@@ -64,17 +65,17 @@ class Component extends DCLogic {
     ];
     data[0].noOrder = true;
     const f = this.state.f;
-    const keep = (d) => f === 'all' || (f === 'unread' && d.unread) || (f === 'noorder' && d.noOrder) || (f === 'tg' && d.ch === 'tg') || (f === 'wa' && d.ch === 'wa');
+    const keep = (d) => f === 'all' || (f === 'unread' && d.unread) || (f === 'noorder' && d.noOrder) || (f === 'tg' && d.ch === 'tg') || (f === 'wa' && d.ch === 'wa') || (f === 'ig' && d.ch === 'ig');
     const tagC = { order: ['#FCEFC9', '#7A5206'], ready: ['#E3EFE4', '#2F5C3E'], warn: ['#F8E3E3', '#8F2733'], none: ['#F1E8D8', '#5C4A40'] };
     const rows = data.filter(keep).map((d) => ({
       ini: d.ini, name: d.name, time: d.time, last: d.last, href: d.href,
-      ch: d.ch === 'tg' ? TG : WA, abg: d.a[0], afg: d.a[1],
+      ch: d.ch === 'tg' ? TG : (d.ch === 'ig' ? IG : WA), abg: d.a[0], afg: d.a[1],
       timeC: d.unread ? '#7A5206' : '#76625A', rowBg: d.unread ? '#FFF8E6' : '#FFFDF9',
       hasAi: !!d.ai, ai: d.ai, hasTag: !!d.tag, tag: d.tag, tagBg: d.kind ? tagC[d.kind][0] : '', tagFg: d.kind ? tagC[d.kind][1] : '',
       hasUnread: !!d.unread, unread: d.unread
     }));
     const unreadN = data.filter((d) => d.unread).length;
-    const fl = [['all', 'Усі', ''], ['unread', 'Непрочитані · ' + unreadN, ''], ['noorder', 'Без замовлення', ''], ['tg', 'Telegram', TG], ['wa', 'WhatsApp', WA]];
+    const fl = [['all', 'Усі', ''], ['unread', 'Непрочитані · ' + unreadN, ''], ['noorder', 'Без замовлення', ''], ['tg', 'Telegram', TG], ['wa', 'WhatsApp', WA], ['ig', 'Instagram', IG]];
     return {
       rows, empty: rows.length === 0,
       filters: fl.map((x) => ({ label: x[1], on: String(f === x[0]), hasDot: !!x[2], dot: x[2],

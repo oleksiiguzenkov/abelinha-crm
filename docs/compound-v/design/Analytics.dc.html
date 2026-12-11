@@ -139,7 +139,7 @@
 <div style="display: flex; flex-direction: column; gap: 16px">
 <section aria-label="Канали" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px"><div><h2 style="margin: 0; font-family: Lora, serif; font-size: 19px; font-weight: 600">Звідки замовлення</h2><div style="font-size: 12px; color: #76625A; margin-top: 2px">за 6 місяців</div></div>
 <div style="display: flex; flex-direction: column; gap: 10px">
-<sc-for list="{{channels}}" as="c" hint-placeholder-count="2">
+<sc-for list="{{channels}}" as="c" hint-placeholder-count="3">
 <div style="display: flex; flex-direction: column; gap: 4px"><div style="display: flex; justify-content: space-between; font-size: 14px"><span style="display: flex; align-items: center; gap: 6px; font-weight: 800"><span style="width: 9px; height: 9px; border-radius: 5px; background: {{c.c}}"></span>{{c.name}}</span><span>{{c.txt}}</span></div>
 <div style="height: 10px; border-radius: 5px; background: #F1E8D8"><div style="height: 10px; border-radius: 5px; background: {{c.c}}; width: {{c.w}}"></div></div></div>
 </sc-for>
@@ -273,9 +273,9 @@ class Component extends DCLogic {
     const accuracy = ac.map((a) => ({ name: a[0], d: (a[1] > 0 ? '+' : '') + a[1] + '%', l: a[1] >= 0 ? '50%' : (50 + a[1] * 3) + '%', w: Math.abs(a[1]) * 3 + '%', c: a[1] >= 0 ? '#D99412' : '#9A4A2A' }));
     const el = [['Лип', 24, 4.97], ['Сер', 19, 3.93], ['Вер', 27, 5.59], ['Жов', 34, 7.04], ['Лис', 39, 8.07], ['Гру', 41, 8.49]];
     const elec = el.map((e) => ({ v: e[2].toFixed(0) + ' €', h: Math.round(e[1] / 41 * 70) + 'px', tip: e[0] + ': ' + e[1] + ' кВт·год · ' + fe(e[2]) }));
-    const channels = [['Telegram', TG, 58, '58% замовлень · 54% виручки'], ['WhatsApp', WA, 42, '42% замовлень · 46% виручки']].map((c) => ({ name: c[0], c: c[1], w: c[2] + '%', txt: c[3] }));
+    const channels = [['Telegram', TG, 52, '52% замовлень · 49% виручки'], ['WhatsApp', WA, 36, '36% замовлень · 38% виручки'], ['Instagram', '#C13584', 12, '12% замовлень · 13% виручки']].map((c) => ({ name: c[0], c: c[1], w: c[2] + '%', txt: c[3] }));
     const topClients = [['Ольга Бондар', TG, 7, 412], ['Maria Santos', TG, 5, 366], ['Олена Коваль', WA, 5, 298], ['John Miller', WA, 2, 241], ['Ірина Петренко', TG, 4, 187]].map((t) => ({ name: t[0], c: t[1], n: t[2] + ' зам.', sum: t[3] + ' €' }));
-    const lost = [['Катерина Шевчук', TG, '5 замовлень · остання 14.08 · зазвичай раз на 6 тижнів'], ['Rita Costa', WA, '3 замовлення · остання 02.09'], ['Андрій Мельник', TG, '4 замовлення · остання 20.08']].map((l) => ({ name: l[0], c: l[1], meta: l[2] }));
+    const lost = [['Катерина Шевчук', TG, '5 замовлень · остання 14.08 · зазвичай раз на 6 тижнів'], ['Rita Costa', '#C13584', '3 замовлення · остання 02.09'], ['Андрій Мельник', TG, '4 замовлення · остання 20.08']].map((l) => ({ name: l[0], c: l[1], meta: l[2] }));
     const fn = [['Переписки про торт', 48], ['Названо ціну', 35], ['Передоплата', 25], ['Видано', 23]];
     const funnel = fn.map((f, i) => ({ name: f[0], v: f[1], w: Math.round(f[1] / 48 * 100) + '%', c: ['#FCEFC9', '#F6D98A', '#E9A825', '#D99412'][i] }));
     const HM = [['Лип', [0, 1, 1, 2, 3, 6, 2]], ['Сер', [0, 0, 1, 1, 2, 5, 2]], ['Вер', [1, 1, 2, 2, 4, 7, 3]], ['Жов', [1, 2, 2, 3, 4, 9, 3]], ['Лис', [1, 2, 3, 3, 5, 10, 3]], ['Гру', [1, 1, 2, 3, 4, 8, 4]]];

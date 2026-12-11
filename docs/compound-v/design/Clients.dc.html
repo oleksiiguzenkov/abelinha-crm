@@ -59,7 +59,8 @@ class Component extends DCLogic {
       ['ОК', 'Олена Коваль', 'WhatsApp · сьогодні', '298 €', '5 замовлень', '', '#E3EFE4', '#2F5C3E'],
       ['JM', 'John Miller', 'WhatsApp · наступне 15.12', '241 €', '2 замовлення', 'алергія: горіхи', '#DDE6F0', '#24476B'],
       ['ІП', 'Ірина Петренко', 'Telegram · наступне 13.12', '187 €', '4 замовлення', 'без маку', '#F1E8D8', '#5C4A40'],
-      ['AR', 'Ana Ribeiro', 'WhatsApp · наступне 12.12', '79 €', '1 замовлення', '', '#F8E3E3', '#8F2733']
+      ['AR', 'Ana Ribeiro', 'WhatsApp · наступне 12.12', '79 €', '1 замовлення', '', '#F8E3E3', '#8F2733'],
+      ['BL', 'Beatriz Lopes', 'Instagram · новий запит', '—', 'ще не замовляла', '', '#F9E1EE', '#7A1D52']
     ];
     return { remind: this.state.remind, skip: () => this.setState({ remind: false }), clients: raw.map((r) => ({ ini: r[0], name: r[1], meta: r[2], sum: r[3], n: r[4], note: r[5], hasNote: !!r[5], bg: r[6], fg: r[7] })) };
   }

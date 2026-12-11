@@ -58,20 +58,21 @@
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { remind: true, sel: 0 }; }
   renderVals() {
-    const TG = '#2B7BB9', WA = '#1F8A4C';
+    const TG = '#2B7BB9', WA = '#1F8A4C', IG = '#C13584';
     const raw = [
       ['ОБ', 'Ольга Бондар', 'Telegram · останнє 28.11', '412 €', '7 замовлень', '', '#E3EFE4', '#2F5C3E', TG, 7, [['Медовик 2 кг · 28.11', '68 €'], ['Київський 1,5 кг · 02.10', '54 €'], ['Медовик 2 кг · 20.12.2025', '66 €']]],
       ['MS', 'Maria Santos', 'Telegram · наступне 12.12', '366 €', '5 замовлень', '', '#E8E0F0', '#4B3470', TG, 5, [['Київський 2 кг · 12.12', '70 €'], ['Київський 2,1 кг · 09.12', '74 €'], ['Фрезьє 1 кг · 14.11', '47 €']]],
       ['ОК', 'Олена Коваль', 'WhatsApp · сьогодні', '298 €', '5 замовлень', '', '#E3EFE4', '#2F5C3E', WA, 5, [['Медовик 1,5 кг · 11.12', '52 €'], ['Медовик 1,62 кг · 10.12', '56 €'], ['Мурашник 1 кг · 03.11', '35 €']]],
       ['JM', 'John Miller', 'WhatsApp · наступне 15.12', '241 €', '2 замовлення', 'алергія: горіхи', '#DDE6F0', '#24476B', WA, 2, [["П'яна вишня 2,5 кг · 15.12", '146 €'], ['Червоний оксамит 2 кг · 21.10', '95 €']]],
       ['ІП', 'Ірина Петренко', 'Telegram · наступне 13.12', '187 €', '4 замовлення', 'без маку', '#F1E8D8', '#5C4A40', TG, 4, [['Мурашник 1 кг · 13.12', '33 €'], ['Медовик 1 кг · 08.11', '35 €']]],
-      ['AR', 'Ana Ribeiro', 'WhatsApp · наступне 12.12', '79 €', '1 замовлення', '', '#F8E3E3', '#8F2733', WA, 1, [['Червоний оксамит 1,5 кг · 12.12', '79 €']]]
+      ['AR', 'Ana Ribeiro', 'WhatsApp · наступне 12.12', '79 €', '1 замовлення', '', '#F8E3E3', '#8F2733', WA, 1, [['Червоний оксамит 1,5 кг · 12.12', '79 €']]],
+      ['BL', 'Beatriz Lopes', 'Instagram · новий запит', '—', '0 замовлень', '', '#F9E1EE', '#7A1D52', IG, 0, []]
     ];
     const sel = this.state.sel, d = raw[sel];
     return {
       remind: this.state.remind, skip: () => this.setState({ remind: false }),
       clients: raw.map((r, i) => ({ ini: r[0], name: r[1], meta: r[2], sum: r[3], n: r[4], note: r[5], hasNote: !!r[5], bg: r[6], fg: r[7], ch: r[8], on: String(i === sel), rowBg: i === sel ? '#FFF4D6' : '#FFFDF9', pick: () => this.setState({ sel: i }) })),
-      dIni: d[0], dName: d[1], dBg: d[6], dFg: d[7], dCh: d[8], dChC: d[8] === TG ? '#1F5F8F' : '#1A6E3D', dChName: d[8] === TG ? 'Telegram' : 'WhatsApp',
+      dIni: d[0], dName: d[1], dBg: d[6], dFg: d[7], dCh: d[8], dChC: d[8] === TG ? '#1F5F8F' : (d[8] === IG ? '#9C2468' : '#1A6E3D'), dChName: d[8] === TG ? 'Telegram' : (d[8] === IG ? 'Instagram' : 'WhatsApp'),
       dSum: d[3], dN: d[9], dNote: d[5] || 'Любить менш солодкий крем',
       hist: d[10].map((h) => ({ t: h[0], s: h[1] }))
     };

@@ -23,6 +23,7 @@
 </div>
 <a href="Clients.dc.html" aria-label="Картка клієнта" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></a>
 </header>
+<sc-if value="{{isIg}}" hint-placeholder-val="{{ false }}"><div style="margin: 8px 16px 0; padding: 8px 12px; border-radius: 12px; background: #F9E1EE; color: #7A1D52; font-size: 12px; font-weight: 700; line-height: 1.4">Instagram дозволяє відповісти протягом 24 год після останнього повідомлення клієнта · залишилось 6 год 40 хв</div></sc-if>
 
 <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px">
 <div style="align-self: center; font-size: 12px; font-weight: 700; color: #76625A; background: #F1E8D8; padding: 4px 12px; border-radius: 999px">Сьогодні</div>
@@ -122,7 +123,7 @@
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"channel":{"editor":"enum","options":["whatsapp","telegram"],"default":"whatsapp"},"$preview":{"width":390,"height":1640}}'>
+<script type="text/x-dc" data-dc-script data-props='{"channel":{"editor":"enum","options":["whatsapp","telegram","instagram"],"default":"whatsapp"},"$preview":{"width":390,"height":1640}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
@@ -130,7 +131,8 @@ class Component extends DCLogic {
   }
   renderVals() {
     const s = this.state;
-    const tg = (this.props.channel ?? 'whatsapp') === 'telegram';
+    const chan = this.props.channel ?? 'whatsapp';
+    const tg = chan === 'telegram', ig = chan === 'instagram';
     const base = [
       [false, 'Olá! Queria encomendar um bolo para o aniversário da minha filha, dia 19.', 'Привіт! Хотіла б замовити торт на день народження доньки, 19-го.', '10:41'],
       [true, 'Olá Sofia! Claro. Para quantas pessoas?', 'Привіт, Софіє! Звісно. На скільки людей?', '10:44'],
@@ -178,7 +180,7 @@ class Component extends DCLogic {
     const send = (text, tr, voice) => this.setState({ sent: s.sent.concat([{ out: true, text, tr, time: now, voice }]), panel: null, edit: false });
     return {
       msgs,
-      chColor: tg ? '#2B7BB9' : '#1F8A4C', chText: tg ? '#1E5F92' : '#1A6E3D', chName: tg ? 'Telegram' : 'WhatsApp',
+      chColor: ig ? '#C13584' : (tg ? '#2B7BB9' : '#1F8A4C'), chText: ig ? '#9C2468' : (tg ? '#1E5F92' : '#1A6E3D'), chName: ig ? 'Instagram' : (tg ? 'Telegram' : 'WhatsApp'), isIg: ig,
       showAi: s.ai, aiHidden: !s.ai,
       hideAi: () => this.setState({ ai: false }), showAiAgain: () => this.setState({ ai: true }),
       panelDraft: s.panel === 'draft', panelVoice: s.panel === 'voice',
