@@ -1,0 +1,21 @@
+{
+  "snapshot": "d426aa4b295966fc668b466098d9a986f0422798",
+  "summary": "All four round-1 fixes hold, and each has a regression test in the tree: receipts.test.ts lidl_photo_fills_empty, orders.test.ts update_refuses_past_date_when_changed, web.test.ts create_requires_form_token and db.test.ts canonicalPhone '+0'. The full suite passes. Probes .review-probes/r2.ts and r2b.ts checked the following. A Lidl photo fills an existing product's empty or whitespace photo and keeps a set one, and a new product gets its photo. An edit to yesterday gets 400, while today and an unchanged past date are accepted. POST /orders with no token gets 400 and creates nothing, and the same token posted twice, also concurrently, creates one order. National numbers that start with 0 now give null. The other half of round-1 F1 is not code-fixable and stays open as owner fact O2: the Lidl Plus endpoints are still unverified against a real account.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "0 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261211-124643 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261211-124643 review 1"
+  ],
+  "findings": []
+}

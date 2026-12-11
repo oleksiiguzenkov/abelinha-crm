@@ -33,7 +33,7 @@ test('every_screen_renders', async () => {
 
 test('manual_order_via_form', async () => {
   const w = await web(); const { cake } = withNapoleonRecipe(w.db);
-  const form = { form_token: 'tok-a', cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', pack: 'Коробка', decor: '', decorLabel: '', op: 'save' };
+  const form = { form_token: '11111111-1111-4111-8111-111111111111', cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', pack: 'Коробка', decor: '', decorLabel: '', op: 'save' };
   const pre = await w.post('/orders', { ...form, op: 'preview' });
   assert.equal(pre.status, 200); assert.match(pre.body, /Що купити/); assert.match(pre.body, /Масло 82%/);
   const r = await w.post('/orders', form);
@@ -42,7 +42,7 @@ test('manual_order_via_form', async () => {
   const o = getOrder(w.db, id)!;
   assert.deepEqual([o.weight_g, o.packaging_label, o.packaging_cents], [1500, 'Коробка', 400]);
   assert.equal((await w.post('/orders', form)).location, r.location.replace('created', 'updated'), 'same form twice → one order');
-  const bad = await w.post('/orders', { ...form, form_token: 'tok-b', weight: 'abc' });
+  const bad = await w.post('/orders', { ...form, form_token: '22222222-2222-4222-8222-222222222222', weight: 'abc' });
   assert.equal(bad.status, 400); assert.match(bad.body, /Помилка: перевірте форму/);
   const close = await w.post(`/orders/${id}/close`, { version: o.version, realWeight: '1,62', method: 'cash' });
   assert.equal(close.status, 303);
@@ -123,4 +123,27 @@ test('price_form_keeps_grouped_pack', async () => {
   const r = await w.post(`/prices/${p.id}`, { name: p.name, pack, store: 'Lidl', price: '0,95' });
   assert.equal(r.status, 303, r.body.slice(0, 200));
   assert.equal((w.db.prepare('SELECT price_cents, pack_qty FROM products WHERE id = ?').get(p.id) as { price_cents: number; pack_qty: number }).price_cents, 95);
+});
+
+test('create_requires_form_token', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const count = () => (w.db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n;
+  const base = { cakeId: cake, weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', pack: '', op: 'save' };
+  for (const bad of [{}, { form_token: '' }, { form_token: 'tok-a' }] as Record<string, string>[]) {
+    const r = await w.post('/orders', { ...base, ...bad });
+    assert.equal(r.status, 400);
+    assert.match(r.body, /Форма застаріла/);
+    assert.match(r.body, /name="form_token" value="[0-9a-f-]{36}"/, 'a fresh token is rendered');
+    assert.match(r.body, /value="Rita"/, 'input kept');
+  }
+  assert.equal(count(), 0);
+  // proposal confirm too
+  const chat = talk(w.db, 'whatsapp', AGREE);
+  const pid = await runChat(w.db, w.ai, chat, { now: NOW });
+  const page = await w.get(`/proposals/${pid}`);
+  const form = Object.fromEntries([...page.body.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+  delete form.form_token;
+  const r2 = await w.post(`/proposals/${pid}/confirm`, { ...form, op: 'save' });
+  assert.equal(r2.status, 400); assert.match(r2.body, /name="form_token" value="[0-9a-f-]{36}"/);
+  assert.equal(count(), 0);
 });

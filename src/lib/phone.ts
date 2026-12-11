@@ -7,5 +7,6 @@ export function canonicalPhone(input: string | null | undefined): string | null 
     if (/^9\d{8}$|^2\d{8}$/.test(s)) s = '+351' + s;
     else s = '+' + s;
   }
-  return /^\+\d{8,15}$/.test(s) ? s : null;
+  // E.164: the country code never starts with 0, so "+0…" is not a number
+  return /^\+[1-9]\d{7,14}$/.test(s) ? s : null;
 }

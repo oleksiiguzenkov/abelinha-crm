@@ -6,3 +6,5 @@
 {"at": "2026-12-11T14:42:50+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
 {"at": "2026-12-11T14:49:59+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
 {"at": "2026-12-11T14:53:11+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
+{"at": "2026-12-11T14:56:39+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-11T14:56:39+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 901}

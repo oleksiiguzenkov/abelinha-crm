@@ -58,7 +58,7 @@ export function cleanText(v: string | undefined | null, max: number, field: stri
 }
 
 /** Validation for create and update (A6, A7, A10, A28). */
-export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating: boolean; currentCakeId?: number | null }): void {
+export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating: boolean; currentCakeId?: number | null; currentDueDate?: string }): void {
   const s = ctx.settings ?? getSettings(db);
   const cake = getCake(db, i.cakeId);
   if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
@@ -78,7 +78,8 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   if (!Number.isInteger(pack) || pack < 0 || pack > 100000) throw new DomainError('packaging', 'Перевірте суму упаковки', 400, 'packaging');
   if (i.ovenMinutes !== undefined && i.ovenMinutes !== null && (!(i.ovenMinutes >= 0) || i.ovenMinutes > 1440)) throw new DomainError('oven', 'Час духовки від 0 до 1440 хв', 400, 'ovenMinutes');
   if (!isValidDate(i.dueDate)) throw new DomainError('date', 'Вкажіть дату видачі', 400, 'dueDate');
-  if (ctx.creating && daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date_past', 'Дата видачі вже минула', 400, 'dueDate');
+  // on create, and on an update that moves the date; an unchanged old date stays allowed
+  if ((ctx.creating || i.dueDate !== ctx.currentDueDate) && daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date_past', 'Дата видачі вже минула', 400, 'dueDate');
   if (!isValidTime(i.dueTime)) throw new DomainError('time', 'Вкажіть час у форматі 15:00', 400, 'dueTime');
   cleanText(i.recipient, 120, 'recipient'); cleanText(i.notes, 2000, 'notes');
   cleanText(i.packagingLabel, 60, 'packagingLabel'); cleanText(i.decorLabel, 200, 'decorLabel');
@@ -252,7 +253,7 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
     const cur = orderToInput(o);
     const next: OrderInput = { ...cur };
     for (const k of EDITABLE) if (patch[k] !== undefined) (next as any)[k] = patch[k];
-    validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id });
+    validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id, currentDueDate: o.due_date });
     const cake = getCake(db, next.cakeId)!;
     const s = ctx.settings ?? getSettings(db);
     const before: Record<string, unknown> = {}; const after: Record<string, unknown> = {};

@@ -129,6 +129,9 @@ ${tabs}${content}`;
   });
 
   // ---------- New order (manual)
+  // A create needs the form's one-time token (A-double-submit); a post without it is refused and the form gets a fresh token.
+  const validToken = (t: string | undefined): t is string => typeof t === 'string' && /^[0-9a-f-]{36}$/i.test(t);
+  const MISSING_TOKEN: FieldErr = { field: 'form', message: 'Форма застаріла — перевірте дані й надішліть ще раз' };
   const newPage = (reply: Rep, v: FormVals, errors: FieldErr[], o: { status?: number; token?: string; quote?: Raw; action?: string; title?: string; hidden?: Raw; intro?: Raw; submit?: string } = {}) => {
     const token = o.token ?? randomUUID();
     const body = html`${topbar(o.title ?? 'Нове замовлення', { back: '/orders' })}
@@ -151,11 +154,12 @@ ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Прода
   });
   app.post('/orders', async (req, reply) => {
     const b = body(req); const v = valsFromBody(b);
-    if (b.op === 'preview') return newPage(reply, v, [], { token: b.form_token, quote: tryQuote(b) });
+    if (b.op === 'preview') return newPage(reply, v, [], { token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) });
     try {
-      const r = createOrder(db, inputFromBody(db, b), { ...dctx(), formToken: b.form_token || null });
+      if (!validToken(b.form_token)) return newPage(reply, v, [MISSING_TOKEN], { status: 400, quote: tryQuote(b) });
+      const r = createOrder(db, inputFromBody(db, b), { ...dctx(), formToken: b.form_token });
       return see(reply, `/orders/${r.id}?t=${r.existed ? 'updated' : 'created'}${r.loadWarning ? '&w=load' : ''}`);
-    } catch (e) { const f = fieldErrors(e, 'form'); return newPage(reply, v, f.errors, { status: f.status, token: b.form_token, quote: tryQuote(b) }); }
+    } catch (e) { const f = fieldErrors(e, 'form'); return newPage(reply, v, f.errors, { status: f.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
   });
   app.post('/orders/preview', async (req, reply) => {
     try { const q2 = previewQuote(db, inputFromBody(db, body(req))); return reply.send(q2); } catch (e) { const f = fieldErrors(e); return reply.code(f.status).send({ errors: f.errors }); }
@@ -310,11 +314,12 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
   app.post('/proposals/:id/confirm', async (req, reply) => {
     const p = getProposal(db, idParam(req)); const b = body(req); const v = valsFromBody(b);
     if (!p) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
-    if (b.op === 'preview') return proposalPage(reply, p, v, [], 200, b.form_token, tryQuote(b));
+    if (b.op === 'preview') return proposalPage(reply, p, v, [], 200, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b));
     try {
-      const r = confirmProposal(db, p.id, inputFromBody(db, b), { ...dctx(), formToken: b.form_token || randomUUID(), expectedPriceCents: null });
+      if (!validToken(b.form_token)) return proposalPage(reply, p, v, [MISSING_TOKEN], 400, undefined, tryQuote(b));
+      const r = confirmProposal(db, p.id, inputFromBody(db, b), { ...dctx(), formToken: b.form_token, expectedPriceCents: null });
       return see(reply, `/orders/${r.orderId}?t=created${r.loadWarning ? '&w=load' : ''}`);
-    } catch (e) { const f = fieldErrors(e); return proposalPage(reply, p, v, f.errors, f.status, b.form_token, tryQuote(b)); }
+    } catch (e) { const f = fieldErrors(e); return proposalPage(reply, p, v, f.errors, f.status, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b)); }
   });
   const changePage = (reply: Rep, p: Proposal, o: Order, v: FormVals, errors: FieldErr[], status?: number) => {
     const chat = chatById(db, p.chat_id);

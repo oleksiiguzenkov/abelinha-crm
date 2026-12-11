@@ -145,3 +145,15 @@ test('recipient_notes_reference', () => {
   assert.throws(() => createOrder(db, base(db, { notes: 'bad\u0007bell' }), ctx), code('bad_text'));
   assert.ok(previewQuote(db, base(db)).priceCents > 0);
 });
+
+test('update_refuses_past_date_when_changed', () => {
+  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
+  const ctx0 = { now: NOW, today: '2026-12-01' };
+  const id = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-05', dueTime: '15:00' }, ctx0).id;
+  const ctx = { now: NOW, today: TODAY }; // 2026-12-11: the order's date is now in the past
+  const o1 = updateOrder(db, id, { weightG: 1600 }, 1, ctx);
+  assert.equal(o1.weight_g, 1600, 'an unchanged old date stays allowed');
+  assert.throws(() => updateOrder(db, id, { dueDate: '2026-12-10' }, o1.version, ctx), (e: DomainError) => e.code === 'date_past' && e.message === 'Дата видачі вже минула');
+  assert.equal(getOrder(db, id)!.due_date, '2026-12-05', 'nothing saved');
+  assert.equal(updateOrder(db, id, { dueDate: TODAY }, o1.version, ctx).due_date, TODAY, 'today is allowed');
+});

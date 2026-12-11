@@ -207,3 +207,19 @@ test('pt_names_remembered', async () => {
   const item = shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).find((i) => i.productId === cream)!;
   assert.equal(item.ptName, 'NATAS P/ BATER PD 200ML');
 });
+
+test('lidl_photo_fills_empty', async () => {
+  const db = freshDb(); const { butter, cream } = withNapoleonRecipe(db);
+  db.prepare("UPDATE products SET photo_url = '' WHERE id = ?").run(butter);
+  db.prepare("UPDATE products SET photo_url = 'https://img.lidl/own.jpg' WHERE id = ?").run(cream);
+  db.prepare("UPDATE products SET aliases = '[\"Masło 82%\"]' WHERE id = ?").run(butter);
+  db.prepare("UPDATE products SET aliases = '[\"Śmietana 35%\"]' WHERE id = ?").run(cream);
+  const src: LidlSource = { async tickets() { return [{ id: 'T9', date: '2026-12-10', totalCents: 400, lines: [
+    { name: 'Masło 82%', priceCents: 279, packQty: 250, baseUnit: 'g', photoUrl: 'https://img.lidl/maslo.jpg' },
+    { name: 'Śmietana 35%', priceCents: 121, packQty: 200, baseUnit: 'ml', photoUrl: 'https://img.lidl/other.jpg' }] }]; } };
+  await syncLidl(db, src, NOW);
+  const r = db.prepare("SELECT id FROM receipts WHERE external_id = 'lidl:T9'").get() as { id: number };
+  applyReceipt(db, r.id, NOW);
+  assert.equal(getProduct(db, butter)!.photo_url, 'https://img.lidl/maslo.jpg', 'an empty photo on an existing product is filled');
+  assert.equal(getProduct(db, cream)!.photo_url, 'https://img.lidl/own.jpg', 'an existing photo is kept');
+});

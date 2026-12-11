@@ -18,3 +18,12 @@ test('migrations_idempotent', () => {
   assert.equal(migrate(db), 0);
   assert.ok((db.pragma('user_version', { simple: true }) as number) >= 1);
 });
+
+test('phone_never_plus_zero', () => {
+  assert.equal(canonicalPhone('0123456789'), null);
+  assert.equal(canonicalPhone('+0 351 912 345 678'), null);
+  assert.equal(canonicalPhone('000351912345678'), null);
+  assert.equal(canonicalPhone('912345678'), '+351912345678');
+  assert.equal(canonicalPhone('00351 912 345 678'), '+351912345678');
+  assert.equal(canonicalPhone('+44 7700 900123'), '+447700900123');
+});
