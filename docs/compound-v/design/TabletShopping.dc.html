@@ -33,7 +33,7 @@
 <sc-for list="{{items}}" as="it" hint-placeholder-count="12">
 <button role="checkbox" aria-checked="{{it.checked}}" onClick="{{it.toggle}}" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 16px; border: 1px solid #EADFCB; background: {{it.rowBg}}; font: inherit; color: #2E1E1A; text-align: left; opacity: {{it.op}}">
 <span style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: {{it.tile}}; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #7A5206">{{it.ab}}</span>
-<span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 800; text-decoration: {{it.strike}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span><span style="font-size: 12px; color: #76625A">{{it.qty}}</span><span style="font-size: 11px; font-weight: 700; color: {{it.forC}}">{{it.forr}}</span></span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 800; text-decoration: {{it.strike}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span><span style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #76625A">{{it.pt}}</span><span style="font-size: 12px; color: #76625A">{{it.qty}}</span><span style="font-size: 11px; font-weight: 700; color: {{it.forC}}">{{it.forr}}</span></span>
 <span style="font-weight: 800; font-size: 14px">{{it.price}}</span>
 <span style="flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid {{it.box}}; background: {{it.boxBg}}"></span>
 </button>
@@ -63,23 +63,23 @@ class Component extends DCLogic {
     const s = this.state;
     const butter = s.updated ? 2.59 : 2.49;
     const raw = [
-      ['МА', 'Масло вершкове 82% · Pilos', '3 × 250 г · ' + butter.toFixed(2).replace('.', ',') + ' €', 'Київський, Мурашник', butter * 3, '#FCEFC9'],
-      ['СИР', 'Вершковий сир · Milbona', '2 × 300 г · 1,99 €', 'Червоний оксамит', 3.98, '#F1E8D8'],
-      ['МС', 'Маскарпоне · Milbona', '1 × 250 г · 1,79 €', 'Червоний оксамит', 1.79, '#F1E8D8'],
-      ['ВЕР', 'Вершки 35% · Milbona', '2 × 200 мл · 1,19 €', 'Київський', 2.38, '#F1E8D8'],
-      ['ЗГ', 'Згущене молоко · Milbona', '2 × 397 г · 1,39 €', 'Мурашник', 2.78, '#FCEFC9'],
-      ['ЯЙ', 'Яйця L, 10 шт', '2 уп · 2,74 €', 'усі три', 5.48, '#FCEFC9'],
-      ['БОР', 'Борошно пшеничне · Belbake', '1 × 1 кг · 0,69 €', 'Мурашник, Оксамит', 0.69, '#F1E8D8'],
-      ['ЦУК', 'Цукор білий', '1 × 1 кг · 1,09 €', 'усі три', 1.09, '#F1E8D8'],
-      ['КЕШ', "Кеш'ю · Alesto", '2 × 200 г · 3,49 €', 'Київський', 6.98, '#FCEFC9'],
-      ['КАК', 'Какао-порошок · Belbake', '1 × 250 г · 2,79 €', 'Червоний оксамит', 2.79, '#F1E8D8'],
-      ['ПАХ', 'Пахта · Milbona', '1 × 1 л · 1,19 €', 'Червоний оксамит', 1.19, '#F1E8D8'],
-      ['МАК', 'Мак харчовий', '1 × 200 г · 1,99 €', 'Мурашник', 1.99, '#FCEFC9']
+      ['МА', 'Масло вершкове 82% · Pilos', '3 × 250 г · ' + butter.toFixed(2).replace('.', ',') + ' €', 'Київський, Мурашник', butter * 3, '#FCEFC9', 'MANTEIGA S/SAL PILOS 250G'],
+      ['СИР', 'Вершковий сир · Milbona', '2 × 300 г · 1,99 €', 'Червоний оксамит', 3.98, '#F1E8D8', 'QUEIJO CREME MILBONA 300G'],
+      ['МС', 'Маскарпоне · Milbona', '1 × 250 г · 1,79 €', 'Червоний оксамит', 1.79, '#F1E8D8', 'MASCARPONE MILBONA 250G'],
+      ['ВЕР', 'Вершки 35% · Milbona', '2 × 200 мл · 1,19 €', 'Київський', 2.38, '#F1E8D8', 'NATAS 35% MILBONA 200ML'],
+      ['ЗГ', 'Згущене молоко · Milbona', '2 × 397 г · 1,39 €', 'Мурашник', 2.78, '#FCEFC9', 'LEITE CONDENSADO 397G'],
+      ['ЯЙ', 'Яйця L, 10 шт', '2 уп · 2,74 €', 'усі три', 5.48, '#FCEFC9', 'OVOS L CLASSE A 10UN'],
+      ['БОР', 'Борошно пшеничне · Belbake', '1 × 1 кг · 0,69 €', 'Мурашник, Оксамит', 0.69, '#F1E8D8', 'FARINHA TRIGO T55 1KG'],
+      ['ЦУК', 'Цукор білий', '1 × 1 кг · 1,09 €', 'усі три', 1.09, '#F1E8D8', 'ACUCAR BRANCO 1KG'],
+      ['КЕШ', "Кеш'ю · Alesto", '2 × 200 г · 3,49 €', 'Київський', 6.98, '#FCEFC9', 'CAJU ALESTO 200G'],
+      ['КАК', 'Какао-порошок · Belbake', '1 × 250 г · 2,79 €', 'Червоний оксамит', 2.79, '#F1E8D8', 'CACAU PO BELBAKE 250G'],
+      ['ПАХ', 'Пахта · Milbona', '1 × 1 л · 1,19 €', 'Червоний оксамит', 1.19, '#F1E8D8', 'LEITELHO MILBONA 1L'],
+      ['МАК', 'Мак харчовий', '1 × 200 г · 1,99 €', 'Мурашник', 1.99, '#FCEFC9', 'SEMENTES PAPOILA 200G']
     ];
     const extra = [
-      ['ВИШ', 'Вишня заморожена · Freshona', '2 × 750 г · 2,99 €', "П'яна вишня", 5.98, '#F8E3E3'],
-      ['ШОК', 'Шоколад чорний 70% · Fin Carré', '3 × 100 г · 1,29 €', "П'яна вишня", 3.87, '#F1E8D8'],
-      ['ПОЛ', 'Полуниця', '2 × 500 г · 2,49 €', 'Фрезьє', 4.98, '#F8E3E3']
+      ['ВИШ', 'Вишня заморожена · Freshona', '2 × 750 г · 2,99 €', "П'яна вишня", 5.98, '#F8E3E3', 'CEREJA CONGEL. 750G'],
+      ['ШОК', 'Шоколад чорний 70% · Fin Carré', '3 × 100 г · 1,29 €', "П'яна вишня", 3.87, '#F1E8D8', 'CHOC. NEGRO 70% 100G'],
+      ['ПОЛ', 'Полуниця', '2 × 500 г · 2,49 €', 'Фрезьє', 4.98, '#F8E3E3', 'MORANGO 500G']
     ];
     const list = s.period === 'sun' ? raw : raw.concat(extra);
     const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
@@ -88,7 +88,7 @@ class Component extends DCLogic {
       const on = !!s.done[i], home = !!s.home[i];
       if (on || home) count++; else left += r[4];
       return {
-        ab: r[0], name: r[1], qty: r[2], forr: home ? 'є вдома — не купувати' : 'для: ' + r[3], forC: home ? '#4B3470' : '#9A6508',
+        ab: r[0], name: r[1], pt: r[6], qty: r[2], forr: home ? 'є вдома — не купувати' : 'для: ' + r[3], forC: home ? '#4B3470' : '#9A6508',
         price: eur(r[4]), tile: r[5], checked: String(on || home),
         strike: on || home ? 'line-through' : 'none', op: on || home ? 0.55 : 1,
         rowBg: home ? '#F4F0F8' : (on ? '#FBF6EC' : '#FFFDF9'),

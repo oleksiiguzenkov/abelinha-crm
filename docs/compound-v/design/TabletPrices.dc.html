@@ -16,13 +16,13 @@
 <div style="flex: none; width: 92px; height: 820px"><dc-import name="TabletRail" active="shop" hint-size="92px,820px"></dc-import></div>
 <main style="flex: 1; min-width: 0; display: flex; gap: 20px; padding: 26px 28px">
 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; align-items: center; gap: 12px"><a href="TabletShopping.dc.html" aria-label="Назад" style="flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a><div style="flex: 1"><h1 style="margin: 0; font-family: Lora, serif; font-size: 30px; font-weight: 600">Продукти і ціни</h1><div style="font-size: 13px; color: #76625A">{{count}} продуктів · з чеків Lidl, Continente, Pingo Doce і вручну</div></div>
+<div style="display: flex; align-items: center; gap: 12px"><a href="TabletShopping.dc.html" aria-label="Назад" style="flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a><div style="flex: 1"><h1 style="margin: 0; font-family: Lora, serif; font-size: 30px; font-weight: 600">Продукти і ціни</h1><div style="font-size: 13px; color: #76625A">{{count}} продуктів · з чеків будь-яких магазинів, онлайн-замовлень і вручну</div></div>
 <label style="display: flex; align-items: center; height: 42px; padding: 0 14px; border-radius: 14px; background: #FFFDF9; border: 1px solid #EADFCB; width: 200px"><input aria-label="Пошук продукту" placeholder="Пошук…" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 14px; outline: none"></label></div>
-<div style="display: flex; gap: 6px; overflow-x: auto"><sc-for list="{{filters}}" as="f" hint-placeholder-count="5"><button onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{f.bd}}; background: {{f.bg}}; color: {{f.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{f.label}}</button></sc-for></div>
+<div style="display: flex; gap: 6px; overflow-x: auto"><sc-for list="{{filters}}" as="f" hint-placeholder-count="6"><button onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{f.bd}}; background: {{f.bg}}; color: {{f.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{f.label}}</button></sc-for></div>
 <div style="flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start">
 <sc-for list="{{items}}" as="it" hint-placeholder-count="13">
 <button onClick="{{it.toggle}}" aria-pressed="{{it.on}}" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; border: 1px solid #EADFCB; background: {{it.rowBg}}; font: inherit; color: #2E1E1A; text-align: left"><span style="flex: none; width: 40px; height: 40px; border-radius: 11px; background: #F1E8D8; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; color: #7A5206">{{it.ab}}</span>
-<span style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px">{{it.name}}</b><span style="font-size: 12px; color: #76625A">{{it.pack}} · {{it.store}} · {{it.date}}</span><sc-if value="{{it.old}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 11px; font-weight: 800; color: #7A5206">давно не оновлювалась</span></sc-if></span>
+<span style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px">{{it.name}}</b><span style="font-family: ui-monospace, Menlo, monospace; display: block; font-size: 11px; font-weight: 500; color: #76625A">{{it.pt}}</span><span style="font-size: 12px; color: #76625A">{{it.pack}} · {{it.store}} · {{it.date}}</span><sc-if value="{{it.old}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 11px; font-weight: 800; color: #7A5206">давно не оновлювалась</span></sc-if></span>
 <span style="text-align: right"><b style="display: block; font-size: 15px">{{it.price}}</b><span style="font-size: 12px; font-weight: 800; color: {{it.trC}}">{{it.tr}}</span></span></button>
 </sc-for>
 </div>
@@ -36,12 +36,13 @@
 <sc-if value="{{hasSel}}" hint-placeholder-val="{{ true }}">
 <section style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
 <h2 style="margin: 0; font-family: Lora, serif; font-size: 22px; font-weight: 600">{{sName}}</h2>
+<div style="font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #76625A">у чеку: {{sPt}}</div>
 <div style="font-size: 12px; color: #76625A">Використовується: {{sUsed}}</div>
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
 <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #5C4A40">Ціна, €<input inputmode="decimal" value="{{sPrice}}" style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FBF6EC; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"></label>
 <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #5C4A40">Упаковка<input value="{{sPack}}" style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FBF6EC; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"></label>
 </div>
-<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #5C4A40">Де купуємо<select style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FBF6EC; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"><option>{{sStore}}</option><option>Lidl</option><option>Continente</option><option>Pingo Doce</option><option>Інше</option></select></label>
+<label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #5C4A40">Де купуємо<select style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FBF6EC; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"><option>{{sStore}}</option><option>Lidl</option><option>Continente</option><option>Pingo Doce</option><option>Mercadona</option><option>Auchan</option><option>Онлайн-замовлення</option><option>Інший магазин…</option></select></label>
 <div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Історія цін</div>
 <sc-for list="{{sHist}}" as="h" hint-placeholder-count="3"><div style="display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #F1E8D8"><span>{{h.d}} · {{h.st}}</span><b>{{h.pr}}</b></div></sc-for>
 <button onClick="{{save}}" style="height: 44px; border-radius: 14px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">{{saveLabel}}</button>
@@ -58,25 +59,25 @@ class Component extends DCLogic {
     const s = this.state;
     const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
     const P = [
-      ['МА', 'Масло вершкове 82%', '250 г', 2.59, 'Lidl', '09.12', 13, [['09.12', 'Lidl', 2.59], ['08.12', 'Continente', 2.79], ['14.10', 'Lidl', 2.49], ['02.07', 'Lidl', 2.29]]],
-      ['ВЕР', 'Вершки 35%', '200 мл', 1.25, 'Continente', '08.12', 5, [['08.12', 'Continente', 1.25], ['02.12', 'Lidl', 1.19], ['10.07', 'Lidl', 1.09]]],
-      ['МС', 'Маскарпоне', '250 г', 1.99, 'Continente', '08.12', 11, [['08.12', 'Continente', 1.99], ['25.11', 'Lidl', 1.79]]],
-      ['ЯЙ', 'Яйця', '10 шт', 2.66, 'Continente', '08.12', -3, [['08.12', 'Continente', 2.66], ['09.12', 'Lidl', 2.74]]],
-      ['СИР', 'Вершковий сир', '300 г', 1.99, 'Lidl', '09.12', 0, [['09.12', 'Lidl', 1.99], ['01.09', 'Lidl', 1.99]]],
-      ['ЗГ', 'Згущене молоко', '397 г', 1.39, 'Pingo Doce', '28.11', 4, [['28.11', 'Pingo Doce', 1.39], ['05.08', 'Lidl', 1.33]]],
-      ['БОР', 'Борошно пшеничне', '1 кг', 0.69, 'Lidl', '09.12', 0, [['09.12', 'Lidl', 0.69]]],
-      ['ЦУК', 'Цукор білий', '1 кг', 1.09, 'Lidl', '02.12', 2, [['02.12', 'Lidl', 1.09], ['12.08', 'Lidl', 1.07]]],
-      ['КЕШ', "Кеш'ю", '200 г', 3.49, 'Lidl', '02.12', 6, [['02.12', 'Lidl', 3.49], ['20.07', 'Lidl', 3.29]]],
-      ['КАК', 'Какао-порошок', '250 г', 2.79, 'Pingo Doce', '14.11', 9, [['14.11', 'Pingo Doce', 2.79], ['03.08', 'Lidl', 2.55]]],
-      ['МЕД', 'Мед', '500 г', 4.49, 'Pingo Doce', '02.09', 0, [['02.09', 'Pingo Doce', 4.49]]],
-      ['ПОЛ', 'Полуниця', '500 г', 2.49, 'Lidl', '05.12', -17, [['05.12', 'Lidl', 2.49], ['18.07', 'Lidl', 2.99]]],
-      ['МИГ', 'Мигдальні пелюстки', '100 г', 1.89, 'Continente', '08.12', 0, [['08.12', 'Continente', 1.89]]]
+      ['МА', 'Масло вершкове 82%', '250 г', 2.59, 'Lidl', '09.12', 13, [['09.12', 'Lidl', 2.59], ['08.12', 'Continente', 2.79], ['14.10', 'Lidl', 2.49], ['02.07', 'Lidl', 2.29]], 'MANTEIGA S/SAL PILOS 250G'],
+      ['ВЕР', 'Вершки 35%', '200 мл', 1.25, 'Continente', '08.12', 5, [['08.12', 'Continente', 1.25], ['02.12', 'Lidl', 1.19], ['10.07', 'Lidl', 1.09]], 'NATAS 35% UHT 200ML'],
+      ['МС', 'Маскарпоне', '250 г', 1.99, 'Continente', '08.12', 11, [['08.12', 'Continente', 1.99], ['25.11', 'Lidl', 1.79]], 'MASCARPONE 250G'],
+      ['ЯЙ', 'Яйця', '10 шт', 2.66, 'Continente', '08.12', -3, [['08.12', 'Continente', 2.66], ['09.12', 'Lidl', 2.74]], 'OVOS M CL.A 12UN'],
+      ['СИР', 'Вершковий сир', '300 г', 1.99, 'Lidl', '09.12', 0, [['09.12', 'Lidl', 1.99], ['01.09', 'Lidl', 1.99]], 'QUEIJO CREME MILBONA 300G'],
+      ['ЗГ', 'Згущене молоко', '397 г', 1.39, 'Pingo Doce', '28.11', 4, [['28.11', 'Pingo Doce', 1.39], ['05.08', 'Lidl', 1.33]], 'LEITE CONDENSADO 397G'],
+      ['БОР', 'Борошно пшеничне', '1 кг', 0.69, 'Lidl', '09.12', 0, [['09.12', 'Lidl', 0.69]], 'FARINHA TRIGO T55 1KG'],
+      ['ЦУК', 'Цукор білий', '1 кг', 1.09, 'Lidl', '02.12', 2, [['02.12', 'Lidl', 1.09], ['12.08', 'Lidl', 1.07]], 'ACUCAR BRANCO 1KG'],
+      ['КЕШ', "Кеш'ю", '200 г', 3.49, 'Lidl', '02.12', 6, [['02.12', 'Lidl', 3.49], ['20.07', 'Lidl', 3.29]], 'CAJU ALESTO 200G'],
+      ['КАК', 'Какао-порошок', '250 г', 2.79, 'Pingo Doce', '14.11', 9, [['14.11', 'Pingo Doce', 2.79], ['03.08', 'Lidl', 2.55]], 'CACAU PO 250G'],
+      ['МЕД', 'Мед', '500 г', 4.49, 'Auchan · онлайн', '02.09', 0, [['02.09', 'Auchan · онлайн', 4.49]], 'MEL MULTIFLORAL 500G'],
+      ['ПОЛ', 'Полуниця', '500 г', 2.49, 'Lidl', '05.12', -17, [['05.12', 'Lidl', 2.49], ['18.07', 'Lidl', 2.99]], 'MORANGO 500G'],
+      ['МИГ', 'Мигдальні пелюстки', '100 г', 1.89, 'Continente', '08.12', 0, [['08.12', 'Continente', 1.89]], 'AMENDOA LAMINADA 100G']
     ];
     const stale = (d) => d === '02.09';
-    const F = [['all', 'Усі'], ['Lidl', 'Lidl'], ['Continente', 'Continente'], ['Pingo Doce', 'Pingo Doce'], ['old', 'Давно не оновлювались']];
-    const list = P.map((p, i) => [p, i]).filter(([p]) => s.f === 'all' ? true : (s.f === 'old' ? stale(p[5]) : p[4] === s.f));
+    const F = [['all', 'Усі'], ['Lidl', 'Lidl'], ['Continente', 'Continente'], ['Pingo Doce', 'Pingo Doce'], ['other', 'Інші й онлайн'], ['old', 'Давно не оновлювались']];
+    const list = P.map((p, i) => [p, i]).filter(([p]) => s.f === 'all' ? true : (s.f === 'old' ? stale(p[5]) : (s.f === 'other' ? !['Lidl', 'Continente', 'Pingo Doce'].includes(p[4]) : p[4] === s.f)));
     const items = list.map(([p, i]) => ({
-      ab: p[0], name: p[1], pack: p[2], price: eur(p[3]), store: p[4], date: p[5],
+      ab: p[0], name: p[1], pt: p[8], pack: p[2], price: eur(p[3]), store: p[4], date: p[5],
       tr: p[6] === 0 ? '=' : (p[6] > 0 ? '▲ ' : '▼ ') + Math.abs(p[6]) + '%', trC: p[6] > 0 ? '#8F2733' : (p[6] < 0 ? '#2F5C3E' : '#76625A'),
       old: stale(p[5]), on: String(s.open === i), rowBg: s.open === i ? '#FFF4D6' : '#FFFDF9', isOpen: s.open === i,
       toggle: () => this.setState({ open: s.open === i ? -1 : i, saved: false }),
@@ -87,7 +88,7 @@ class Component extends DCLogic {
     return {
       items, filters: F.map((x) => ({ label: x[1], on: String(s.f === x[0]), bg: s.f === x[0] ? '#2E1E1A' : '#FFFDF9', fg: s.f === x[0] ? '#FBF6EC' : '#2E1E1A', bd: s.f === x[0] ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ f: x[0] }) })),
       count: P.length + (s.added ? 1 : 0),
-      hasSel: !!sel, sName: sel ? sel[1] : '', sPrice: sel ? sel[3].toFixed(2).replace('.', ',') : '', sPack: sel ? sel[2] : '', sStore: sel ? sel[4] : '',
+      hasSel: !!sel, sName: sel ? sel[1] : '', sPt: sel ? sel[8] : '', sPrice: sel ? sel[3].toFixed(2).replace('.', ',') : '', sPack: sel ? sel[2] : '', sStore: sel ? sel[4] : '',
       sHist: sel ? sel[7].map((h) => ({ d: h[0], st: h[1], pr: eur(h[2]) })) : [],
       sUsed: sel ? ['Київський, Мурашник, Медовик', 'Київський, Наполеон, Фрезьє', 'Червоний оксамит', 'усі торти'][s.open] || 'Медовик, Мурашник' : '',
       saved: s.saved, save: () => this.setState({ saved: true }), saveLabel: s.saved ? 'Збережено ✓' : 'Зберегти',

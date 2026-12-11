@@ -38,23 +38,25 @@
 <div style="display: flex; flex-direction: column; gap: 12px">
 <div style="border: 2px dashed #D8CBB6; border-radius: 22px; padding: 28px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; background: #FFFDF9">
 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7A5206" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6M9 16h3"></path></svg>
-<b style="font-size: 16px">Чек з Lidl, Continente або Pingo Doce</b>
-<span style="font-size: 13px; color: #76625A; line-height: 1.4">Фото паперового чека, скан або PDF з додатка. ШІ знайде дату, магазин і ціни, відсіє неїстівне.</span>
+<b style="font-size: 16px">Чек з будь-якого магазину або онлайн-замовлення</b>
+<span style="font-size: 13px; color: #76625A; line-height: 1.4">Фото паперового чека, скан, PDF, скріншот онлайн-замовлення чи лист-підтвердження. ШІ знайде дату, магазин і ціни, відсіє неїстівне.</span>
 </div>
 <button onClick="{{pick}}" style="height: 52px; border-radius: 16px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Сфотографувати чек</button>
-<button onClick="{{pick}}" style="height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Обрати файл (фото, PDF)</button>
+<button onClick="{{pick}}" style="height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px">Обрати файл (фото, PDF, скріншот)</button>
 </div>
 </sc-if>
 <sc-if value="{{isParsed}}" hint-placeholder-val="{{ true }}">
 <div style="display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; flex-direction: column; gap: 6px"><div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Магазин</div><div style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{stores}}" as="s" hint-placeholder-count="3"><button onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{s.bd}}; background: {{s.bg}}; color: {{s.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{s.label}}</button></sc-for></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Магазин</div><div style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{stores}}" as="s" hint-placeholder-count="6"><button onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{s.bd}}; background: {{s.bg}}; color: {{s.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{s.label}}</button></sc-for></div></div>
+<sc-if value="{{otherStore}}" hint-placeholder-val="{{ false }}"><input aria-label="Назва магазину" placeholder="Назва магазину, напр. Makro, Celeiro, Amazon" style="height: 42px; box-sizing: border-box; padding: 0 12px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 14px; color: #2E1E1A"></sc-if>
+<button role="switch" aria-checked="{{onlineOn}}" onClick="{{toggleOnline}}" style="display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; background: transparent; font: inherit; color: #2E1E1A; text-align: left"><span style="flex: 1; font-size: 14px; font-weight: 700">Онлайн-замовлення<span style="display: block; font-size: 12px; font-weight: 500; color: #76625A">доставка рахується окремо, не в ціну продуктів</span></span><span style="flex: none; width: 48px; height: 28px; border-radius: 14px; background: {{onlineBg}}; display: flex; align-items: center; justify-content: {{onlineJust}}; padding: 0 3px; box-sizing: border-box"><span style="width: 22px; height: 22px; border-radius: 11px; background: #FFFDF9"></span></span></button>
 <label style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; font-weight: 700">Дата чека<input type="date" value="{{dateVal}}" style="height: 42px; box-sizing: border-box; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 14px; font-weight: 700; color: #2E1E1A"></label>
 <div style="font-size: 12px; line-height: 1.45; color: #6B4E1A; background: #FCEFC9; border-radius: 12px; padding: 8px 10px">Ціна оновлюється, лише якщо чек новіший за останню відому покупку. Старіші чеки потрапляють тільки в історію цін.</div>
 <div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Оновити ціни</div>
 <div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column"><sc-for list="{{matched}}" as="m" hint-placeholder-count="4">
 <button role="checkbox" aria-checked="{{m.checked}}" onClick="{{m.toggle}}" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left; opacity: {{m.op}}">
 <span style="flex: none; margin-top: 2px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid {{m.box}}; background: {{m.boxBg}}"></span>
-<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">{{m.raw}}</span><b style="display: block; font-size: 14px">{{m.name}}</b><span style="font-size: 12px; color: {{m.noteC}}">{{m.note}}</span></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">у чеку: {{m.raw}}</span><b style="display: block; font-size: 14px">{{m.name}}</b><span style="font-size: 12px; color: {{m.noteC}}">{{m.note}}</span></span>
 <span style="text-align: right; white-space: nowrap"><span style="display: block; font-size: 13px; color: #76625A">{{m.from}} → <b style="color: #2E1E1A">{{m.to}}</b></span><span style="font-size: 12px; font-weight: 800; color: {{m.dc}}">{{m.d}}</span></span>
 </button>
 </sc-for></div>
@@ -62,7 +64,7 @@
 <div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column"><sc-for list="{{fresh}}" as="n" hint-placeholder-count="2">
 <button role="checkbox" aria-checked="{{n.checked}}" onClick="{{n.toggle}}" style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 0; border-bottom: 1px solid #F1E8D8; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left">
 <span style="flex: none; margin-top: 2px; width: 20px; height: 20px; border-radius: 6px; border: 2px solid {{n.box}}; background: {{n.boxBg}}"></span>
-<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">{{n.raw}}</span><b style="display: block; font-size: 14px">{{n.name}}</b></span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #76625A">у чеку: {{n.raw}}</span><b style="display: block; font-size: 14px">{{n.name}}</b></span>
 <b style="font-size: 14px">{{n.price}}</b>
 </button>
 </sc-for></div>
@@ -93,7 +95,7 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state;
     const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
-    const stores = ['Lidl', 'Continente', 'Pingo Doce'];
+    const stores = ['Lidl', 'Continente', 'Pingo Doce', 'Mercadona', 'Auchan', 'Інший'];
     const M = [
       ['NATAS 35% UHT 200ML', 'Вершки 35% · 200 мл', 1.19, 1.25, 'Lidl, 02.12', true],
       ['MANTEIGA S/SAL 250G', 'Масло вершкове 82% · 250 г', 2.59, 2.79, 'Lidl, 09.12', false],
@@ -120,12 +122,12 @@ class Component extends DCLogic {
       isUpload: s.step === 'upload', isParsed: s.step === 'parsed' && !s.applied, isDone: s.applied,
       pick: () => this.setState({ step: 'parsed' }),
       stores: stores.map((n, i) => ({ label: n, on: String(s.store === i), bg: s.store === i ? '#2E1E1A' : '#FFFDF9', fg: s.store === i ? '#FBF6EC' : '#2E1E1A', bd: s.store === i ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ store: i }) })),
-      storeName: stores[s.store], dateVal: s.date, dateLabel: s.date.split('-').reverse().join('.'),
+      storeName: stores[s.store], otherStore: s.store === 5, onlineOn: String(!!s.online), onlineBg: s.online ? '#2F5C3E' : '#D8CBB6', onlineJust: s.online ? 'flex-end' : 'flex-start', toggleOnline: () => this.setState({ online: !s.online }), dateVal: s.date, dateLabel: s.date.split('-').reverse().join('.'),
       matched, fresh, skipped, skipCount: skipped.length, showSkip: s.showSkip, skipLabel: s.showSkip ? 'Сховати' : 'Показати',
       toggleSkip: () => this.setState({ showSkip: !s.showSkip }),
-      applyLabel: 'Застосувати · ' + nUpd + ' ціни, ' + nAdd + ' нових',
+      applyLabel: 'Застосувати · цін ' + nUpd + ', нових ' + nAdd,
       apply: () => this.setState({ applied: true }),
-      doneText: 'Оновлено ' + nUpd + ' ціни, додано ' + nAdd + ' продукти. Чек ' + stores[s.store] + ' від ' + s.date.split('-').reverse().join('.') + ' збережено в історії цін.',
+      doneText: 'Оновлено цін: ' + nUpd + ', нових продуктів: ' + nAdd + '. ' + (s.online ? 'Онлайн-замовлення ' : 'Чек ') + (s.store === 5 ? 'з іншого магазину' : stores[s.store]) + ' від ' + s.date.split('-').reverse().join('.') + ' збережено в історії цін.',
       again: () => this.setState({ step: 'upload', applied: false })
     };
   }
