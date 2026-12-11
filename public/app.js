@@ -135,6 +135,18 @@
 
   // Service worker and offline banner.
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Logout: the worker drops the pages it kept for offline reading before the session ends
+  // (the server also answers with Clear-Site-Data).
+  document.addEventListener('submit', (ev) => {
+    const f = ev.target;
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!(f instanceof HTMLFormElement) || new URL(f.action, location.href).pathname !== '/logout' || !sw || f.dataset.wiped) return;
+    ev.preventDefault();
+    const done = () => { if (f.dataset.wiped) return; f.dataset.wiped = '1'; f.submit(); };
+    const ch = new MessageChannel(); ch.port1.onmessage = done;
+    sw.postMessage({ type: 'logout' }, [ch.port2]);
+    setTimeout(done, 1000);
+  });
   const off = () => {
     let b = $('#offline');
     if (!navigator.onLine && !b) {

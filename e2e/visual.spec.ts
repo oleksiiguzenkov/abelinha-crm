@@ -130,6 +130,44 @@ test('tab bar never covers content', async ({ page }) => {
   }
 });
 
+test('tab focus never hides under the sticky action bar', async ({ page }) => {
+  // WCAG 2.4.11: every field reached with Tab on /orders/new sits above the sticky bar and the tab bar
+  for (const [w, h] of [[390, 844], [390, 664], [820, 1180]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto('/orders/new');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('main form input:not([type=hidden])').first().focus();
+    const covered: string[] = [];
+    let seen = 0;
+    for (let n = 0; n < 60; n++) {
+      await page.keyboard.press('Tab');
+      const r = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el || el === document.body) return null;
+        const bar = document.querySelector('.sticky-actions');
+        if (!bar || bar.contains(el) || el.closest('nav.tabbar, nav.rail, header.topbar')) return { skip: true, out: !document.querySelector('main')!.contains(el) };
+        // a visually hidden radio or file input is drawn by its label
+        let box = el.getBoundingClientRect();
+        if (box.width <= 2 || box.height <= 2) { const lab = el.closest('label') || (el.id && document.querySelector(`label[for="${el.id}"]`)) || el.nextElementSibling; if (lab) box = (lab as HTMLElement).getBoundingClientRect(); }
+        const b = bar.getBoundingClientRect();
+        const tab = document.querySelector('nav.tabbar');
+        const tabTop = tab && getComputedStyle(tab).display !== 'none' ? tab.getBoundingClientRect().top : innerHeight;
+        // covered = the field's box overlaps the sticky bar or the tab bar
+        const overBar = box.top < b.bottom && box.bottom > b.top;
+        const overTab = box.bottom > tabTop;
+        return { skip: false, out: false, name: `${el.tagName.toLowerCase()}[name=${el.getAttribute('name') ?? ''}] ${Math.round(box.top)}-${Math.round(box.bottom)} vs bar ${Math.round(b.top)}-${Math.round(b.bottom)}, tab ${Math.round(tabTop)}`, hit: overBar || overTab };
+      });
+      if (!r) continue;
+      if (r.out) { if (seen) break; continue; }
+      if (r.skip) continue;
+      seen++;
+      if (r.hit) covered.push(`${w}x${h} ${r.name}`);
+    }
+    expect(seen, `${w}x${h}: fields reached`).toBeGreaterThan(8);
+    expect(covered).toEqual([]);
+  }
+});
+
 test('chat composer', async ({ page }) => {
   const i = await seed(page);
   for (const [w, h] of [[390, 844], [1440, 900]] as const) {

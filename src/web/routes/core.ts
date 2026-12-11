@@ -84,6 +84,8 @@ ${button('Увійти з кодом відновлення', { block: true })}<
   app.post('/logout', async (req, reply) => {
     logout(db, req.sessionToken, ctx.now());
     reply.clearCookie('abs', { path: '/' });
+    // pages the service worker kept for offline reading hold client data: the browser drops them with the session
+    reply.header('Clear-Site-Data', '"cache", "storage"');
     return see(reply, '/login');
   });
 

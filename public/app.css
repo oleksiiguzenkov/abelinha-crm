@@ -685,3 +685,8 @@ button.check { width: 44px; height: 44px; min-width: 44px; min-height: 44px; bor
 button.check::before { width: 26px; height: 26px; box-sizing: border-box; border: 2px solid var(--honey); border-radius: 8px; background: #fff center / 14px no-repeat; clip-path: none; transform: none; }
 button.check[aria-pressed="true"] { background: transparent; }
 button.check[aria-pressed="true"]::before { background-color: var(--honey); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.5l5 5L20 6.5'/%3E%3C/svg%3E"); transform: none; }
+
+/* a page with a sticky action bar: focus and scrollIntoView stop above the bar as well as the tab bar (WCAG 2.4.11) */
+html:has(.sticky-actions) { --bar-h: 150px; scroll-padding-bottom: calc(var(--tab) + var(--bar-h)); }
+@media (min-width: 768px) { html:has(.sticky-actions) { --bar-h: 104px; } }
+form:has(> .sticky-actions, .sticky-actions) :is(input, select, textarea, button, a, label) { scroll-margin-bottom: calc(var(--tab) + var(--bar-h, 0px)); }

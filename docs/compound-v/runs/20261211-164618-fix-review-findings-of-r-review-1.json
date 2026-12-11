@@ -1,0 +1,20 @@
+{
+  "snapshot": "b9bd92a7ac96149ecc07715784cf631358e42598",
+  "summary": "Ship. All three round-1 findings are fixed, and each has a regression test in the tree: e2e/cache.spec.ts covers logout wiping saved pages, the Clear-Site-Data header, and saved pages surviving a deploy with their old CSS; e2e/visual.spec.ts:133 covers the Tab sweep under the sticky bar. All of them pass. Review probes: the signed-in owner can still read an order and /clients offline; after logout through the button the order is not served offline; a logout that skips the app.js message still empties the saved pages through Clear-Site-Data; offline reading works again after logging back in; the Tab sweep on /orders/new at 360x640, 412x915 and 767x600 leaves no field under the bar. Not material: after logout caches.keys() still listed an 'abelinha-pages' cache (possibly re-created by a late put), but it served no private page offline.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "0 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261211-151651 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261211-151651 review 1"
+  ],
+  "findings": []
+}

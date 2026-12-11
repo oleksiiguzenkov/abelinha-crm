@@ -37,7 +37,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "verified",
   "outcomes": [
     {
       "at": "2026-12-11T16:01:07+00:00",
@@ -191,7 +191,7 @@
   ],
   "setup_cmd": "bash scripts/n22.sh npm ci",
   "spec": "docs/compound-v/specs/2026-12-11-design-polish.md",
-  "stage": "verify",
+  "stage": "done",
   "stop_refusals": [
     "b7566cf94747a9d800cd191f63b8d40f3a06bd81:build",
     "9fa9adaaa54b41b5d65976dfac926c14bec2e2de:verify",
