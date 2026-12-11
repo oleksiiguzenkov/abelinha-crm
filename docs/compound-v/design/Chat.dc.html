@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Переписка з клієнтом і підказки ШІ</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1640px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: #FFFDF9; border-bottom: 1px solid #EADFCB; box-shadow: inset 0 -3px 0 {{chColor}}">
+<a href="Chats.dc.html" aria-label="Назад до чатів" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a>
+<span style="position: relative; flex: none; width: 42px; height: 42px; border-radius: 21px; background: #F3D9C4; color: #7A3E22; font-weight: 800; display: flex; align-items: center; justify-content: center">SA<span style="position: absolute; right: -2px; bottom: -2px; width: 16px; height: 16px; border-radius: 8px; background: {{chColor}}; border: 2px solid #FFFDF9"></span></span>
+<div style="flex: 1; min-width: 0">
+<div style="font-weight: 800; font-size: 16px">Sofia Almeida</div>
+<div style="font-size: 12px; font-weight: 700; color: {{chText}}">{{chName}} · пише португальською</div>
+</div>
+<a href="Clients.dc.html" aria-label="Картка клієнта" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg></a>
+</header>
+
+<div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px">
+<div style="align-self: center; font-size: 12px; font-weight: 700; color: #76625A; background: #F1E8D8; padding: 4px 12px; border-radius: 999px">Сьогодні</div>
+
+<sc-for list="{{msgs}}" as="m" hint-placeholder-count="5">
+<div style="align-self: {{m.side}}; max-width: 82%; background: {{m.bg}}; border: {{m.border}}; border-left: 3px solid {{chColor}}; border-radius: {{m.radius}}; padding: 10px 14px">
+<div style="font-size: 15px; line-height: 1.4">{{m.text}}</div>
+<div style="margin-top: 6px; padding-top: 6px; border-top: 1px dashed {{m.dash}}; font-size: 13px; line-height: 1.4; color: {{m.ua}}; font-style: italic">{{m.tr}}</div>
+<div style="display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 11px; color: #76625A; margin-top: 4px"><sc-if value="{{m.voice}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 700">голосом ·</span></sc-if><span style="width: 7px; height: 7px; border-radius: 4px; background: {{chColor}}"></span>{{m.time}}</div>
+</div>
+</sc-for>
+
+<sc-if value="{{showAi}}" hint-placeholder-val="{{ true }}">
+<section aria-label="ШІ пропонує замовлення" style="background: #2E1E1A; color: #FBF6EC; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #F2C55C"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>Схоже, ви домовились</div>
+<div style="display: grid; grid-template-columns: auto 1fr; column-gap: 14px; row-gap: 6px; font-size: 14px">
+<span style="color: #BFAE9C">Торт</span><span style="font-weight: 700">Наполеон класичний</span>
+<span style="color: #BFAE9C">Вага</span><span style="font-weight: 700">2 кг</span>
+<span style="color: #BFAE9C">Упаковка</span><span style="font-weight: 700">коробка · 4 €</span>
+<span style="color: #BFAE9C">Декор</span><span style="font-weight: 700">квіти + «Parabéns Inês» · 20 €</span>
+<span style="color: #BFAE9C">Видача</span><span style="font-weight: 700">сб, 19 грудня · 15:00</span>
+</div>
+<div style="display: flex; gap: 8px">
+<a href="NewOrder.dc.html" style="flex: 1; height: 46px; border-radius: 14px; background: #F2C55C; color: #2E1E1A; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center">Створити замовлення</a>
+<button onClick="{{hideAi}}" style="height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid #5A4740; background: transparent; color: #FBF6EC; font: inherit; font-weight: 700; font-size: 14px">Не зараз</button>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{aiHidden}}" hint-placeholder-val="{{ false }}">
+<button onClick="{{showAiAgain}}" style="align-self: center; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px dashed #C9B89F; background: transparent; color: #5C4A40; font: inherit; font-size: 13px; font-weight: 700">Пропозицію ШІ сховано · показати</button>
+</sc-if>
+
+<sc-if value="{{panelDraft}}" hint-placeholder-val="{{ true }}">
+<section aria-label="Чернетка відповіді" style="background: #FFFDF9; border: 1.5px solid #E9A825; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5206"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>{{draftTitle}}</span>
+<button onClick="{{closePanel}}" aria-label="Закрити чернетку" style="width: 36px; height: 36px; border-radius: 18px; border: 0; background: #F1E8D8; color: #2E1E1A; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</div>
+<sc-if value="{{notEditing}}" hint-placeholder-val="{{ true }}"><div style="font-size: 15px; line-height: 1.45">{{draftText}}</div></sc-if>
+<sc-if value="{{editing}}" hint-placeholder-val="{{ false }}"><textarea aria-label="Текст відповіді" style="min-height: 120px; padding: 10px 12px; border-radius: 12px; border: 1px solid #E9A825; background: #FFFDF9; font: inherit; font-size: 15px; line-height: 1.45; color: #2E1E1A; resize: vertical" defaultValue="{{draftText}}"></textarea></sc-if>
+<div style="background: #FBF6EC; border-radius: 14px; padding: 10px 12px">
+<div style="font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A; margin-bottom: 4px">Точний переклад · UA</div>
+<div style="font-size: 14px; line-height: 1.45; color: #5C4A40">{{draftUa}}</div>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{tones}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" style="height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid {{t.bd}}; background: {{t.bg}}; color: #2E1E1A; font: inherit; font-size: 13px; font-weight: 700">{{t.label}}</button>
+</sc-for>
+</div>
+<div style="display: flex; gap: 8px">
+<button onClick="{{toggleEdit}}" style="flex: 1; height: 46px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 14px">{{editLabel}}</button>
+<button onClick="{{sendDraft}}" style="flex: 1.4; height: 46px; border-radius: 14px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">Надіслати в {{chName}}</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{panelVoice}}" hint-placeholder-val="{{ false }}">
+<section aria-label="Голосова відповідь" style="background: #FFFDF9; border: 1.5px solid #E9A825; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5206">Голосом · українська → {{langCode}}</span>
+<button onClick="{{closePanel}}" aria-label="Скасувати" style="width: 36px; height: 36px; border-radius: 18px; border: 0; background: #F1E8D8; color: #2E1E1A; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</div>
+<sc-if value="{{recording}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0">
+<div aria-hidden="true" style="display: flex; align-items: center; gap: 4px; height: 44px">
+<span style="width: 4px; height: 14px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 30px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 22px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 40px; border-radius: 2px; background: #D99412"></span><span style="width: 4px; height: 26px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 34px; border-radius: 2px; background: #D99412"></span><span style="width: 4px; height: 18px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 28px; border-radius: 2px; background: #E9A825"></span><span style="width: 4px; height: 12px; border-radius: 2px; background: #E9A825"></span>
+</div>
+<div style="font-size: 14px; font-weight: 700; color: #8F2733">● Слухаю… 0:07</div>
+<button onClick="{{stopRec}}" style="height: 48px; padding: 0 22px; border-radius: 16px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 15px">Готово, перекласти</button>
+</div>
+</sc-if>
+<sc-if value="{{recorded}}" hint-placeholder-val="{{ false }}">
+<div style="background: #FBF6EC; border-radius: 14px; padding: 10px 12px"><div style="font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A; margin-bottom: 4px">Ви сказали</div><div style="font-size: 14px; line-height: 1.45; color: #5C4A40">{{voiceUa}}</div></div>
+<div style="font-size: 15px; line-height: 1.45">{{voiceOut}}</div>
+<div style="display: flex; gap: 8px">
+<button onClick="{{startRec}}" style="flex: 1; height: 46px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 14px">Перезаписати</button>
+<button onClick="{{sendVoice}}" style="flex: 1.4; height: 46px; border-radius: 14px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">Надіслати в {{chName}}</button>
+</div>
+</sc-if>
+</section>
+</sc-if>
+</div>
+
+<footer style="display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 24px; background: #FFFDF9; border-top: 1px solid #EADFCB">
+<div style="display: flex; align-items: center; gap: 6px">
+<span style="font-size: 12px; font-weight: 700; color: #5C4A40; margin-right: 2px">Мова відповіді</span>
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="4">
+<button onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="height: 32px; min-width: 44px; padding: 0 10px; border-radius: 999px; border: 1px solid {{l.bd}}; background: {{l.bg}}; color: {{l.fg}}; font: inherit; font-size: 12px; font-weight: 800">{{l.code}}</button>
+</sc-for>
+</div>
+<button onClick="{{genDraft}}" style="height: 48px; border-radius: 16px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>Згенерувати відповідь</button>
+<div style="display: flex; gap: 8px; align-items: center">
+<button onClick="{{startRec}}" aria-label="Надиктувати голосом" style="flex: none; width: 46px; height: 46px; border-radius: 23px; border: 1px solid #E9A825; background: #FFF4D6; color: #7A5206; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg></button>
+<label style="flex: 1; display: flex; align-items: center; height: 46px; padding: 0 14px; border-radius: 23px; background: #FBF6EC; border: 1px solid #EADFCB"><input aria-label="Повідомлення" placeholder="Українською — перекладу на {{langCode}}" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 14px; color: #2E1E1A; outline: none"></label>
+<button onClick="{{genDraft}}" aria-label="Перекласти й показати" style="flex: none; width: 46px; height: 46px; border-radius: 23px; border: 0; background: #2E1E1A; color: #FBF6EC; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"></path></svg></button>
+</div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"channel":{"editor":"enum","options":["whatsapp","telegram"],"default":"whatsapp"},"$preview":{"width":390,"height":1640}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { panel: 'draft', ai: true, tone: 0, lang: 'PT', edit: false, rec: 'rec', sent: [] };
+  }
+  renderVals() {
+    const s = this.state;
+    const tg = (this.props.channel ?? 'whatsapp') === 'telegram';
+    const base = [
+      [false, 'Olá! Queria encomendar um bolo para o aniversário da minha filha, dia 19.', 'Привіт! Хотіла б замовити торт на день народження доньки, 19-го.', '10:41'],
+      [true, 'Olá Sofia! Claro. Para quantas pessoas?', 'Привіт, Софіє! Звісно. На скільки людей?', '10:44'],
+      [false, 'Umas 15 pessoas. Gosto muito do Napoleão clássico.', 'Близько 15 людей. Мені дуже подобається класичний Наполеон.', '10:52'],
+      [true, 'Para 15 pessoas recomendo 2 kg — 70 €. Caixa 4 €, flores com nome a partir de 20 €.', 'Для 15 людей раджу 2 кг — 70 €. Коробка 4 €, квіти з іменем від 20 €.', '11:02'],
+      [false, 'Perfeito, então fica o Napoleão de 2 kg com caixa e flores, «Parabéns Inês». Levanto dia 19 às 15h.', 'Чудово, тоді Наполеон 2 кг з коробкою і квітами, «Parabéns Inês». Заберу 19-го о 15:00.', '11:24']
+    ];
+    const all = base.map((b) => ({ out: b[0], text: b[1], tr: b[2], time: b[3], voice: false })).concat(s.sent);
+    const msgs = all.map((m) => ({
+      text: m.text, tr: m.tr, time: m.time, voice: m.voice,
+      side: m.out ? 'flex-end' : 'flex-start',
+      bg: m.out ? '#FCEFC9' : '#FFFDF9',
+      border: m.out ? '0' : '1px solid #EADFCB',
+      radius: m.out ? '18px 18px 6px 18px' : '18px 18px 18px 6px',
+      dash: m.out ? '#E9CF8A' : '#EADFCB', ua: m.out ? '#6B4E1A' : '#76625A'
+    }));
+    const ua = [
+      'Домовились, Софіє! Класичний Наполеон 2 кг, коробка і квіти з написом «Parabéns Inês», видача в суботу, 19.12, о 15:00. Разом приблизно 94 €. Щоб забронювати дату, передоплата 47 € через MB Way.',
+      'Софіє, яка радість, що торт буде на свято Інес! Наполеон 2 кг з коробкою і квітами, «Parabéns Inês», чекаю вас у суботу, 19.12, о 15:00. Разом близько 94 €, передоплата 47 € через MB Way — і дата ваша.',
+      'Домовились: Наполеон 2 кг, сб 19.12, 15:00, ≈ 94 €. Передоплата 47 € MB Way.'
+    ];
+    const out = {
+      PT: ['Combinado, Sofia! Napoleão clássico de 2 kg, caixa e flores com «Parabéns Inês», levantamento sábado, 19/12, às 15h. Total aprox. 94 €. Para reservar a data, o sinal é de 47 € por MB Way.',
+           'Sofia, que alegria fazer o bolo da festa da Inês! Napoleão de 2 kg com caixa e flores, «Parabéns Inês», espero por si no sábado, 19/12, às 15h. Total cerca de 94 €; com o sinal de 47 € por MB Way a data fica reservada.',
+           'Combinado: Napoleão 2 kg, sáb. 19/12, 15h, ≈ 94 €. Sinal 47 € por MB Way.'],
+      EN: ['Deal, Sofia! Classic Napoleon, 2 kg, box and flowers with “Parabéns Inês”, pick-up Saturday 19/12 at 3 pm. Approx. 94 € in total. To book the date, the deposit is 47 € via MB Way.',
+           'Sofia, so happy to bake for Inês’s party! Napoleon 2 kg with a box and flowers, “Parabéns Inês”, see you Saturday 19/12 at 3 pm. About 94 € in total; a 47 € MB Way deposit books the date.',
+           'Done: Napoleon 2 kg, Sat 19/12, 3 pm, ≈ 94 €. Deposit 47 € via MB Way.'],
+      ES: ['¡Hecho, Sofia! Napoleón clásico de 2 kg, caja y flores con «Parabéns Inês», recogida el sábado 19/12 a las 15h. Total aprox. 94 €. Para reservar la fecha, la señal es de 47 € por MB Way.',
+           '¡Sofia, qué alegría hacer la tarta de Inês! Napoleón de 2 kg con caja y flores, te espero el sábado 19/12 a las 15h. Unos 94 €; con la señal de 47 € por MB Way la fecha queda reservada.',
+           'Hecho: Napoleón 2 kg, sáb. 19/12, 15h, ≈ 94 €. Señal 47 € MB Way.'],
+      FR: ['C’est noté, Sofia ! Napoléon classique de 2 kg, boîte et fleurs avec « Parabéns Inês », retrait samedi 19/12 à 15h. Total env. 94 €. Pour réserver la date, l’acompte est de 47 € par MB Way.',
+           'Sofia, quel plaisir de préparer le gâteau d’Inês ! Napoléon de 2 kg avec boîte et fleurs, je vous attends samedi 19/12 à 15h. Environ 94 € ; l’acompte de 47 € par MB Way réserve la date.',
+           'Noté : Napoléon 2 kg, sam. 19/12, 15h, ≈ 94 €. Acompte 47 € MB Way.']
+    };
+    const voiceUa = 'Дякую, Софіє! Я все записала, торт буде готовий у суботу до третьої. Напишіть, будь ласка, коли зробите передоплату.';
+    const voiceOut = {
+      PT: 'Obrigada, Sofia! Já anotei tudo, o bolo estará pronto no sábado até às 15h. Avise-me, por favor, quando fizer o sinal.',
+      EN: 'Thank you, Sofia! I’ve noted everything, the cake will be ready on Saturday by 3 pm. Please let me know when you’ve paid the deposit.',
+      ES: '¡Gracias, Sofia! Ya lo tengo todo apuntado, la tarta estará lista el sábado antes de las 15h. Avísame cuando hagas la señal, por favor.',
+      FR: 'Merci, Sofia ! J’ai tout noté, le gâteau sera prêt samedi avant 15h. Prévenez-moi quand vous aurez versé l’acompte, s’il vous plaît.'
+    };
+    const tonesL = ['Звичайно', 'Тепліше', 'Коротше'];
+    const now = '11:' + String(30 + s.sent.length);
+    const send = (text, tr, voice) => this.setState({ sent: s.sent.concat([{ out: true, text, tr, time: now, voice }]), panel: null, edit: false });
+    return {
+      msgs,
+      chColor: tg ? '#2B7BB9' : '#1F8A4C', chText: tg ? '#1E5F92' : '#1A6E3D', chName: tg ? 'Telegram' : 'WhatsApp',
+      showAi: s.ai, aiHidden: !s.ai,
+      hideAi: () => this.setState({ ai: false }), showAiAgain: () => this.setState({ ai: true }),
+      panelDraft: s.panel === 'draft', panelVoice: s.panel === 'voice',
+      draftTitle: 'Відповідь від ШІ · ' + s.lang,
+      draftText: out[s.lang][s.tone], draftUa: ua[s.tone],
+      editing: s.edit, notEditing: !s.edit, editLabel: s.edit ? 'Готово' : 'Редагувати',
+      toggleEdit: () => this.setState({ edit: !s.edit }),
+      tones: tonesL.map((l, i) => ({ label: l, bg: s.tone === i ? '#FCEFC9' : '#FFFDF9', bd: s.tone === i ? '#E9A825' : '#EADFCB', pick: () => this.setState({ tone: i }) })),
+      closePanel: () => this.setState({ panel: null, edit: false }),
+      genDraft: () => this.setState({ panel: 'draft' }),
+      sendDraft: () => send(out[s.lang][s.tone], ua[s.tone], false),
+      langCode: s.lang,
+      langs: ['PT', 'EN', 'ES', 'FR'].map((c) => ({ code: c, on: String(s.lang === c), bg: s.lang === c ? '#2E1E1A' : '#FFFDF9', fg: s.lang === c ? '#FBF6EC' : '#2E1E1A', bd: s.lang === c ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ lang: c }) })),
+      startRec: () => this.setState({ panel: 'voice', rec: 'rec' }),
+      stopRec: () => this.setState({ rec: 'done' }),
+      recording: s.rec === 'rec', recorded: s.rec === 'done',
+      voiceUa, voiceOut: voiceOut[s.lang],
+      sendVoice: () => send(voiceOut[s.lang], voiceUa, true)
+    };
+  }
+}
+</script>
+</body>
+</html>

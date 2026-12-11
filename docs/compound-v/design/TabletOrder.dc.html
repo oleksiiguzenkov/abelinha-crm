@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Картка замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex">
+<div style="flex: none; width: 92px; height: 820px"><dc-import name="TabletRail" active="orders" hint-size="92px,820px"></dc-import></div>
+<main style="flex: 1; min-width: 0; display: flex; gap: 22px; padding: 24px 28px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 10px">
+<a href="TabletOrders.dc.html" aria-label="Назад до замовлень" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a>
+<span style="flex: 1; font-size: 14px; font-weight: 700; color: #76625A">Замовлення № 0147</span>
+<a href="TabletEditOrder.dc.html" style="height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center">Змінити</a>
+<a href="TabletClose.dc.html" style="height: 44px; padding: 0 16px; border-radius: 14px; background: #2E1E1A; color: #FBF6EC; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center">Закрити замовлення</a>
+</div>
+<div style="position: relative; height: 250px; border-radius: 24px; overflow: hidden"><img src="/_blob/553745f895569fd88ef5b079ec868971" alt="Наполеон класичний" style="width: 100%; height: 100%; object-fit: cover"></div>
+<div><h1 style="margin: 0; font-family: Lora, serif; font-size: 30px; font-weight: 600">Наполеон класичний</h1><div style="font-size: 15px; color: #5C4A40; margin-top: 4px">2 кг · коробка · квіти + «Parabéns Inês»</div></div>
+<ol aria-label="Статус" style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px">
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #2F5C3E"></span><span style="font-size: 12px; font-weight: 700; color: #2F5C3E">Нове</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: {{s2bar}}"></span><span style="font-size: 12px; font-weight: 800; color: {{s2txt}}">Передоплата</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: {{s3bar}}"></span><span style="font-size: 12px; font-weight: 700; color: {{s3txt}}">У роботі</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #EADFCB"></span><span style="font-size: 12px; font-weight: 600; color: #76625A">Готово</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #EADFCB"></span><span style="font-size: 12px; font-weight: 600; color: #76625A">Видано</span></li>
+</ol>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; padding: 12px 14px"><div style="font-size: 12px; font-weight: 600; color: #76625A">Видача</div><div style="font-weight: 800; font-size: 16px">сб, 19.12 · 15:00</div></div>
+<a href="TabletChats.dc.html" style="background: #FFFDF9; border: 1px solid #EADFCB; box-shadow: inset 3px 0 0 #1F8A4C; border-radius: 18px; padding: 12px 14px; text-decoration: none"><div style="font-size: 12px; font-weight: 700; color: #1A6E3D">Клієнт · WhatsApp · відкрити чат</div><div style="font-weight: 800; font-size: 16px">Sofia Almeida</div></a>
+</div>
+</div>
+
+<div style="flex: none; width: 420px; display: flex; flex-direction: column; gap: 14px">
+<sc-if value="{{unpaid}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFF4D6; border: 1px solid #F0D58C; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1"><div style="font-size: 13px; font-weight: 700; color: #7A5206">Передоплата 50% очікується</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600">47,20 €</div></div>
+<button onClick="{{markPaid}}" style="height: 44px; padding: 0 16px; border-radius: 14px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">Отримано</button>
+</section>
+</sc-if>
+<sc-if value="{{paid}}" hint-placeholder-val="{{ false }}">
+<section style="background: #E3EFE4; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1"><div style="font-size: 13px; font-weight: 700; color: #2F5C3E">Передоплату отримано · MB Way</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600; color: #1F4A2E">47,20 €</div></div>
+<button onClick="{{unmark}}" style="height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid #A9C8AF; background: transparent; color: #1F4A2E; font: inherit; font-weight: 800; font-size: 14px">Скасувати</button>
+</section>
+</sc-if>
+<section aria-label="Ціна і собівартість" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 7px; font-size: 14px">
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">2,0 кг × 35 €</span><b>70,00 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Упаковка · коробка</span><b>4,00 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Декор · квіти + напис</span><b>20,00 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Духовка · 1,7 кВт·год</span><b>0,35 €</b></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #F1E8D8; padding-top: 8px"><b>Орієнтовно</b><span style="font-family: Lora, serif; font-size: 26px; font-weight: 600">94,35 €</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px">
+<div style="background: #FBF6EC; border-radius: 12px; padding: 8px 10px"><div style="font-size: 11px; color: #76625A; font-weight: 700">Собівартість</div><b>23,55 €</b></div>
+<div style="background: #E3EFE4; border-radius: 12px; padding: 8px 10px"><div style="font-size: 11px; color: #2F5C3E; font-weight: 700">Прибуток</div><b style="color: #1F4A2E">70,80 €</b></div>
+<div style="background: #FBF6EC; border-radius: 12px; padding: 8px 10px"><div style="font-size: 11px; color: #76625A; font-weight: 700">Маржа</div><b>75%</b></div>
+</div>
+</section>
+<section aria-label="Продукти" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px">
+<div style="display: flex; justify-content: space-between"><span>Масло 82% · 600 г</span><b>5,97 €</b></div>
+<div style="display: flex; justify-content: space-between"><span>Вершки 35% · 600 мл</span><b>3,57 €</b></div>
+<div style="display: flex; justify-content: space-between"><span>Яйця L · 10 шт</span><b>2,74 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Молоко, борошно, цукор, інше</span><b>3,52 €</b></div>
+<a href="TabletShopping.dc.html" style="margin-top: 6px; height: 42px; border-radius: 12px; background: #F1E8D8; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center">Список покупок у Lidl</a>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { paid: false }; }
+  renderVals() {
+    const p = this.state.paid;
+    return {
+      paid: p, unpaid: !p,
+      markPaid: () => this.setState({ paid: true }), unmark: () => this.setState({ paid: false }),
+      s2bar: p ? '#2F5C3E' : '#E9A825', s2txt: p ? '#2F5C3E' : '#7A5206',
+      s3bar: p ? '#E9A825' : '#EADFCB', s3txt: p ? '#7A5206' : '#76625A'
+    };
+  }
+}
+</script>
+</body>
+</html>

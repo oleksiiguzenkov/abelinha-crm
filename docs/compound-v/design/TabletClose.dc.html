@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Закриття замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #6E5A50; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; align-items: center; justify-content: center">
+<div role="dialog" aria-modal="true" aria-labelledby="tc-title" style="width: 940px; height: 640px; box-sizing: border-box; background: #FBF6EC; border-radius: 28px; display: flex; gap: 24px; padding: 26px; box-shadow: 0 24px 60px rgba(30,18,14,.35)">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; gap: 14px; align-items: center">
+<img src="/_blob/434ff6e95a10bc07dc473723d366ae47" alt="Медовик" style="width: 76px; height: 76px; border-radius: 18px; object-fit: cover">
+<div><div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5206">Сьогодні о 17:00</div><h1 id="tc-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Скільки важить Медовик?</h1><div style="font-size: 14px; color: #76625A; display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 4px; background: #1F8A4C"></span>Олена Коваль · замовлено 1,5 кг</div></div>
+</div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 22px; padding: 18px; display: flex; flex-direction: column; gap: 14px; align-items: center">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Реальна вага після зважування</div>
+<div style="display: flex; align-items: center; gap: 14px">
+<button onClick="{{minus}}" aria-label="Менше на 10 г" style="width: 64px; height: 64px; border-radius: 20px; border: 1px solid #EADFCB; background: #FBF6EC; color: #2E1E1A; font-size: 28px">−</button>
+<div style="min-width: 220px; text-align: center; font-family: Lora, serif; font-size: 56px; font-weight: 600">{{gLabel}}<span style="font-size: 22px; color: #76625A"> г</span></div>
+<button onClick="{{plus}}" aria-label="Більше на 10 г" style="width: 64px; height: 64px; border-radius: 20px; border: 1px solid #EADFCB; background: #FBF6EC; color: #2E1E1A; font-size: 28px">+</button>
+</div>
+<div style="font-size: 13px; color: #76625A">{{diff}}</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Залишок оплачено</div>
+<div role="radiogroup" aria-label="Спосіб оплати" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 16px; background: #F1E8D8">
+<sc-for list="{{pays}}" as="p" hint-placeholder-count="3">
+<button role="radio" aria-checked="{{p.on}}" onClick="{{p.pick}}" style="height: 46px; border-radius: 12px; border: 0; background: {{p.bg}}; box-shadow: {{p.sh}}; font: inherit; font-weight: 800; font-size: 14px; color: #2E1E1A">{{p.label}}</button>
+</sc-for>
+</div>
+</div>
+</div>
+<aside style="flex: none; width: 340px; display: flex; flex-direction: column; gap: 12px">
+<section style="flex: 1; background: #2E1E1A; color: #FBF6EC; border-radius: 22px; padding: 18px; display: flex; flex-direction: column; gap: 9px; font-size: 14px">
+<div style="font-family: Lora, serif; font-size: 20px; font-weight: 600">Перерахунок</div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">{{kg}} × 33 €</span><b>{{cake}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Упаковка</span><b>2,00 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Духовка</span><b>0,24 €</b></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #4A3832; padding-top: 9px"><b>Остаточна ціна</b><span style="font-family: Lora, serif; font-size: 30px; font-weight: 600; color: #F2C55C">{{total}}</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Передоплата</span><b>− 25,88 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">До сплати зараз</span><b>{{rest}}</b></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: auto">
+<div style="background: #4A3832; border-radius: 12px; padding: 8px 10px"><div style="font-size: 11px; color: #D9C9B8; font-weight: 700">Собівартість</div><b>{{cost}}</b></div>
+<div style="background: #2F5C3E; border-radius: 12px; padding: 8px 10px"><div style="font-size: 11px; color: #CFE6D3; font-weight: 700">Прибуток</div><b>{{profit}}</b></div>
+</div>
+</section>
+<div style="display: flex; gap: 8px">
+<a href="TabletToday.dc.html" style="flex: 1; height: 54px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Пізніше</a>
+<a href="TabletToday.dc.html" style="flex: 1.6; height: 54px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Закрити замовлення</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { g: 1620, pay: 0 }; }
+  renderVals() {
+    const g = this.state.g, kg = g / 1000;
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const cake = kg * 33, total = cake + 2 + 0.24, cost = kg * 6.4 + 0.7 + 0.24;
+    const d = g - 1500;
+    return {
+      gLabel: g.toLocaleString('uk-UA'), kg: kg.toFixed(2).replace('.', ',') + ' кг',
+      minus: () => this.setState({ g: Math.max(300, g - 10) }), plus: () => this.setState({ g: g + 10 }),
+      diff: d === 0 ? 'Точно як замовлено' : (d > 0 ? '+' : '−') + Math.abs(d) + ' г від замовлення · ціна перерахована',
+      cake: eur(cake), total: eur(total), rest: eur(total - 25.88), cost: eur(cost), profit: eur(total - cost),
+      pays: ['MB Way', 'Готівка', 'Переказ'].map((l, i) => ({ label: l, on: String(this.state.pay === i), bg: this.state.pay === i ? '#FFFDF9' : 'transparent', sh: this.state.pay === i ? '0 2px 6px rgba(46,30,26,.12)' : 'none', pick: () => this.setState({ pay: i }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

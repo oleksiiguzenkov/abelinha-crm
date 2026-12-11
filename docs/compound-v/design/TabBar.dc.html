@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Нижнє меню</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<nav aria-label="Основна навігація" style="width: 390px; height: 84px; box-sizing: border-box; background: #FFFDF9; border-top: 1px solid #EADFCB; display: flex; justify-content: space-around; align-items: flex-start; padding: 8px 8px 0; font-family: Manrope, sans-serif">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 70px; text-decoration: none; font-size: 11px; font-weight: 700; color: {{cToday}}">
+<span style="display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 15px; background: {{bToday}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path><circle cx="12" cy="15" r="1.6"></circle></svg></span>Сьогодні</a>
+<a href="Chats.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 70px; text-decoration: none; font-size: 11px; font-weight: 700; color: {{cChats}}">
+<span style="position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 15px; background: {{bChats}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z"></path></svg><span style="position: absolute; top: -2px; right: 6px; min-width: 16px; height: 16px; border-radius: 8px; background: #A8323E; color: #fff; font-size: 10px; line-height: 16px; text-align: center">3</span></span>Чати</a>
+<a href="Orders.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 70px; text-decoration: none; font-size: 11px; font-weight: 700; color: {{cOrders}}">
+<span style="display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 15px; background: {{bOrders}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18h16M5.5 18v-5a6.5 6.5 0 0 1 13 0v5M12 6.5V4M9 4h6"></path></svg></span>Замовлення</a>
+<a href="Shopping.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 70px; text-decoration: none; font-size: 11px; font-weight: 700; color: {{cShop}}">
+<span style="display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 15px; background: {{bShop}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16l-1.5 11a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7Z"></path><path d="M9 11V6a3 3 0 0 1 6 0v5"></path></svg></span>Закупівлі</a>
+<a href="More.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 3px; width: 70px; text-decoration: none; font-size: 11px; font-weight: 700; color: {{cMore}}">
+<span style="display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 15px; background: {{bMore}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="2"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"></rect></svg></span>Ще</a>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","options":["today","chats","orders","shop","more"],"default":"today"},"$preview":{"width":390,"height":84}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const a = this.props.active ?? 'today';
+    const on = (k) => a === k;
+    const c = (k) => on(k) ? '#2E1E1A' : '#76625A';
+    const b = (k) => on(k) ? '#FCEFC9' : 'transparent';
+    return {
+      cToday: c('today'), bToday: b('today'),
+      cChats: c('chats'), bChats: b('chats'),
+      cOrders: c('orders'), bOrders: b('orders'),
+      cShop: c('shop'), bShop: b('shop'),
+      cMore: c('more'), bMore: b('more')
+    };
+  }
+}
+</script>
+</body>
+</html>

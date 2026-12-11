@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Рецепти — колекція тортів</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1500px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A">
+<div style="display: flex; flex-direction: column; gap: 16px; padding: 20px 20px 110px">
+<div>
+<h1 style="margin: 0; font-family: Lora, serif; font-size: 30px; font-weight: 600">Рецепти</h1>
+<div style="font-size: 13px; color: #76625A; margin-top: 4px">26 тортів · склад на 1 кг · ціни з Lidl Plus</div>
+</div>
+<label style="display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 14px; background: #FFFDF9; border: 1px solid #EADFCB; color: #76625A"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m20 20-4-4"></path></svg><input aria-label="Пошук рецепта" placeholder="Торт або інгредієнт" style="flex: 1; border: 0; background: transparent; font: inherit; font-size: 15px; color: #2E1E1A; outline: none"></label>
+
+<button onClick="{{toggleImport}}" aria-expanded="{{importOpen}}" style="display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 18px; background: #FFF4D6; border: 1px solid #F0D58C; font: inherit; color: #2E1E1A; text-align: left">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7A5206" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>
+<span style="flex: 1; font-size: 13px; line-height: 1.4"><b>Імпорт з ChatGPT:</b> 22 рецепти розпізнано, у 4 бракує складу — {{importCta}}</span></button>
+<sc-if value="{{importShow}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; overflow: hidden">
+<sc-for list="{{missing}}" as="m" hint-placeholder-count="4">
+<a href="RecipeEdit.dc.html" style="display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 14px; border-bottom: 1px solid #F1E8D8; text-decoration: none; font-size: 14px"><b>{{m.name}}</b><span style="font-size: 12px; font-weight: 700; color: #8F2733">{{m.why}} ›</span></a>
+</sc-for>
+</div>
+</sc-if>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{cakes}}" as="c" hint-placeholder-count="8">
+<a href="Recipe.dc.html" style="display: flex; flex-direction: column; background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; overflow: hidden; text-decoration: none">
+<img src="{{c.img}}" alt="{{c.name}}" style="width: 100%; aspect-ratio: 4 / 4.2; object-fit: cover">
+<span style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px">
+<span style="font-family: Lora, serif; font-size: 16px; font-weight: 600; line-height: 1.2">{{c.name}}</span>
+<span style="font-size: 12px; color: #76625A">{{c.price}} · собів. {{c.cost}}</span>
+<span style="align-self: flex-start; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: #E3EFE4; color: #2F5C3E">маржа {{c.m}}</span>
+</span>
+</a>
+</sc-for>
+</div>
+</div>
+<div style="position: absolute; left: 0; bottom: 0"><dc-import name="TabBar" active="more" hint-size="390px,84px"></dc-import></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1500}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { imp: false }; }
+  renderVals() {
+    const raw = [
+      ['Медовик', '/_blob/434ff6e95a10bc07dc473723d366ae47', 33, 6.4],
+      ['Київський', '/_blob/18b480da8054d9929ef439b15b411725', 35, 9.1],
+      ['Наполеон класичний', '/_blob/553745f895569fd88ef5b079ec868971', 35, 7.9],
+      ['Мурашник', '/_blob/6a6f2bcde62bd26e5a36e97355c9cac0', 33, 5.8],
+      ["П'яна вишня", '/_blob/9c67dd42061e3749cef0af2023a38faa', 45, 11.6],
+      ['Червоний оксамит', '/_blob/4cd87a98a78e415b607ace380e3a0a7a', 40, 10.2],
+      ['Фрезьє', '/_blob/1ff3c27810d9a63be99f43482fdebe25', 45, 11.9],
+      ['Снікерс', '/_blob/e4c416aa0f1f2b5390665d609803b1a8', 45, 12.8]
+    ];
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const o = this.state.imp;
+    return {
+      importOpen: String(o), importShow: o, importCta: o ? 'сховати' : 'показати',
+      toggleImport: () => this.setState({ imp: !o }),
+      missing: [['Полуничний поцілунок', 'немає складу'], ['Чизкейк Сан-Себастьян', 'немає ваги'], ['Дитячий тематичний', 'немає складу'], ['Міні-павлова', 'рахується поштучно']].map((m) => ({ name: m[0], why: m[1] })),
+      cakes: raw.map((r) => ({ name: r[0], img: r[1], price: r[2] + ' €/кг', cost: eur(r[3]), m: Math.round((1 - r[3] / r[2]) * 100) + '%' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Нове замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 1180px; height: 820px; overflow: hidden; background: #6E5A50; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; align-items: center; justify-content: center">
+<div role="dialog" aria-modal="true" aria-labelledby="tno-title" style="width: 1040px; height: 760px; box-sizing: border-box; background: #FBF6EC; border-radius: 28px; display: flex; gap: 22px; padding: 24px; box-shadow: 0 24px 60px rgba(30,18,14,.35)">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: flex-start; gap: 12px">
+<div style="flex: 1"><h1 id="tno-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Нове замовлення</h1><div style="font-size: 13px; color: #76625A; margin-top: 2px">ШІ заповнив поля з чату Sofia Almeida · <span style="color: #1A6E3D; font-weight: 700">WhatsApp</span></div></div>
+</div>
+<div role="listbox" aria-label="Торт" style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{cakes}}" as="c" hint-placeholder-count="6">
+<button role="option" aria-selected="{{c.on}}" onClick="{{c.pick}}" style="display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 14px; border: 2px solid {{c.bd}}; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left">
+<img src="{{c.img}}" alt="" style="width: 100%; aspect-ratio: 1; border-radius: 10px; object-fit: cover">
+<span style="font-size: 11px; font-weight: 800; line-height: 1.2; height: 27px; overflow: hidden">{{c.name}}</span>
+<span style="font-size: 11px; color: #76625A">{{c.price}} €/кг</span>
+</button>
+</sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Вага</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button onClick="{{minus}}" aria-label="Менше на 0,1 кг" style="width: 48px; height: 48px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 22px">−</button>
+<div style="flex: 1; height: 48px; border-radius: 14px; background: #FFFDF9; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; font-family: Lora, serif; font-size: 22px; font-weight: 600">{{weightLabel}}</div>
+<button onClick="{{plus}}" aria-label="Більше на 0,1 кг" style="width: 48px; height: 48px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 22px">+</button>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Упаковка</div>
+<div role="radiogroup" aria-label="Упаковка" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: #F1E8D8">
+<sc-for list="{{packs}}" as="p" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{p.on}}" onClick="{{p.pick}}" style="height: 40px; border-radius: 10px; border: 0; font: inherit; font-size: 13px; font-weight: 800; background: {{p.bg}}; color: #2E1E1A; box-shadow: {{p.sh}}">{{p.label}}</button>
+</sc-for>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Декор</div>
+<div style="display: flex; gap: 8px">
+<input aria-label="Опис декору" value="Живі квіти + напис «Parabéns Inês»" style="flex: 1; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 15px; color: #2E1E1A">
+<sc-for list="{{decors}}" as="d" hint-placeholder-count="4">
+<button onClick="{{d.pick}}" style="width: 62px; height: 48px; border-radius: 14px; border: 1px solid #EADFCB; background: {{d.bg}}; font: inherit; font-size: 14px; font-weight: 800; color: #2E1E1A">{{d.label}}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Дата видачі<input type="date" value="2026-12-19" style="height: 48px; box-sizing: border-box; padding: 0 12px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Час<input type="time" value="15:00" style="height: 48px; box-sizing: border-box; padding: 0 12px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 15px; font-weight: 700; color: #2E1E1A"></label>
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Клієнт<div style="height: 48px; box-sizing: border-box; padding: 0 12px; border-radius: 14px; border: 1px solid #EADFCB; box-shadow: inset 3px 0 0 #1F8A4C; background: #FFFDF9; display: flex; align-items: center; font-size: 15px; font-weight: 800; color: #2E1E1A">Sofia Almeida</div></div>
+</div>
+</div>
+
+<aside style="flex: none; width: 340px; display: flex; flex-direction: column; gap: 12px">
+<img src="{{cakeImg}}" alt="{{cakeName}}" style="width: 100%; height: 190px; border-radius: 20px; object-fit: cover">
+<section aria-label="Розрахунок" style="flex: 1; background: #2E1E1A; color: #FBF6EC; border-radius: 22px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+<div style="font-family: Lora, serif; font-size: 20px; font-weight: 600">{{cakeName}}</div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">{{weightLabel}} × {{cakePrice}} €</span><b>{{cakeSum}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Упаковка</span><b>{{packSum}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Декор</span><b>{{decorSum}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Духовка</span><b>0,35 €</b></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #4A3832; padding-top: 8px"><b>Орієнтовно</b><span style="font-family: Lora, serif; font-size: 28px; font-weight: 600; color: #F2C55C">{{total}}</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Передоплата 50%</span><b>{{deposit}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #BFAE9C">Собівартість · прибуток</span><b>{{cp}}</b></div>
+</section>
+<div style="display: flex; gap: 8px">
+<a href="TabletChats.dc.html" style="flex: 1; height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Скасувати</a>
+<a href="TabletOrder.dc.html" style="flex: 1.5; height: 52px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Підтвердити</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { w: 2.0, pack: 4, decor: 20, cake: 0 }; }
+  renderVals() {
+    const { w, pack, decor } = this.state;
+    const CAKES = [
+      ['Наполеон класичний', 35, 7.9, '/_blob/553745f895569fd88ef5b079ec868971'],
+      ['Медовик', 33, 6.4, '/_blob/434ff6e95a10bc07dc473723d366ae47'],
+      ['Київський', 35, 9.1, '/_blob/18b480da8054d9929ef439b15b411725'],
+      ['Мурашник', 33, 5.8, '/_blob/6a6f2bcde62bd26e5a36e97355c9cac0'],
+      ["П'яна вишня", 45, 11.6, '/_blob/9c67dd42061e3749cef0af2023a38faa'],
+      ['Червоний оксамит', 40, 10.2, '/_blob/4cd87a98a78e415b607ace380e3a0a7a']
+    ];
+    const ck = CAKES[this.state.cake];
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const cake = w * ck[1], oven = 0.35;
+    const total = cake + pack + decor + oven;
+    const cost = w * ck[2] + decor * 0.3 + pack * 0.35 + oven;
+    return {
+      cakes: CAKES.map((c, i) => ({ name: c[0], price: c[1], img: c[3], on: String(i === this.state.cake), bd: i === this.state.cake ? '#E9A825' : '#EADFCB', pick: () => this.setState({ cake: i }) })),
+      cakeName: ck[0], cakePrice: ck[1], cakeImg: ck[3],
+      weightLabel: w.toFixed(1).replace('.', ',') + ' кг',
+      minus: () => this.setState({ w: Math.max(0.5, Math.round((w - 0.1) * 10) / 10) }),
+      plus: () => this.setState({ w: Math.round((w + 0.1) * 10) / 10 }),
+      packs: [0, 2, 4, 8].map((v) => ({ label: v ? v + ' €' : 'Без', on: String(pack === v), bg: pack === v ? '#FFFDF9' : 'transparent', sh: pack === v ? '0 2px 6px rgba(46,30,26,.12)' : 'none', pick: () => this.setState({ pack: v }) })),
+      decors: [15, 20, 30, 0].map((v) => ({ label: v ? v + ' €' : 'Без', bg: decor === v ? '#FCEFC9' : '#FFFDF9', pick: () => this.setState({ decor: v }) })),
+      cakeSum: eur(cake), packSum: pack ? eur(pack) : '—', decorSum: decor ? eur(decor) : '—',
+      total: eur(total), deposit: eur(Math.ceil(total / 2 * 10) / 10), cp: eur(cost) + ' · ' + eur(total - cost)
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Зміна замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #6E5A50; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex; align-items: center; justify-content: center">
+<div role="dialog" aria-modal="true" aria-labelledby="teo-title" style="width: 980px; height: 680px; box-sizing: border-box; background: #FBF6EC; border-radius: 28px; display: flex; gap: 22px; padding: 24px; box-shadow: 0 24px 60px rgba(30,18,14,.35)">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div><h1 id="teo-title" style="margin: 0; font-family: Lora, serif; font-size: 28px; font-weight: 600">Зміна замовлення</h1><div style="font-size: 13px; color: #76625A; margin-top: 2px">№ 0139 · П'яна вишня · John Miller · <span style="color: #1A6E3D; font-weight: 700">WhatsApp</span></div></div>
+<section style="background: #2E1E1A; color: #FBF6EC; border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #F2C55C">ШІ помітив зміну в чаті</div>
+<div style="display: flex; gap: 10px; font-size: 14px; line-height: 1.45"><span style="flex: none; width: 3px; border-radius: 2px; background: #3DB26B"></span><span><span style="color: #D9C9B8">John:</span> «Could you write “Happy 40th, Tom” on top? And let’s make it 3 kg.»<br><span style="color: #BFAE9C; font-style: italic">Можна написати «Happy 40th, Tom» зверху? І давайте 3 кг.</span><br><span style="color: #D9C9B8">Ви:</span> «Sure, no problem!»</span></div>
+</section>
+<section aria-label="Що змінюється" style="flex: 1; background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; font-size: 12px; font-weight: 800; color: #76625A; text-transform: uppercase; letter-spacing: .05em"><span></span><span>Було</span><span>Стане</span></div>
+<div style="display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; font-size: 15px"><span style="color: #76625A; font-weight: 700">Вага</span><span style="text-decoration: line-through; color: #76625A">2,5 кг</span><span style="font-weight: 800; background: #FCEFC9; border-radius: 8px; padding: 5px 10px">{{wLabel}}</span></div>
+<div style="display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; font-size: 15px"><span style="color: #76625A; font-weight: 700">Декор</span><span style="text-decoration: line-through; color: #76625A">вишні, шоколад</span><span style="font-weight: 800; background: #FCEFC9; border-radius: 8px; padding: 5px 10px">+ «Happy 40th, Tom»</span></div>
+<div style="display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; font-size: 15px"><span style="color: #76625A; font-weight: 700">Ціна</span><span style="text-decoration: line-through; color: #76625A">145,95 €</span><span style="font-weight: 800; background: #FCEFC9; border-radius: 8px; padding: 5px 10px">{{total}}</span></div>
+<div style="display: grid; grid-template-columns: 110px 1fr 1fr; gap: 10px; align-items: center; font-size: 15px"><span style="color: #76625A; font-weight: 700">Видача</span><span>вт 15.12 · 14:00</span><span style="color: #76625A">без змін</span></div>
+</section>
+</div>
+<aside style="flex: none; width: 360px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 13px; font-weight: 700; color: #5C4A40">Нова вага</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button onClick="{{minus}}" aria-label="Менше на 0,1 кг" style="width: 50px; height: 50px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 22px">−</button>
+<div style="flex: 1; height: 50px; border-radius: 14px; background: #FFFDF9; border: 1px solid #EADFCB; display: flex; align-items: center; justify-content: center; font-family: Lora, serif; font-size: 22px; font-weight: 600">{{wLabel}}</div>
+<button onClick="{{plus}}" aria-label="Більше на 0,1 кг" style="width: 50px; height: 50px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-size: 22px">+</button>
+</div>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Декор<input value="Вишні, шоколад + напис «Happy 40th, Tom»" style="height: 50px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 15px; color: #2E1E1A"></label>
+<section style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px">
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Передоплата отримана</span><b>72,98 €</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Залишок при видачі</span><b>{{rest}}</b></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Собівартість · прибуток</span><b>{{cp}}</b></div>
+</section>
+<button role="switch" aria-checked="{{notifyOn}}" onClick="{{toggleNotify}}" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; color: #2E1E1A; text-align: left">
+<span style="flex: 1; font-size: 14px; font-weight: 700">Надіслати John підтвердження англійською</span>
+<span style="flex: none; width: 48px; height: 28px; border-radius: 14px; background: {{track}}; display: flex; align-items: center; justify-content: {{just}}; padding: 0 3px; box-sizing: border-box"><span style="width: 22px; height: 22px; border-radius: 11px; background: #FFFDF9"></span></span>
+</button>
+<div style="flex: 1"></div>
+<div style="display: flex; gap: 8px">
+<a href="TabletOrder.dc.html" style="flex: 1; height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Скасувати</a>
+<a href="TabletOrder.dc.html" style="flex: 1.6; height: 52px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Застосувати зміни</a>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { w: 3.0, notify: true }; }
+  renderVals() {
+    const w = this.state.w;
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const oven = 0.52 * w / 3, total = w * 45 + 25 + 8 + oven, cost = w * 11.6 + 7.5 + 2.6 + oven;
+    const on = this.state.notify;
+    return {
+      wLabel: w.toFixed(1).replace('.', ',') + ' кг',
+      minus: () => this.setState({ w: Math.max(0.5, Math.round((w - 0.1) * 10) / 10) }),
+      plus: () => this.setState({ w: Math.round((w + 0.1) * 10) / 10 }),
+      total: eur(total), rest: eur(total - 72.98), cp: eur(cost) + ' · ' + eur(total - cost),
+      notifyOn: String(on), track: on ? '#2F5C3E' : '#D8CBB6', just: on ? 'flex-end' : 'flex-start',
+      toggleNotify: () => this.setState({ notify: !on })
+    };
+  }
+}
+</script>
+</body>
+</html>

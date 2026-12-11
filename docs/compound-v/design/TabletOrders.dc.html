@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex">
+<div style="flex: none; width: 92px; height: 820px"><dc-import name="TabletRail" active="orders" hint-size="92px,820px"></dc-import></div>
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; padding: 28px">
+<div style="display: flex; align-items: center; gap: 12px">
+<h1 style="flex: 1; margin: 0; font-family: Lora, serif; font-size: 34px; font-weight: 600">Замовлення</h1>
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="3">
+<button onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid {{f.bd}}; background: {{f.bg}}; color: {{f.fg}}; font: inherit; font-size: 14px; font-weight: 700">{{f.label}}</button>
+</sc-for>
+<a href="TabletNewOrder.dc.html" style="height: 44px; padding: 0 18px; border-radius: 14px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; gap: 6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Нове</a>
+</div>
+<div style="flex: 1; min-height: 0; display: flex; gap: 20px">
+<section aria-label="Грудень 2026" style="flex: 1.1; background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 24px; padding: 18px">
+<div style="font-family: Lora, serif; font-size: 22px; font-weight: 600; margin-bottom: 12px">Грудень 2026</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center">
+<span style="font-size: 12px; font-weight: 700; color: #76625A">Пн</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Вт</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Ср</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Чт</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Пт</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Сб</span><span style="font-size: 12px; font-weight: 700; color: #76625A">Нд</span>
+<sc-for list="{{days}}" as="d" hint-placeholder-count="35">
+<button onClick="{{d.pick}}" aria-label="{{d.aria}}" style="height: 92px; border-radius: 14px; border: 1px solid {{d.bd}}; background: {{d.bg}}; color: {{d.fg}}; font: inherit; font-size: 15px; font-weight: 700; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 8px; visibility: {{d.vis}}">
+<span>{{d.n}}</span>
+<span style="display: flex; flex-wrap: wrap; gap: 3px"><sc-for list="{{d.dots}}" as="x" hint-placeholder-count="0"><span style="width: 8px; height: 8px; border-radius: 4px; background: {{x.c}}"></span></sc-for></span>
+</button>
+</sc-for>
+</div>
+</section>
+<section aria-label="Замовлення дня" style="flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0">
+<h2 style="margin: 0; font-family: Lora, serif; font-size: 24px; font-weight: 600">{{dayTitle}}</h2>
+<sc-for list="{{list}}" as="o" hint-placeholder-count="2">
+<a href="TabletOrder.dc.html" style="display: flex; gap: 14px; padding: 12px; background: #FFFDF9; border: 1px solid #EADFCB; border-left: 3px solid {{o.ch}}; border-radius: 20px; text-decoration: none">
+<img src="{{o.img}}" alt="{{o.cake}}" style="width: 92px; height: 92px; border-radius: 14px; object-fit: cover">
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="display: flex; justify-content: space-between"><span style="font-family: Lora, serif; font-size: 20px; font-weight: 600">{{o.title}}</span><b style="font-size: 16px">{{o.time}}</b></span>
+<span style="font-size: 14px; color: #76625A">{{o.meta}}</span>
+<span style="display: flex; gap: 6px; margin-top: 4px"><span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: {{o.sbg}}; color: {{o.sfg}}">{{o.status}}</span><span style="font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #F1E8D8; color: #5C4A40">{{o.sum}}</span></span>
+</span>
+</a>
+</sc-for>
+<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><div style="padding: 28px; border-radius: 20px; border: 1px dashed #D8CBB6; text-align: center; color: #76625A; font-size: 14px">Цього дня замовлень немає</div></sc-if>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { day: 12, f: 'active' }; }
+  renderVals() {
+    const TG = '#2B7BB9', WA = '#1F8A4C';
+    const I = { md: '/_blob/434ff6e95a10bc07dc473723d366ae47', kv: '/_blob/18b480da8054d9929ef439b15b411725', rv: '/_blob/4cd87a98a78e415b607ace380e3a0a7a', mu: '/_blob/6a6f2bcde62bd26e5a36e97355c9cac0', pv: '/_blob/9c67dd42061e3749cef0af2023a38faa', fr: '/_blob/1ff3c27810d9a63be99f43482fdebe25', np: '/_blob/553745f895569fd88ef5b079ec868971', sn: '/_blob/e4c416aa0f1f2b5390665d609803b1a8' };
+    const ST = { ready: ['Готово', '#E3EFE4', '#2F5C3E'], work: ['У роботі', '#F1E8D8', '#5C4A40'], wait: ['Чекає передоплату', '#F8E3E3', '#8F2733'], paid: ['Передоплата ✓', '#FCEFC9', '#7A5206'], closed: ['Закрито', '#E3EFE4', '#2F5C3E'] };
+    const O = {
+      9: [['kv', 'Київський · 2,1 кг', '12:00', 'Maria Santos · Telegram', 'closed', '73,95 €', TG]],
+      10: [['md', 'Медовик · 1,62 кг', '17:00', 'Олена Коваль · WhatsApp', 'closed', '55,71 €', WA]],
+      11: [['md', 'Медовик · 1,5 кг', '17:00', 'Олена Коваль · WhatsApp', 'ready', '51,75 €', WA]],
+      12: [['kv', 'Київський · 2 кг', '11:00', 'Maria Santos · Telegram', 'work', '70,40 €', TG], ['rv', 'Червоний оксамит · 1,5 кг', '16:30', 'Ana Ribeiro · WhatsApp', 'wait', '79,31 €', WA]],
+      13: [['mu', 'Мурашник · 1 кг', '12:00', 'Ірина Петренко · Telegram', 'paid', '33,20 €', TG]],
+      15: [['pv', "П'яна вишня · 2,5 кг", '14:00', 'John Miller · WhatsApp', 'paid', '145,95 €', WA]],
+      17: [['fr', 'Фрезьє · 1,5 кг', '18:00', 'Марта Гнатюк · Telegram', 'paid', '71,80 €', TG]],
+      19: [['np', 'Наполеон · 2 кг', '15:00', 'Sofia Almeida · WhatsApp', 'wait', '94,35 €', WA]],
+      24: [['sn', 'Снікерс · 3 кг', '12:00', 'Carla Matos · Telegram', 'paid', '151,60 €', TG]]
+    };
+    const f = this.state.f, sel = this.state.day;
+    const show = (o) => f === 'active' ? o[4] !== 'closed' : (f === 'closed' ? o[4] === 'closed' : false);
+    const days = [{ n: '', vis: 'hidden', bd: 'transparent', bg: 'transparent', fg: '#2E1E1A', dots: [], aria: '', pick: () => {} }];
+    for (let i = 1; i <= 31; i++) {
+      const os = (O[i] || []).filter(show);
+      const isSel = i === sel, isToday = i === 11;
+      days.push({ n: String(i), vis: 'visible', aria: i + ' грудня, замовлень: ' + os.length,
+        bd: isSel ? '#E9A825' : '#F1E8D8', bg: isToday ? '#2E1E1A' : (isSel ? '#FFF4D6' : '#FFFDF9'), fg: isToday ? '#FBF6EC' : (i < 11 ? '#76625A' : '#2E1E1A'),
+        dots: os.map((o) => ({ c: o[6] })), pick: () => this.setState({ day: i }) });
+    }
+    while (days.length % 7) days.push({ n: '', vis: 'hidden', bd: 'transparent', bg: 'transparent', fg: '#2E1E1A', dots: [], aria: '', pick: () => {} });
+    const names = ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', "п'ятниця", 'субота'];
+    const wd = names[(sel + 1) % 7];
+    const list = (O[sel] || []).filter(show).map((o) => ({ img: I[o[0]], cake: o[1], title: o[1], time: o[2], meta: o[3], status: ST[o[4]][0], sbg: ST[o[4]][1], sfg: ST[o[4]][2], sum: o[5], ch: o[6] }));
+    const fl = [['active', 'Активні'], ['closed', 'Закриті'], ['cancelled', 'Скасовані']];
+    return {
+      days, list, empty: list.length === 0,
+      dayTitle: sel + ' грудня, ' + wd,
+      filters: fl.map((x) => ({ label: x[1], on: String(f === x[0]), bg: f === x[0] ? '#2E1E1A' : '#FFFDF9', fg: f === x[0] ? '#FBF6EC' : '#2E1E1A', bd: f === x[0] ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ f: x[0] }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Редагування рецепта</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1900px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A">
+<header style="display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: #FFFDF9; border-bottom: 1px solid #EADFCB">
+<a href="Recipe.dc.html" aria-label="Скасувати і повернутись" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></a>
+<h1 style="flex: 1; margin: 0; font-family: Lora, serif; font-size: 22px; font-weight: 600">Редагування рецепта</h1>
+<a href="Recipe.dc.html" style="height: 40px; padding: 0 16px; border-radius: 12px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center">Зберегти</a>
+</header>
+
+<div style="display: flex; flex-direction: column; gap: 18px; padding: 18px 20px 40px">
+<div style="display: flex; gap: 14px; align-items: center">
+<img src="/_blob/434ff6e95a10bc07dc473723d366ae47" alt="Медовик" style="width: 96px; height: 96px; border-radius: 18px; object-fit: cover">
+<label style="height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Змінити фото<input type="file" accept="image/*" style="display: none"></label>
+</div>
+
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Назва<input value="Медовик" style="height: 50px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 16px; font-weight: 700; color: #2E1E1A"></label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Ціна, €/кг<input inputmode="decimal" value="33" style="height: 50px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 16px; font-weight: 700; color: #2E1E1A"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #5C4A40">Духовка на 1 кг, хв<input inputmode="numeric" value="55" style="height: 50px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 16px; font-weight: 700; color: #2E1E1A"></label>
+</div>
+
+<section aria-label="Склад на 1 кг" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-family: Lora, serif; font-size: 20px; font-weight: 600">Склад на 1 кг</h2><span style="font-size: 14px; font-weight: 800">{{costSum}}/кг</span></div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid #F1E8D8">
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="flex: 1; font-weight: 800; font-size: 14px">{{r.name}}</span>
+<input aria-label="{{r.aria}}" value="{{r.q}}" inputmode="decimal" style="width: 64px; height: 38px; box-sizing: border-box; padding: 0 8px; border-radius: 10px; border: 1px solid #EADFCB; background: #FBF6EC; font: inherit; font-size: 14px; font-weight: 700; text-align: right; color: #2E1E1A">
+<span style="width: 24px; font-size: 13px; color: #76625A">{{r.u}}</span>
+<button onClick="{{r.del}}" aria-label="{{r.delAria}}" style="width: 38px; height: 38px; border-radius: 10px; border: 0; background: #F8E3E3; color: #8F2733; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"></path></svg></button>
+</div>
+<span style="font-size: 12px; color: #76625A">Lidl: {{r.lidl}} · {{r.c}} на 1 кг</span>
+</div>
+</sc-for>
+
+<sc-if value="{{picking}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; background: #FBF6EC">
+<div style="font-size: 12px; font-weight: 800; color: #76625A">Оберіть продукт з ваших чеків Lidl Plus</div>
+<sc-for list="{{catalog}}" as="c" hint-placeholder-count="4">
+<button onClick="{{c.add}}" style="display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 14px; color: #2E1E1A"><span style="font-weight: 700">{{c.name}}</span><span style="color: #76625A">{{c.p}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<button onClick="{{togglePick}}" style="height: 44px; border-radius: 14px; border: 1px dashed #C9B89F; background: transparent; color: #5C4A40; font: inherit; font-weight: 800; font-size: 14px">{{pickLabel}}</button>
+</section>
+
+<section aria-label="Кроки" style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-family: Lora, serif; font-size: 20px; font-weight: 600">Приготування</h2>
+<textarea aria-label="Кроки приготування" style="min-height: 220px; padding: 12px 14px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 14px; line-height: 1.5; color: #2E1E1A; resize: vertical" defaultValue="1. Мед, цукор і масло прогріти на водяній бані, додати соду.
+2. Ввести яйця й борошно, поділити тісто на 8 частин.
+3. Випікати коржі по 5–6 хв при 180 °C.
+4. Сметану збити зі згущеним молоком і вершками, промастити коржі.
+5. Настояти в холодильнику щонайменше 8 годин."></textarea>
+</section>
+
+<div style="display: flex; gap: 8px">
+<a href="Recipe.dc.html" style="flex: 1; height: 52px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Скасувати</a>
+<a href="Recipe.dc.html" style="flex: 1.5; height: 52px; border-radius: 16px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center">Зберегти рецепт</a>
+</div>
+<div style="font-size: 12px; color: #76625A; text-align: center; line-height: 1.45">Нова собівартість застосується до нових замовлень.<br>Уже закриті замовлення не перераховуються.</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { pick: false, rows: [
+      ['Борошно пшеничне', '330', 'г', 'Belbake 1 кг · 0,69 €', 0.23],
+      ['Мед', '90', 'г', 'мед квітковий 500 г · 4,49 €', 0.81],
+      ['Цукор', '150', 'г', 'цукор білий 1 кг · 1,09 €', 0.16],
+      ['Масло 82%', '100', 'г', 'Pilos 250 г · 2,49 €', 1.0],
+      ['Яйця L', '3', 'шт', '10 шт · 2,74 €', 0.82],
+      ['Сода харчова', '5', 'г', 'сода 200 г · 0,49 €', 0.02],
+     
+      ['Сметана 25%', '500', 'г', 'Milbona 400 г · 1,51 €', 1.89],
+      ['Згущене молоко', '200', 'г', 'Milbona 397 г · 1,39 €', 0.7],
+      ['Вершки 35%', '130', 'мл', 'Milbona 200 мл · 1,19 €', 0.77]
+    ] };
+  }
+  renderVals() {
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const rows = this.state.rows;
+    let sum = 0;
+    const view = rows.map((r, i) => {
+      sum += r[4];
+      return { name: r[0], q: r[1], u: r[2], lidl: r[3], c: eur(r[4]), aria: r[0] + ', кількість', delAria: 'Видалити ' + r[0],
+        del: () => this.setState({ rows: rows.filter((_, j) => j !== i) }) };
+    });
+    const cat = [['Ванільний цукор', '8', 'г', 'Belbake 5 × 8 г · 0,59 €', 0.12], ['Волоські горіхи', '60', 'г', 'Alesto 200 г · 2,99 €', 0.9], ['Вершковий сир', '100', 'г', 'Milbona 300 г · 1,99 €', 0.66]];
+    return {
+      rows: view, costSum: eur(sum),
+      picking: this.state.pick, pickLabel: this.state.pick ? 'Сховати список' : '+ Додати інгредієнт',
+      togglePick: () => this.setState({ pick: !this.state.pick }),
+      catalog: cat.map((c) => ({ name: c[0], p: c[3], add: () => this.setState({ rows: rows.concat([c]), pick: false }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

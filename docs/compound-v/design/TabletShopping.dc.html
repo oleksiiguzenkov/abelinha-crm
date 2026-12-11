@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Закупівлі</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex">
+<div style="flex: none; width: 92px; height: 820px"><dc-import name="TabletRail" active="shop" hint-size="92px,820px"></dc-import></div>
+<main style="flex: 1; min-width: 0; display: flex; gap: 22px; padding: 26px 28px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 10px">
+<h1 style="flex: 1; margin: 0; font-family: Lora, serif; font-size: 34px; font-weight: 600">Закупівлі в Lidl</h1>
+<button onClick="{{toggleHome}}" aria-pressed="{{homeOn}}" style="height: 42px; padding: 0 16px; border-radius: 14px; border: 1px solid {{homeBd}}; background: {{homeBg}}; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 14px">{{homeLabel}}</button>
+<button onClick="{{refresh}}" style="height: 42px; padding: 0 16px; border-radius: 14px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 14px">Оновити ціни з Lidl Plus</button>
+</div>
+<div style="display: flex; gap: 8px; align-items: center">
+<sc-for list="{{periods}}" as="p" hint-placeholder-count="3"><button onClick="{{p.pick}}" aria-pressed="{{p.on}}" style="height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid {{p.bd}}; background: {{p.bg}}; color: {{p.fg}}; font: inherit; font-size: 13px; font-weight: 700">{{p.label}}</button></sc-for>
+<sc-if value="{{custom}}" hint-placeholder-val="{{ false }}"><input type="date" aria-label="З" value="2026-12-12" style="height: 38px; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 13px"><input type="date" aria-label="По" value="2026-12-20" style="height: 38px; padding: 0 10px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; font: inherit; font-size: 13px"></sc-if>
+</div>
+<sc-if value="{{homeMode}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 14px; border-radius: 14px; background: #F4F0F8; color: #4B3470; font-size: 13px; font-weight: 700">Торкніться продуктів, які вже є вдома, — вони не підуть у список і не рахуються в покупку</div></sc-if>
+<sc-if value="{{updated}}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 14px; border-radius: 14px; background: #E3EFE4; color: #2F5C3E; font-size: 13px; font-weight: 700">Ціни оновлено з чека Lidl Plus від 10.12 · масло 2,49 → 2,59 €</div></sc-if>
+<div style="flex: 1; min-height: 0; overflow: hidden; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start">
+<sc-for list="{{items}}" as="it" hint-placeholder-count="12">
+<button role="checkbox" aria-checked="{{it.checked}}" onClick="{{it.toggle}}" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 16px; border: 1px solid #EADFCB; background: {{it.rowBg}}; font: inherit; color: #2E1E1A; text-align: left; opacity: {{it.op}}">
+<span style="flex: none; width: 44px; height: 44px; border-radius: 12px; background: {{it.tile}}; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #7A5206">{{it.ab}}</span>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: 14px; font-weight: 800; text-decoration: {{it.strike}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.name}}</span><span style="font-size: 12px; color: #76625A">{{it.qty}}</span><span style="font-size: 11px; font-weight: 700; color: {{it.forC}}">{{it.forr}}</span></span>
+<span style="font-weight: 800; font-size: 14px">{{it.price}}</span>
+<span style="flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid {{it.box}}; background: {{it.boxBg}}"></span>
+</button>
+</sc-for>
+</div>
+</div>
+<aside style="flex: none; width: 300px; display: flex; flex-direction: column; gap: 14px">
+<section style="background: #2E1E1A; color: #FBF6EC; border-radius: 24px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #D9C9B8; font-weight: 600">Залишилось купити</div>
+<div style="font-family: Lora, serif; font-size: 40px; font-weight: 600; color: #F2C55C">{{sumLeft}}</div>
+<div style="height: 8px; border-radius: 4px; background: #4A3832; overflow: hidden"><div style="width: {{pct}}; height: 100%; background: #F2C55C"></div></div>
+<div style="font-size: 13px; color: #D9C9B8">{{doneCount}} з {{total}} позицій</div>
+</section>
+<section style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Для замовлень</div>
+<div style="font-size: 14px; line-height: 1.5">{{forOrders}}</div>
+<a href="TabletOrders.dc.html" style="margin-top: 6px; font-size: 13px; font-weight: 800; color: #7A5206; text-decoration: none">Відкрити календар замовлень ›</a>
+</section>
+</aside>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { done: { 0: true, 5: true, 6: true, 7: true }, home: {}, period: 'sun', homeMode: false, updated: false }; }
+  renderVals() {
+    const s = this.state;
+    const butter = s.updated ? 2.59 : 2.49;
+    const raw = [
+      ['МА', 'Масло вершкове 82% · Pilos', '3 × 250 г · ' + butter.toFixed(2).replace('.', ',') + ' €', 'Київський, Мурашник', butter * 3, '#FCEFC9'],
+      ['СИР', 'Вершковий сир · Milbona', '2 × 300 г · 1,99 €', 'Червоний оксамит', 3.98, '#F1E8D8'],
+      ['МС', 'Маскарпоне · Milbona', '1 × 250 г · 1,79 €', 'Червоний оксамит', 1.79, '#F1E8D8'],
+      ['ВЕР', 'Вершки 35% · Milbona', '2 × 200 мл · 1,19 €', 'Київський', 2.38, '#F1E8D8'],
+      ['ЗГ', 'Згущене молоко · Milbona', '2 × 397 г · 1,39 €', 'Мурашник', 2.78, '#FCEFC9'],
+      ['ЯЙ', 'Яйця L, 10 шт', '2 уп · 2,74 €', 'усі три', 5.48, '#FCEFC9'],
+      ['БОР', 'Борошно пшеничне · Belbake', '1 × 1 кг · 0,69 €', 'Мурашник, Оксамит', 0.69, '#F1E8D8'],
+      ['ЦУК', 'Цукор білий', '1 × 1 кг · 1,09 €', 'усі три', 1.09, '#F1E8D8'],
+      ['КЕШ', "Кеш'ю · Alesto", '2 × 200 г · 3,49 €', 'Київський', 6.98, '#FCEFC9'],
+      ['КАК', 'Какао-порошок · Belbake', '1 × 250 г · 2,79 €', 'Червоний оксамит', 2.79, '#F1E8D8'],
+      ['ПАХ', 'Пахта · Milbona', '1 × 1 л · 1,19 €', 'Червоний оксамит', 1.19, '#F1E8D8'],
+      ['МАК', 'Мак харчовий', '1 × 200 г · 1,99 €', 'Мурашник', 1.99, '#FCEFC9']
+    ];
+    const extra = [
+      ['ВИШ', 'Вишня заморожена · Freshona', '2 × 750 г · 2,99 €', "П'яна вишня", 5.98, '#F8E3E3'],
+      ['ШОК', 'Шоколад чорний 70% · Fin Carré', '3 × 100 г · 1,29 €', "П'яна вишня", 3.87, '#F1E8D8'],
+      ['ПОЛ', 'Полуниця', '2 × 500 г · 2,49 €', 'Фрезьє', 4.98, '#F8E3E3']
+    ];
+    const list = s.period === 'sun' ? raw : raw.concat(extra);
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    let left = 0, count = 0;
+    const items = list.map((r, i) => {
+      const on = !!s.done[i], home = !!s.home[i];
+      if (on || home) count++; else left += r[4];
+      return {
+        ab: r[0], name: r[1], qty: r[2], forr: home ? 'є вдома — не купувати' : 'для: ' + r[3], forC: home ? '#4B3470' : '#9A6508',
+        price: eur(r[4]), tile: r[5], checked: String(on || home),
+        strike: on || home ? 'line-through' : 'none', op: on || home ? 0.55 : 1,
+        rowBg: home ? '#F4F0F8' : (on ? '#FBF6EC' : '#FFFDF9'),
+        box: on ? '#2F5C3E' : (home ? '#4B3470' : '#D8CBB6'), boxBg: on ? '#2F5C3E' : (home ? '#4B3470' : 'transparent'),
+        toggle: () => s.homeMode
+          ? this.setState({ home: Object.assign({}, s.home, { [i]: !home }) })
+          : this.setState({ done: Object.assign({}, s.done, { [i]: !on }) })
+      };
+    });
+    const pl = [['sun', 'До неділі · 3 замовлення'], ['week', 'Тиждень · 5'], ['custom', 'Обрати дати']];
+    return {
+      items, doneCount: count, total: list.length, sumLeft: 'ще ' + eur(left), pct: Math.round(count / list.length * 100) + '%',
+      forOrders: s.period === 'sun' ? 'Київський 2 кг · Червоний оксамит 1,5 кг · Мурашник 1 кг' : "+ П'яна вишня 2,5 кг · Фрезьє 1,5 кг",
+      custom: s.period === 'custom',
+      periods: pl.map((p) => ({ label: p[1], on: String(s.period === p[0]), bg: s.period === p[0] ? '#2E1E1A' : '#FFFDF9', fg: s.period === p[0] ? '#FBF6EC' : '#2E1E1A', bd: s.period === p[0] ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ period: p[0] }) })),
+      homeMode: s.homeMode, homeOn: String(s.homeMode), homeLabel: s.homeMode ? 'Готово' : 'Є вдома…',
+      homeBg: s.homeMode ? '#E8E0F0' : '#FFFDF9', homeBd: s.homeMode ? '#4B3470' : '#EADFCB',
+      toggleHome: () => this.setState({ homeMode: !s.homeMode }),
+      updated: s.updated, refresh: () => this.setState({ updated: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

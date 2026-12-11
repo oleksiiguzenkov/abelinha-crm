@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Планшет — Чати</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="width: 1180px; height: 820px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A; display: flex">
+
+<div style="flex: none; width: 92px; height: 820px"><dc-import name="TabletRail" active="chats" hint-size="92px,820px"></dc-import></div>
+
+<section aria-label="Список чатів" style="flex: none; width: 300px; border-right: 1px solid #EADFCB; display: flex; flex-direction: column; background: #FFFDF9">
+<div style="padding: 20px 16px 12px"><h1 style="margin: 0; font-family: Lora, serif; font-size: 26px; font-weight: 600">Чати</h1></div>
+<a href="TabletChats.dc.html" style="box-shadow: inset 3px 0 0 #1F8A4C; display: flex; gap: 10px; padding: 12px 16px; background: #FFF4D6; text-decoration: none"><span style="flex: none; width: 42px; height: 42px; border-radius: 21px; background: #F3D9C4; color: #7A3E22; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">SA</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between"><b style="font-size: 14px">Sofia Almeida</b><span style="font-size: 12px; color: #7A5206; font-weight: 700">11:24</span></span><span style="display: block; font-size: 13px; color: #5C4A40; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Perfeito, então fica o Napoleão…</span></span></a>
+<a href="TabletEditOrder.dc.html" style="box-shadow: inset 3px 0 0 #1F8A4C; display: flex; gap: 10px; padding: 12px 16px; text-decoration: none; border-bottom: 1px solid #F1E8D8"><span style="flex: none; width: 42px; height: 42px; border-radius: 21px; background: #DDE6F0; color: #24476B; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">JM</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between"><b style="font-size: 14px">John Miller</b><span style="font-size: 12px; color: #7A5206; font-weight: 700">10:52</span></span><span style="display: block; font-size: 13px; color: #5C4A40; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Could you write “Happy 40th, Tom”…</span></span></a>
+<a href="TabletChats.dc.html" style="box-shadow: inset 3px 0 0 #2B7BB9; display: flex; gap: 10px; padding: 12px 16px; text-decoration: none; border-bottom: 1px solid #F1E8D8"><span style="flex: none; width: 42px; height: 42px; border-radius: 21px; background: #E8E0F0; color: #4B3470; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">MS</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between"><b style="font-size: 14px">Maria Santos</b><span style="font-size: 12px; color: #76625A">10:05</span></span><span style="display: block; font-size: 13px; color: #76625A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Obrigada! Até sábado.</span></span></a>
+<a href="TabletChats.dc.html" style="box-shadow: inset 3px 0 0 #1F8A4C; display: flex; gap: 10px; padding: 12px 16px; text-decoration: none; border-bottom: 1px solid #F1E8D8"><span style="flex: none; width: 42px; height: 42px; border-radius: 21px; background: #E3EFE4; color: #2F5C3E; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">ОК</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between"><b style="font-size: 14px">Олена Коваль</b><span style="font-size: 12px; color: #76625A">вчора</span></span><span style="display: block; font-size: 13px; color: #76625A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Дякую, о 17:00 буду</span></span></a>
+<a href="TabletChats.dc.html" style="box-shadow: inset 3px 0 0 #1F8A4C; display: flex; gap: 10px; padding: 12px 16px; text-decoration: none; border-bottom: 1px solid #F1E8D8"><span style="flex: none; width: 42px; height: 42px; border-radius: 21px; background: #F8E3E3; color: #8F2733; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center">AR</span><span style="flex: 1; min-width: 0"><span style="display: flex; justify-content: space-between"><b style="font-size: 14px">Ana Ribeiro</b><span style="font-size: 12px; color: #76625A">ср</span></span><span style="display: block; font-size: 13px; color: #76625A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Vou fazer o MB Way amanhã…</span></span></a>
+</section>
+
+<section aria-label="Переписка з Sofia Almeida" style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid #EADFCB"><span style="width: 9px; height: 9px; border-radius: 5px; background: #1F8A4C"></span><b style="font-size: 16px">Sofia Almeida</b><span style="font-size: 12px; color: #1A6E3D; font-weight: 700">WhatsApp · португальська</span></header>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 16px 20px; overflow: hidden">
+<div style="align-self: flex-start; max-width: 80%; background: #FFFDF9; border: 1px solid #EADFCB; border-left: 3px solid #1F8A4C; border-radius: 16px 16px 16px 6px; padding: 9px 13px"><div style="font-size: 14px">Umas 15 pessoas. Gosto muito do Napoleão clássico.</div><div style="font-size: 12px; color: #76625A; font-style: italic; margin-top: 4px">Близько 15 людей. Дуже подобається класичний Наполеон.</div></div>
+<div style="align-self: flex-end; max-width: 80%; background: #FCEFC9; border-left: 3px solid #1F8A4C; border-radius: 16px 16px 6px 16px; padding: 9px 13px"><div style="font-size: 14px">Para 15 pessoas recomendo 2 kg — 70 €. Caixa 4 €, flores com nome a partir de 20 €.</div><div style="font-size: 12px; color: #6B4E1A; font-style: italic; margin-top: 4px">Для 15 людей раджу 2 кг — 70 €. Коробка 4 €, квіти з іменем від 20 €.</div></div>
+<div style="align-self: flex-start; max-width: 80%; background: #FFFDF9; border: 1px solid #EADFCB; border-left: 3px solid #1F8A4C; border-radius: 16px 16px 16px 6px; padding: 9px 13px"><div style="font-size: 14px">Perfeito, então fica o Napoleão de 2 kg com caixa e flores, «Parabéns Inês». Levanto dia 19 às 15h.</div><div style="font-size: 12px; color: #76625A; font-style: italic; margin-top: 4px">Чудово, тоді Наполеон 2 кг з коробкою і квітами, «Parabéns Inês». Заберу 19-го о 15:00.</div></div>
+<sc-for list="{{sent}}" as="m" hint-placeholder-count="0">
+<div style="align-self: flex-end; max-width: 80%; background: #FCEFC9; border-left: 3px solid #1F8A4C; border-radius: 16px 16px 6px 16px; padding: 9px 13px"><div style="font-size: 14px">{{m.text}}</div><div style="font-size: 12px; color: #6B4E1A; font-style: italic; margin-top: 4px">{{m.tr}}</div></div>
+</sc-for>
+<sc-if value="{{showDraft}}" hint-placeholder-val="{{ true }}">
+<div style="background: #FFFDF9; border: 1.5px solid #E9A825; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5206">{{draftTitle}}</div>
+<div style="font-size: 14px; line-height: 1.4">{{draftOut}}</div>
+<div style="font-size: 13px; line-height: 1.4; color: #5C4A40; background: #FBF6EC; border-radius: 10px; padding: 8px 10px">{{draftUa}}</div>
+<div style="display: flex; gap: 8px; justify-content: flex-end"><button onClick="{{closeDraft}}" style="height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 13px">Закрити</button><sc-if value="{{isText}}" hint-placeholder-val="{{ true }}"><button onClick="{{other}}" style="height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 13px">Інший варіант</button></sc-if><button onClick="{{send}}" style="height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 13px">Надіслати</button></div>
+</div>
+</sc-if>
+<sc-if value="{{recording}}" hint-placeholder-val="{{ false }}">
+<div style="background: #FFFDF9; border: 1.5px solid #E9A825; border-radius: 18px; padding: 14px; display: flex; align-items: center; gap: 14px">
+<span style="font-size: 14px; font-weight: 800; color: #8F2733">● Слухаю… 0:05</span><span style="flex: 1; font-size: 13px; color: #76625A">говоріть українською — перекладу на {{lang}}</span>
+<button onClick="{{stopRec}}" style="height: 40px; padding: 0 14px; border-radius: 12px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 13px">Готово</button>
+</div>
+</sc-if>
+</div>
+<footer style="display: flex; flex-direction: column; gap: 8px; padding: 10px 20px 16px; border-top: 1px solid #EADFCB; background: #FFFDF9">
+<div style="display: flex; align-items: center; gap: 6px"><span style="font-size: 12px; font-weight: 700; color: #5C4A40">Мова відповіді</span>
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="4"><button onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="height: 30px; min-width: 42px; padding: 0 10px; border-radius: 999px; border: 1px solid {{l.bd}}; background: {{l.bg}}; color: {{l.fg}}; font: inherit; font-size: 12px; font-weight: 800">{{l.code}}</button></sc-for>
+</div>
+<div style="display: flex; gap: 8px">
+<button onClick="{{gen}}" style="height: 46px; padding: 0 16px; border-radius: 14px; border: 0; background: #E9A825; color: #2E1E1A; font: inherit; font-weight: 800; font-size: 14px">Згенерувати відповідь</button>
+<button onClick="{{startRec}}" aria-label="Надиктувати голосом" style="flex: none; width: 46px; height: 46px; border-radius: 23px; border: 1px solid #E9A825; background: #FFF4D6; color: #7A5206; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg></button>
+<label style="flex: 1; display: flex; align-items: center; height: 46px; padding: 0 14px; border-radius: 23px; background: #FBF6EC; border: 1px solid #EADFCB"><input aria-label="Повідомлення" placeholder="Українською — перекладу на {{lang}}" style="flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 14px; outline: none"></label>
+</div>
+</footer>
+</section>
+
+<aside aria-label="Замовлення з чату" style="flex: none; width: 290px; border-left: 1px solid #EADFCB; background: #FFFDF9; display: flex; flex-direction: column; gap: 12px; padding: 18px 16px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #7A5206"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>Схоже, ви домовились</div>
+<img src="/_blob/553745f895569fd88ef5b079ec868971" alt="Наполеон класичний" style="width: 100%; height: 150px; border-radius: 16px; object-fit: cover">
+<div style="font-family: Lora, serif; font-size: 20px; font-weight: 600">Наполеон класичний</div>
+<div style="display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 6px; font-size: 13px">
+<span style="color: #76625A">Вага</span><b>2 кг</b>
+<span style="color: #76625A">Упаковка</span><b>коробка · 4 €</b>
+<span style="color: #76625A">Декор</span><b>квіти + напис · 20 €</b>
+<span style="color: #76625A">Видача</span><b>сб 19.12 · 15:00</b>
+</div>
+<div style="border-radius: 14px; background: #2E1E1A; color: #FBF6EC; padding: 12px 14px; display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 13px; color: #D9C9B8">Орієнтовно</span><span style="font-family: Lora, serif; font-size: 24px; font-weight: 600; color: #F2C55C">94,35 €</span></div>
+<a href="TabletNewOrder.dc.html" style="height: 48px; border-radius: 14px; background: #E9A825; color: #2E1E1A; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center">Перевірити й створити</a>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":820}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { mode: 'text', v: 0, lang: 'PT', show: true, rec: false, sent: [] }; }
+  renderVals() {
+    const s = this.state;
+    const T = {
+      PT: ['Combinado, Sofia! Napoleão clássico de 2 kg, levantamento sábado, 19/12, às 15h. Total aprox. 94 €; sinal de 47 € por MB Way.', 'Sofia, que alegria! Napoleão de 2 kg pronto no sábado, 19/12, às 15h. Cerca de 94 €; o sinal de 47 € por MB Way reserva a data.'],
+      EN: ['Deal, Sofia! Classic Napoleon 2 kg, pick-up Saturday 19/12 at 3 pm. About 94 €; 47 € deposit via MB Way.', 'Sofia, so happy! Napoleon 2 kg ready on Saturday 19/12 at 3 pm. Around 94 €; a 47 € MB Way deposit books the date.'],
+      ES: ['¡Hecho, Sofia! Napoleón clásico de 2 kg, recogida el sábado 19/12 a las 15h. Unos 94 €; señal de 47 € por MB Way.', '¡Qué alegría, Sofia! Napoleón de 2 kg listo el sábado 19/12 a las 15h. Unos 94 €; la señal de 47 € reserva la fecha.'],
+      FR: ['C’est noté, Sofia ! Napoléon classique de 2 kg, retrait samedi 19/12 à 15h. Env. 94 € ; acompte de 47 € par MB Way.', 'Quel plaisir, Sofia ! Napoléon de 2 kg prêt samedi 19/12 à 15h. Environ 94 € ; l’acompte de 47 € réserve la date.']
+    };
+    const UA = ['Домовились, Софіє! Класичний Наполеон 2 кг, видача в суботу, 19.12, о 15:00. Разом приблизно 94 €; передоплата 47 € через MB Way.', 'Софіє, яка радість! Наполеон 2 кг буде готовий у суботу, 19.12, о 15:00. Близько 94 €; передоплата 47 € через MB Way бронює дату.'];
+    const V = { PT: 'Obrigada, Sofia! Já anotei tudo. Avise-me quando fizer o sinal, por favor.', EN: 'Thank you, Sofia! I’ve noted everything. Please let me know when you pay the deposit.', ES: '¡Gracias, Sofia! Ya lo he apuntado todo. Avísame cuando hagas la señal, por favor.', FR: 'Merci, Sofia ! J’ai tout noté. Prévenez-moi quand vous aurez versé l’acompte, s’il vous plaît.' };
+    const VUA = 'Дякую, Софіє! Я все записала. Напишіть, будь ласка, коли зробите передоплату.';
+    const isVoice = s.mode === 'voice';
+    const out = isVoice ? V[s.lang] : T[s.lang][s.v];
+    const ua = isVoice ? VUA : UA[s.v];
+    return {
+      sent: s.sent, showDraft: s.show && !s.rec, isText: !isVoice, recording: s.rec, lang: s.lang,
+      draftTitle: (isVoice ? 'Голосом · UA → ' : 'Відповідь від ШІ · ') + s.lang, draftOut: out, draftUa: ua,
+      closeDraft: () => this.setState({ show: false }),
+      other: () => this.setState({ v: (s.v + 1) % 2 }),
+      send: () => this.setState({ sent: s.sent.concat([{ text: out, tr: ua }]), show: false }),
+      gen: () => this.setState({ mode: 'text', show: true, rec: false }),
+      startRec: () => this.setState({ rec: true, show: false }),
+      stopRec: () => this.setState({ rec: false, mode: 'voice', show: true }),
+      langs: ['PT', 'EN', 'ES', 'FR'].map((c) => ({ code: c, on: String(s.lang === c), bg: s.lang === c ? '#2E1E1A' : '#FFFDF9', fg: s.lang === c ? '#FBF6EC' : '#2E1E1A', bd: s.lang === c ? '#2E1E1A' : '#EADFCB', pick: () => this.setState({ lang: c }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

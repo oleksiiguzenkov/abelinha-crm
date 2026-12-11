@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Картка замовлення</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1780px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A">
+<div style="position: relative; height: 300px">
+<img src="/_blob/553745f895569fd88ef5b079ec868971" alt="Наполеон класичний" style="width: 100%; height: 100%; object-fit: cover">
+<a href="Orders.dc.html" aria-label="Назад" style="position: absolute; left: 16px; top: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(251,246,236,.92); display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a>
+<a href="EditOrder.dc.html" style="position: absolute; right: 16px; top: 16px; height: 44px; padding: 0 16px; border-radius: 22px; background: rgba(251,246,236,.92); display: flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 800; font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16Z"></path></svg>Змінити</a>
+</div>
+
+<div style="position: relative; margin-top: -28px; background: #FBF6EC; border-radius: 28px 28px 0 0; display: flex; flex-direction: column; gap: 18px; padding: 22px 20px 40px">
+<div>
+<div style="font-size: 13px; font-weight: 700; color: #76625A">Замовлення № 0147 · з чату WhatsApp</div>
+<h1 style="margin: 4px 0 0; font-family: Lora, serif; font-size: 30px; font-weight: 600; line-height: 1.1">Наполеон класичний</h1>
+<div style="font-size: 15px; color: #5C4A40; margin-top: 6px">2 кг · коробка · квіти + «Parabéns Inês»</div>
+</div>
+
+<ol aria-label="Статус" style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px">
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #2F5C3E"></span><span style="font-size: 11px; font-weight: 700; color: #2F5C3E">Нове</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: {{s2bar}}"></span><span style="font-size: 11px; font-weight: 800; color: {{s2txt}}">Передоплата</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: {{s3bar}}"></span><span style="font-size: 11px; font-weight: 700; color: {{s3txt}}">У роботі</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #EADFCB"></span><span style="font-size: 11px; font-weight: 600; color: #76625A">Готово</span></li>
+<li style="display: flex; flex-direction: column; gap: 6px"><span style="height: 6px; border-radius: 3px; background: #EADFCB"></span><span style="font-size: 11px; font-weight: 600; color: #76625A">Видано</span></li>
+</ol>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; padding: 12px 14px"><div style="font-size: 12px; font-weight: 600; color: #76625A">Видача</div><div style="font-weight: 800; font-size: 16px; margin-top: 2px">сб, 19.12 · 15:00</div></div>
+<a href="Chat.dc.html" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; padding: 12px 14px; text-decoration: none"><div style="font-size: 12px; font-weight: 700; color: #1A6E3D; display: flex; align-items: center; gap: 6px"><span style="width: 7px; height: 7px; border-radius: 4px; background: #1F8A4C"></span>Клієнт · WhatsApp</div><div style="font-weight: 800; font-size: 16px; margin-top: 2px">Sofia Almeida</div></a>
+</div>
+
+<sc-if value="{{unpaid}}" hint-placeholder-val="{{ true }}">
+<section style="background: #FFF4D6; border: 1px solid #F0D58C; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1"><div style="font-size: 13px; font-weight: 700; color: #7A5206">Передоплата 50% очікується</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600">47,20 €</div></div>
+<button onClick="{{markPaid}}" style="height: 46px; padding: 0 16px; border-radius: 14px; border: 0; background: #2E1E1A; color: #FBF6EC; font: inherit; font-weight: 800; font-size: 14px">Отримано</button>
+</section>
+</sc-if>
+<sc-if value="{{paid}}" hint-placeholder-val="{{ false }}">
+<section style="background: #E3EFE4; border-radius: 20px; padding: 14px 16px; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1"><div style="font-size: 13px; font-weight: 700; color: #2F5C3E">Передоплату отримано · MB Way · 11.12</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600; color: #1F4A2E">47,20 €</div></div>
+<button onClick="{{unmark}}" style="height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid #A9C8AF; background: transparent; color: #1F4A2E; font: inherit; font-weight: 800; font-size: 14px">Скасувати</button>
+</section>
+</sc-if>
+
+<section aria-label="Ціна" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+<h2 style="margin: 0 0 4px; font-family: Lora, serif; font-size: 19px; font-weight: 600">Ціна для клієнта</h2>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">2,0 кг × 35 €</span><span style="font-weight: 700">70,00 €</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Упаковка · коробка</span><span style="font-weight: 700">4,00 €</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Декор · квіти + напис</span><span style="font-weight: 700">20,00 €</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Духовка · 1,7 кВт·год × 0,207 €</span><span style="font-weight: 700">0,35 €</span></div>
+<div style="height: 1px; background: #F1E8D8; margin: 2px 0"></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 800">Орієнтовно</span><span style="font-family: Lora, serif; font-size: 24px; font-weight: 600">94,35 €</span></div>
+<div style="font-size: 12px; color: #76625A">Остаточна ціна — після зважування готового торта.</div>
+</section>
+
+<section aria-label="Собівартість" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-family: Lora, serif; font-size: 19px; font-weight: 600">Собівартість</h2><span style="font-weight: 800; font-size: 16px">23,55 €</span></div>
+<div style="font-size: 12px; color: #76625A; margin-top: -4px">Ціни з чеків Lidl Plus · оновлено 9 грудня</div>
+<div style="display: flex; flex-direction: column; gap: 8px; font-size: 14px">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #FCEFC9; color: #7A5206; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center">MA</span><span style="flex: 1">Масло 82% · 600 г</span><span style="font-weight: 700">5,97 €</span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #F1E8D8; color: #5C4A40; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center">ВЕ</span><span style="flex: 1">Вершки 35% · 600 мл</span><span style="font-weight: 700">3,57 €</span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #FCEFC9; color: #7A5206; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center">ЯЙ</span><span style="flex: 1">Яйця L · 10 шт</span><span style="font-weight: 700">2,74 €</span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #F1E8D8; color: #5C4A40; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center">МО</span><span style="flex: 1">Молоко · 1,5 л</span><span style="font-weight: 700">1,35 €</span></div>
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 36px; height: 36px; border-radius: 10px; background: #FCEFC9; color: #7A5206; font-weight: 800; font-size: 12px; display: flex; align-items: center; justify-content: center">+3</span><span style="flex: 1">Борошно, цукор, інше</span><span style="font-weight: 700">2,17 €</span></div>
+<div style="height: 1px; background: #F1E8D8"></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Квіти для декору</span><span style="font-weight: 700">6,00 €</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Коробка</span><span style="font-weight: 700">1,40 €</span></div>
+<div style="display: flex; justify-content: space-between"><span style="color: #76625A">Духовка</span><span style="font-weight: 700">0,35 €</span></div>
+</div>
+<a href="Shopping.dc.html" style="height: 46px; border-radius: 14px; background: #F1E8D8; font-weight: 800; font-size: 14px; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16l-1.5 11a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7Z"></path><path d="M9 11V6a3 3 0 0 1 6 0v5"></path></svg>Список покупок у Lidl</a>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<div style="background: #E3EFE4; border-radius: 18px; padding: 12px 14px"><div style="font-size: 12px; font-weight: 700; color: #2F5C3E">Прибуток</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600; color: #1F4A2E">70,80 €</div></div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 18px; padding: 12px 14px"><div style="font-size: 12px; font-weight: 700; color: #76625A">Маржа</div><div style="font-family: Lora, serif; font-size: 24px; font-weight: 600">75%</div></div>
+</div>
+
+<section aria-label="Історія" style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #76625A">Історія</h2>
+<div style="display: flex; gap: 10px; font-size: 14px"><span style="flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 5px; background: #E9A825"></span><span><b>11.12, 11:31</b> — створено з чату. ШІ знайшов домовленість, ви підтвердили.</span></div>
+<div style="display: flex; gap: 10px; font-size: 14px"><span style="flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 5px; background: #EADFCB"></span><span style="color: #5C4A40"><b>11.12, 11:31</b> — переписку прив'язано. Нові повідомлення Софії перевірятимуться лише на зміни.</span></div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1780}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { paid: false }; }
+  renderVals() {
+    const p = this.state.paid;
+    return {
+      paid: p, unpaid: !p,
+      markPaid: () => this.setState({ paid: true }), unmark: () => this.setState({ paid: false }),
+      s2bar: p ? '#2F5C3E' : '#E9A825', s2txt: p ? '#2F5C3E' : '#7A5206',
+      s3bar: p ? '#E9A825' : '#EADFCB', s3txt: p ? '#7A5206' : '#76625A'
+    };
+  }
+}
+</script>
+</body>
+</html>

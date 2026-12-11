@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Рецепт — Медовик</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{margin:0} a{color:inherit}</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 1600px; overflow: hidden; background: #FBF6EC; font-family: Manrope, sans-serif; color: #2E1E1A">
+<div style="position: relative; height: 280px">
+<img src="/_blob/434ff6e95a10bc07dc473723d366ae47" alt="Медовик" style="width: 100%; height: 100%; object-fit: cover">
+<a href="Recipes.dc.html" aria-label="Назад до рецептів" style="position: absolute; left: 16px; top: 16px; width: 44px; height: 44px; border-radius: 22px; background: rgba(251,246,236,.92); display: flex; align-items: center; justify-content: center; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></a>
+</div>
+<div style="position: relative; margin-top: -28px; background: #FBF6EC; border-radius: 28px 28px 0 0; display: flex; flex-direction: column; gap: 18px; padding: 22px 20px 40px">
+<div>
+<h1 style="margin: 0; font-family: Lora, serif; font-size: 32px; font-weight: 600">Медовик</h1>
+<div style="font-size: 14px; color: #5C4A40; margin-top: 4px">Медові коржі, сметанний крем зі згущеним молоком</div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 16px; padding: 10px 12px"><div style="font-size: 11px; font-weight: 700; color: #76625A">Ціна</div><div style="font-weight: 800; font-size: 16px">33 €/кг</div></div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 16px; padding: 10px 12px"><div style="font-size: 11px; font-weight: 700; color: #76625A">Собівартість</div><div style="font-weight: 800; font-size: 16px">6,40 €/кг</div></div>
+<div style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 16px; padding: 10px 12px"><div style="font-size: 11px; font-weight: 700; color: #76625A">Духовка</div><div style="font-weight: 800; font-size: 16px">55 хв</div></div>
+</div>
+
+<section aria-label="Склад" style="background: #FFFDF9; border: 1px solid #EADFCB; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-family: Lora, serif; font-size: 20px; font-weight: 600">Склад</h2><span style="font-size: 13px; color: #76625A">разом {{costSum}}</span></div>
+<div role="radiogroup" aria-label="Вага торта" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 14px; background: #F1E8D8">
+<sc-for list="{{weights}}" as="w" hint-placeholder-count="4">
+<button role="radio" aria-checked="{{w.on}}" onClick="{{w.pick}}" style="height: 38px; border-radius: 10px; border: 0; background: {{w.bg}}; box-shadow: {{w.sh}}; font: inherit; font-size: 14px; font-weight: 800; color: #2E1E1A">{{w.label}}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ings}}" as="i" hint-placeholder-count="9">
+<div style="display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #F1E8D8; font-size: 14px">
+<span style="flex: 1">{{i.name}}</span><span style="font-weight: 800; min-width: 70px; text-align: right">{{i.q}}</span><span style="color: #76625A; min-width: 56px; text-align: right">{{i.c}}</span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Приготування" style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-family: Lora, serif; font-size: 20px; font-weight: 600">Приготування</h2>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5">
+<li style="display: flex; gap: 12px"><span style="flex: none; width: 28px; height: 28px; border-radius: 14px; background: #FCEFC9; color: #7A5206; font-weight: 800; display: flex; align-items: center; justify-content: center">1</span><span>Мед, цукор і масло прогріти на водяній бані до розчинення, додати соду — маса збільшиться й посвітлішає.</span></li>
+<li style="display: flex; gap: 12px"><span style="flex: none; width: 28px; height: 28px; border-radius: 14px; background: #FCEFC9; color: #7A5206; font-weight: 800; display: flex; align-items: center; justify-content: center">2</span><span>Ввести яйця й борошно, замісити м'яке тісто, поділити на 8 частин.</span></li>
+<li style="display: flex; gap: 12px"><span style="flex: none; width: 28px; height: 28px; border-radius: 14px; background: #FCEFC9; color: #7A5206; font-weight: 800; display: flex; align-items: center; justify-content: center">3</span><span>Випікати коржі по 5–6 хв при 180 °C, обрізки підсушити на крихту.</span></li>
+<li style="display: flex; gap: 12px"><span style="flex: none; width: 28px; height: 28px; border-radius: 14px; background: #FCEFC9; color: #7A5206; font-weight: 800; display: flex; align-items: center; justify-content: center">4</span><span>Сметану збити зі згущеним молоком і вершками, промастити коржі, обсипати крихтою.</span></li>
+<li style="display: flex; gap: 12px"><span style="flex: none; width: 28px; height: 28px; border-radius: 14px; background: #FCEFC9; color: #7A5206; font-weight: 800; display: flex; align-items: center; justify-content: center">5</span><span>Настояти в холодильнику щонайменше 8 годин.</span></li>
+</ol>
+</section>
+
+<div style="display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 16px; background: #F1E8D8; font-size: 13px; color: #5C4A40">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"></path></svg>
+<span style="flex: 1">Джерело: ваш чат ChatGPT «Медовик — розрахунок на 1 кг»</span>
+</div>
+<a href="RecipeEdit.dc.html" style="height: 50px; border-radius: 16px; border: 1px solid #EADFCB; background: #FFFDF9; color: #2E1E1A; font-weight: 800; font-size: 15px; text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16Z"></path></svg>Редагувати рецепт</a>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1600}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { k: 1.5 }; }
+  renderVals() {
+    const k = this.state.k;
+    const base = [
+      ['Борошно пшеничне', 330, 'г', 0.23],
+      ['Мед', 90, 'г', 0.81],
+      ['Цукор', 150, 'г', 0.16],
+      ['Масло 82%', 100, 'г', 1.0],
+      ['Яйця L', 3, 'шт', 0.82],
+      ['Сода', 5, 'г', 0.02],
+      ['Сметана 25%', 500, 'г', 1.89],
+      ['Згущене молоко', 200, 'г', 0.7],
+      ['Вершки 35%', 130, 'мл', 0.77]
+    ];
+    const eur = (n) => n.toFixed(2).replace('.', ',') + ' €';
+    const fmt = (v, u) => u === 'шт' ? Math.round(v) + ' шт' : (v >= 1000 && u === 'г' ? (v / 1000).toFixed(2).replace('.', ',') + ' кг' : Math.round(v) + ' ' + u);
+    let sum = 0;
+    const ings = base.map((b) => { sum += b[3] * k; return { name: b[0], q: fmt(b[1] * k, b[2]), c: eur(b[3] * k) }; });
+    const weights = [1, 1.5, 2, 2.5].map((v) => ({
+      label: String(v).replace('.', ',') + ' кг', on: String(v === k),
+      bg: v === k ? '#FFFDF9' : 'transparent', sh: v === k ? '0 2px 6px rgba(46,30,26,.12)' : 'none',
+      pick: () => this.setState({ k: v })
+    }));
+    return { ings, weights, costSum: eur(sum) };
+  }
+}
+</script>
+</body>
+</html>
