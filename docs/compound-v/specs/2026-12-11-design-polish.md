@@ -16,7 +16,7 @@ The owner opened the running app for the first time and found it raw next to the
 - "используй скиллы": the builder uses the design skills (compound-v:design, apple-design, modern-web-guidance; dataviz for charts).
 
 ## My calls
-1. Scope is **every screen**, not only the chat page. The screenshots at /tmp/claude-1000/s/034061615795/scratchpad/shots/ show the same rawness on the order, receipt, merge, analytics and new-order pages. "Весь дизайн" is read that way.
+1. Scope is **every screen**, not only the chat page. The screenshots at docs/compound-v/design/shots-before/ show the same rawness on the order, receipt, merge, analytics and new-order pages. "Весь дизайн" is read that way.
 2. Defects found by me (screenshots in the folder above, `<size>-<page>.png`). Each one must be fixed:
    - **Chat** (`/chats/:id`):
      - Messages render as an `<ol>` with visible "1." numbers and an empty top area in the bubble.

@@ -31,7 +31,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": null,
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {},
   "request": "Fix review round-1 findings of run 20261211-124643: F1 fill empty product photo from Lidl on receipt apply; F2 refuse past due date on order edit when date changes; F3 refuse order create without a valid form_token; F4 canonicalPhone never returns \"+0…\".",
@@ -50,7 +50,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "build",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "d426aa4b295966fc668b466098d9a986f0422798:build"
+  ],
   "test_cmd": null,
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

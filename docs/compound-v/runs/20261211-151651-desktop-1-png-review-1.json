@@ -1,0 +1,54 @@
+{
+  "snapshot": "57ec0c232283f533494ee453dceb45fbb767df1e",
+  "summary": "Mostly meets the request. Unit tests (tsc + node --test) and all 36 Playwright tests pass. A layout sweep of 16 pages at 390/767/768/820/1440/1920 found no native controls, no horizontal page overflow and nothing left under the tab bar. Keyboard reach and focus rings hold. The ?v=/sw.js routes have no traversal, 500 or safe-method problem, and new HTML never gets old CSS. Ship after fixing two medium issues: the rewritten service worker still keeps no-store private pages in Cache Storage and serves them offline after logout, and the new sticky action bar on /orders/new hides the keyboard-focused field on phone.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "4",
+    "7",
+    "3 skipped: no new route, create or lookup; the change is a visual pass plus SW/static versioning (no identity or limit to rotate)",
+    "5 skipped: no new config or secret introduced",
+    "6 skipped: sessions and auth untouched by this change; logout was exercised only for the SW cache check (probe 7)",
+    "8 skipped: no normaliser or identifier touched",
+    "9 skipped: single-owner app and no new route; side chat list reads the same owner data"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Service worker stores no-store private pages in Cache Storage, and they survive logout and are served offline",
+      "evidence": "public/sw.js:10-17: `keep` caches every ok same-origin navigation response and ignores `Cache-Control: no-store`, which src/web/app.ts:73 sets on every non-static page. Logout (src/web/routes/core.ts:84) clears no SW cache and sends no Clear-Site-Data. Probe: after logged-in visits to an order, a chat and /clients, POST /logout gave 303. caches.match(orderUrl) then still held the order HTML with the client's name ('order page with client name still cached in abelinha-d59d71c5ba'). With the context offline, navigating to the order URL after logout rendered the full order page. The behaviour predates this change, but this change rewrote the fetch handler and the request asks that private pages stay out of caches.",
+      "reproduce": "cd /tmp/tmp.TzXVUzSQz6/tree && bash scripts/n22.sh npx playwright test --config .review-probes/probe.config.ts probe.spec -g 'sw and static' && node -e 'const r=require(\"./.review-probes/results.json\");console.log(r.cacheAfterLogout, r.offlineAfterLogout)'",
+      "file": "public/sw.js",
+      "line_start": 10,
+      "line_end": 17,
+      "confidence": 0.9,
+      "recommendation": "Do not put navigations whose response says no-store into the cache (check res.headers.get('cache-control')), or limit the cache to a short allow-list. On logout, send `Clear-Site-Data: \"cache\", \"storage\"` (or postMessage the SW to delete its caches)."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "On phone, the new sticky action bar on /orders/new covers the keyboard-focused field",
+      "evidence": "public/app.css:232 makes .sticky-actions (Порахувати + Створити замовлення, about 110 px) sticky at bottom: calc(var(--tab)+8px). But public/app.css:316 sets scroll-padding-bottom to only var(--tab)+16px, so a field the browser scrolls into view on Tab lands behind the bar. Tab sweep at 390x844: input[name=pack] (top 671, bottom 715) and textarea[name=notes] (top 718, bottom 783) had their centre under .sticky-actions. At 390x664, dueDate and dueTime (top 490, bottom 538) were also covered. This is WCAG 2.4.11 Focus Not Obscured, and it breaks the 'nothing hidden under the bar' intent of A9/A10. A10 only checks against the tab bar height. Screenshot: .review-probes/neworder-390-pack.png.",
+      "reproduce": "cd /tmp/tmp.TzXVUzSQz6/tree && bash scripts/n22.sh npx playwright test --config .review-probes/probe.config.ts probe3 && node -e 'const r=require(\"./.review-probes/results3.json\");console.log(r[\"390x844 /orders/new\"].problems, r[\"390x664 /orders/new\"].problems)'",
+      "file": "public/app.css",
+      "line_start": 316,
+      "line_end": 316,
+      "confidence": 0.85,
+      "recommendation": "On pages with .sticky-actions, raise scroll-padding-bottom by the bar height (e.g. html:has(.sticky-actions){scroll-padding-bottom:calc(var(--tab) + 130px)}) and add the 390 px Tab-coverage check to visual.spec.ts."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "A deploy wipes every offline-saved page, and offline pages from an older build lose their hashed CSS (inference from code)",
+      "evidence": "public/sw.js:4-9: the cache name changes with every build and activate deletes all other caches. The new build therefore discards the saved navigations ('last good copy for offline reading') together with the old ?v= CSS they link to. Offline reading is empty after each deploy until pages are revisited. Not run in a browser; confidence capped.",
+      "reproduce": "",
+      "file": "public/sw.js",
+      "line_start": 4,
+      "line_end": 9,
+      "confidence": 0.5,
+      "recommendation": "Keep saved pages in a separate stable cache, or accept it and document it. If F1's fix stops caching private pages, this becomes moot."
+    }
+  ]
+}

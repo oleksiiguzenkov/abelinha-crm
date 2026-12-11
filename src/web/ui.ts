@@ -4,6 +4,7 @@ import { channelInfo } from '../channels/registry.ts';
 import { eur } from '../lib/money.ts';
 import { cakePhoto } from '../domain/catalog.ts';
 import { STATUS_LABEL, type Status } from '../domain/orderStates.ts';
+import { asset } from './assets.ts';
 
 const P = (d: string) => `<path d="${d}"></path>`;
 const ICONS: Record<string, string> = {
@@ -25,6 +26,18 @@ const ICONS: Record<string, string> = {
   people: '<circle cx="9" cy="8" r="3.2"></circle>' + P('M3 20a6 6 0 0 1 12 0M16 4.5a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2'),
   receipt: P('M6 3h12v18l-3-2-3 2-3-2-3 2Z') + P('M9 8h6M9 12h6'),
   link: P('M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'),
+  dots: '<circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle>',
+  send: P('M5 12h14M13 6l6 6-6 6'),
+  camera: P('M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5Z') + '<circle cx="12" cy="13" r="3.5"></circle>',
+  upload: P('M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3'),
+  clip: P('M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3'),
+  edit: P('M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z') + P('M13.5 6.5l4 4'),
+  trash: P('M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5'),
+  check: P('m5 12.5 4.5 4.5L19 7.5'),
+  eye: P('M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z') + '<circle cx="12" cy="12" r="2.8"></circle>',
+  merge: P('M6 4v4a4 4 0 0 0 4 4h4a4 4 0 0 1 4 4v4M18 4v4a4 4 0 0 1-4 4') + P('m3.5 18 2.5 2.5L8.5 18'),
+  x: P('M6 6l12 12M18 6 6 18'),
+  user: '<circle cx="12" cy="8" r="3.6"></circle>' + P('M4.5 20a7.5 7.5 0 0 1 15 0'),
   gear: '<circle cx="12" cy="12" r="3"></circle>' + P('M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z'),
 };
 export function icon(name: string, size = 20): Raw {
@@ -49,7 +62,7 @@ export function page(o: PageOpts): string {
 <meta name="theme-color" content="#FBF6EC"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Abelinha">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="icon" href="/static/icons/icon-192.png">
 <link rel="preload" href="/static/fonts/manrope-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>
+<link rel="stylesheet" href="${asset('app.css')}"><script src="${asset('app.js')}" defer></script></head>
 <body class="${o.bodyClass ?? ''}"><a class="skip" href="#main">До змісту</a><div class="app">
 <nav class="rail" aria-label="Основна навігація"><img class="logo" src="/static/logo-160.png" alt="Abelinha Feliz">${navLinks(o.nav)}<span class="sp"></span>
 <a href="/notifications"><span class="ic">${icon('bell', 22)}${o.nav.unreadNotes ? html`<span class="badge">${o.nav.unreadNotes}</span>` : ''}</span>Сповіщення</a></nav>
@@ -81,14 +94,39 @@ export function statusChip(s: Status): Raw {
 export function section(label: string, body: Raw | Raw[], extra?: Raw): Raw {
   return html`<section class="block"><div class="between"><h2 class="label">${label}</h2>${extra ?? ''}</div>${body}</section>`;
 }
-export function empty(title: string, text: string, action?: Raw): Raw {
-  return html`<div class="card empty"><strong>${title}</strong>${text}${action ? html`<div style="margin-top:12px">${action}</div>` : ''}</div>`;
+export function empty(title: string, text: string, action?: Raw, ic = 'spark'): Raw {
+  return html`<div class="card empty"><span class="empty-ic" aria-hidden="true">${icon(ic, 26)}</span><strong>${title}</strong><span class="empty-t">${text}</span>${action ? html`<div class="empty-a">${action}</div>` : ''}</div>`;
+}
+
+/** A styled file chooser: the real input is visually hidden behind a drop zone and one or two choice buttons (labels).
+ *  `camera` adds «Сфотографувати» (sets capture) next to «Обрати файл» (clears it); app.js shows the chosen name and an image preview. */
+export function fileDrop(o: { id: string; name: string; accept: string; title: string; text: string; camera?: string; choose: string; errors?: FieldErr[]; field?: string; ic?: string }): Raw {
+  const err = o.errors?.find((e) => e.field === (o.field ?? o.name));
+  return html`<div class="field filedrop" id="f-${o.field ?? o.name}" data-filedrop>
+<input class="vh" id="${o.id}" type="file" name="${o.name}" accept="${o.accept}" ${o.camera ? raw('capture="environment"') : ''} ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.field ?? o.name}"`) : ''}>
+<label class="drop" for="${o.id}"><span class="drop-ic" aria-hidden="true">${icon(o.ic ?? 'receipt', 28)}</span><strong>${o.title}</strong><span class="small muted">${o.text}</span>
+<span class="drop-file" data-file-name hidden></span><img class="drop-preview" data-file-preview alt="" hidden></label>
+<div class="drop-actions">${o.camera ? html`<label class="btn primary block" for="${o.id}" data-capture="environment">${icon('camera', 18)} ${o.camera}</label>` : ''}
+<label class="btn block ${o.camera ? '' : 'primary'}" for="${o.id}" data-capture="">${icon('upload', 18)} ${o.choose}</label></div>
+${err ? html`<span class="err" id="e-${o.field ?? o.name}">${err.message}</span>` : ''}</div>`;
+}
+
+/** One-of-many choice as a row of chips (radios hidden behind styled labels). */
+export function chipRadios(o: { name: string; legend: string; options: [string, string, string?][]; selected: string; id?: string; scroll?: boolean; form?: string }): Raw {
+  return html`<fieldset class="field chips-f" ${o.id ? html`id="${o.id}"` : ''}><legend>${o.legend}</legend><div class="seg ${o.scroll ? 'scroll' : 'wrap'}">
+${o.options.map(([v, l, sr]) => html`<label><input type="radio" name="${o.name}" value="${v}" ${v === o.selected ? raw('checked') : ''} ${o.form ? html`form="${o.form}"` : ''}><span>${l}${sr ? html`<span class="sr-only"> ${sr}</span>` : ''}</span></label>`)}</div></fieldset>`;
+}
+
+/** An overflow menu: an icon button that toggles a popover (a sheet from the bottom on phones, a dropdown under the button on wider screens). */
+export function menu(id: string, label: string, items: Raw | Raw[]): Raw {
+  return html`<button type="button" class="iconbtn" popovertarget="${id}" aria-label="${label}" aria-haspopup="true">${icon('dots', 22)}</button>
+<div id="${id}" class="menu" popover="auto" aria-label="${label}"><div class="menu-h"><strong>${label}</strong><button type="button" class="iconbtn ghost" popovertarget="${id}" popovertargetaction="hide" aria-label="Закрити">${icon('x', 20)}</button></div>${items}</div>`;
 }
 export function moneyLine(label: string | Raw, cents: number | null, opts: { sub?: string; total?: boolean; sign?: boolean } = {}): Raw {
   return html`<div class="line ${opts.total ? 'total' : ''}"><span>${label}${opts.sub ? html` <span class="muted">${opts.sub}</span>` : ''}</span><span class="num">${cents === null ? '—' : eur(cents, { sign: opts.sign })}</span></div>`;
 }
-export function button(label: string | Raw, o: { kind?: 'primary' | 'dark' | 'danger' | 'ghost' | ''; href?: string; type?: 'submit' | 'button'; name?: string; value?: string; attrs?: string; block?: boolean; sm?: boolean; formaction?: string } = {}): Raw {
-  const cls = `btn ${o.kind ?? ''} ${o.block ? 'block' : ''} ${o.sm ? 'sm' : ''}`;
+export function button(label: string | Raw, o: { kind?: 'primary' | 'dark' | 'danger' | 'ghost' | ''; href?: string; type?: 'submit' | 'button'; name?: string; value?: string; attrs?: string; block?: boolean; sm?: boolean; formaction?: string; cls?: string } = {}): Raw {
+  const cls = `btn ${o.kind ?? ''} ${o.block ? 'block' : ''} ${o.sm ? 'sm' : ''} ${o.cls ?? ''}`;
   if (o.href) return html`<a class="${cls}" href="${o.href}" ${raw(o.attrs ?? '')}>${label}</a>`;
   return html`<button class="${cls}" type="${o.type ?? 'submit'}" ${o.name ? raw(`name="${o.name}"`) : ''} ${o.value !== undefined ? html`value="${o.value}"` : ''} ${o.formaction ? html`formaction="${o.formaction}"` : ''} ${raw(o.attrs ?? '')}>${label}</button>`;
 }
@@ -106,6 +144,16 @@ export function field(o: { name: string; label: string; value?: string | number 
   const err = o.errors?.find((e) => e.field === o.name);
   return html`<div class="field"><label for="f-${o.name}">${o.label}${o.optional ? html` <span class="opt">· необовʼязково</span>` : ''}</label>
 <input id="f-${o.name}" name="${o.name}" type="${o.type ?? 'text'}" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="${o.autocomplete ?? 'off'}" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''} ${raw(o.attrs ?? '')}>
+${o.hint ? html`<span class="small muted">${o.hint}</span>` : ''}${err ? html`<span class="err" id="e-${o.name}">${err.message}</span>` : ''}</div>`;
+}
+/** A number field with − / + buttons (app.js steps it by `step`); the field still accepts typed values and posts the same name. */
+export function stepperField(o: { name: string; label: string; value?: string; errors?: FieldErr[]; inputmode?: string; hint?: string; step: number; unit: string }): Raw {
+  const err = o.errors?.find((e) => e.field === o.name);
+  const st = String(o.step).replace('.', ',');
+  return html`<div class="field stepf"><label for="f-${o.name}">${o.label}</label><div class="stepper">
+<button type="button" class="btn" data-action="step" data-step="-${o.step}" data-for="f-${o.name}" aria-label="Менше на ${st} ${o.unit}">−</button>
+<input id="f-${o.name}" name="${o.name}" type="text" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="off" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''}>
+<button type="button" class="btn" data-action="step" data-step="${o.step}" data-for="f-${o.name}" aria-label="Більше на ${st} ${o.unit}">+</button></div>
 ${o.hint ? html`<span class="small muted">${o.hint}</span>` : ''}${err ? html`<span class="err" id="e-${o.name}">${err.message}</span>` : ''}</div>`;
 }
 export function banner(kind: 'warn' | 'alert' | 'ok' | 'ig', text: string | Raw, link?: { href: string; label: string }): Raw {

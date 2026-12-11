@@ -147,3 +147,74 @@ test('create_requires_form_token', async () => {
   assert.equal(r2.status, 400); assert.match(r2.body, /name="form_token" value="[0-9a-f-]{36}"/);
   assert.equal(count(), 0);
 });
+
+test('chat page keeps every form and field name', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', AGREE);
+  const b = (await w.get(`/chats/${chat}`)).body;
+  // send form: text + lang radios + variant; tone buttons post to /draft
+  assert.match(b, new RegExp(`<form method="post" action="/chats/${chat}/send"[^>]*id="composer"`));
+  assert.match(b, /<textarea id="f-text" name="text"/);
+  assert.match(b, /<input type="radio" name="lang" value="pt"/);
+  assert.equal((b.match(/name="lang"/g) ?? []).length >= 8, true, 'every reply language is a choice');
+  assert.match(b, /name="variant"/);
+  assert.match(b, new RegExp(`formaction="/chats/${chat}/draft"`));
+  assert.match(b, /name="tone" value="normal"/);
+  // voice: multipart form + audio input bound to it by form=, a submit button for the no-JS path
+  assert.match(b, new RegExp(`<form method="post" action="/chats/${chat}/voice" enctype="multipart/form-data" id="voice-form"`));
+  assert.match(b, /type="file" name="audio"[^>]*form="voice-form"/);
+  assert.match(b, /form="voice-form"[^>]*>[\s\S]{0,400}Перекласти аудіо/);
+  // read / hide / erase stay POST forms in the menu; erase asks first
+  assert.match(b, new RegExp(`action="/chats/${chat}/read"`));
+  assert.match(b, new RegExp(`action="/chats/${chat}/hide"[^>]*>[\\s\\S]{0,80}name="hidden" value="1"`));
+  assert.match(b, new RegExp(`action="/chats/${chat}/erase" data-confirm=`));
+  assert.match(b, /popovertarget="chat-menu"/);
+  // no native-looking leftovers: no select, no visible file input, no numbered list look
+  assert.doesNotMatch(b, /<select[^>]*name="lang"/);
+  assert.match(b, /class="vh" id="f-voice"/);
+});
+
+test('analytics period label is a month name', async () => {
+  const w = await web();
+  const b = (await w.get('/analytics')).body;
+  assert.match(b, /<p class="period"><strong>(Січень|Лютий|Березень|Квітень|Травень|Червень|Липень|Серпень|Вересень|Жовтень|Листопад|Грудень) \d{4}<\/strong> · без податків/);
+  assert.doesNotMatch(b, /\d{4}-\d{2} · без податків/);
+  const y = (await w.get('/analytics?period=year')).body;
+  assert.match(y, /class="period"><strong>\S+ \d{4} – \S+ \d{4}<\/strong>/);
+  // the legend swatch is drawn by the legend itself, never as a series fill on the caption text
+  const css = (await import('node:fs')).readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.chart \.s1\b/);
+  assert.match(css, /\.chart svg \.s1/);
+});
+
+test('static css and js are linked by content hash and the service worker cache follows the build', async () => {
+  const fs = await import('node:fs');
+  const crypto = await import('node:crypto');
+  const h = (f: string) => crypto.createHash('sha256').update(fs.readFileSync(new URL(`../public/${f}`, import.meta.url))).digest('hex').slice(0, 10);
+  const css = `/static/app.css?v=${h('app.css')}`;
+  const js = `/static/app.js?v=${h('app.js')}`;
+  const w = await web();
+  for (const url of ['/', '/orders', '/receipts/new', '/shopping', '/bakes/merge']) {
+    const b = (await w.get(url)).body;
+    assert.ok(b.includes(`href="${css}"`), `${url} links the hashed css`);
+    assert.ok(b.includes(`src="${js}"`), `${url} links the hashed js`);
+    assert.doesNotMatch(b, /href="\/static\/app\.css"/, `${url} has no unversioned css`);
+  }
+  // the error page too
+  assert.ok((await w.get('/orders/999999')).body.includes(css));
+  // the hashed URL is served (query ignored by the file server)
+  const st = await w.get(css);
+  assert.equal(st.status, 200);
+  // the worker: no-cache so a deploy is picked up, cache name from the build, versioned shell, no fixed v1 cache
+  const sw = await w.get('/sw.js');
+  assert.equal(sw.status, 200);
+  assert.equal(String(sw.headers['cache-control']), 'no-cache');
+  assert.doesNotMatch(sw.body, /__BUILD__|__VERSIONED__|abelinha-v1/);
+  assert.match(sw.body, /const BUILD = "[0-9a-f]{10}";/);
+  assert.ok(sw.body.includes(JSON.stringify([css, js])), 'the shell precaches the hashed files');
+  assert.match(sw.body, /skipWaiting\(\)/);
+  assert.match(sw.body, /clients\.claim\(\)/);
+  // the worker carries the same build hash the server computed
+  const { BUILD } = await import('../src/web/assets.ts');
+  assert.ok(sw.body.includes(`"${BUILD}"`));
+});

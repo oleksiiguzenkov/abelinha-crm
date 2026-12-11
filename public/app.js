@@ -46,31 +46,74 @@
   const msgs = $('.msgs');
   if (msgs && msgs.lastElementChild) msgs.lastElementChild.scrollIntoView({ block: 'end' });
 
-  // Voice: record with MediaRecorder when available, else the file input stays.
+  // Voice: the composer's reply language goes with the voice form; a chosen audio file is sent at once.
   const vf = $('form[data-voice]');
-  if (vf && window.MediaRecorder && navigator.mediaDevices) {
-    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn sm'; btn.textContent = 'Записати голос';
-    btn.setAttribute('aria-pressed', 'false');
-    vf.prepend(btn);
-    let rec = null; let chunks = [];
-    btn.onclick = async () => {
+  const replyLang = () => ($('#composer [name=lang]:checked') || {}).value || (vf && vf.querySelector('[name=lang]') || {}).value || '';
+  const vfile = $('#f-voice');
+  // with JS the chosen file is sent at once, so the no-JS «Перекласти аудіо» button is not shown
+  const vgo = $('.voice-go'); if (vf && vfile && vgo) vgo.hidden = true;
+  if (vf && vfile) vfile.addEventListener('change', () => { if (vfile.files && vfile.files.length) { vf.querySelector('[name=lang]').value = replyLang(); vf.requestSubmit ? vf.requestSubmit() : vf.submit(); } });
+  // Record with MediaRecorder when available (the mic button replaces the file chooser).
+  const mic = $('[data-action="record"]');
+  if (vf && mic && window.MediaRecorder && navigator.mediaDevices) {
+    const fileLabel = $('[data-voice-file]'); const st = $('[data-rec-status]');
+    // one mic (record), one attach (pick an audio file), one send; the file submits itself on change
+    mic.hidden = false;
+    let rec = null; let chunks = []; let timer = 0; let t0 = 0;
+    const tick = () => { const s = Math.round((Date.now() - t0) / 1000); st.textContent = `Слухаю… 0:${String(s).padStart(2, '0')} · натисніть ще раз, щоб перекласти`; };
+    mic.onclick = async () => {
       if (rec && rec.state === 'recording') { rec.stop(); return; }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         rec = new MediaRecorder(stream); chunks = [];
         rec.ondataavailable = (ev) => chunks.push(ev.data);
         rec.onstop = () => {
-          stream.getTracks().forEach((x) => x.stop());
-          btn.textContent = 'Записати голос'; btn.setAttribute('aria-pressed', 'false');
+          stream.getTracks().forEach((x) => x.stop()); clearInterval(timer);
+          mic.setAttribute('aria-pressed', 'false'); mic.setAttribute('aria-label', 'Записати голос українською');
+          st.textContent = 'Перекладаю…';
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-          const fd = new FormData(); fd.append('lang', (vf.querySelector('[name=lang]') || {}).value || '');
+          const fd = new FormData(); fd.append('lang', replyLang());
           fd.append('audio', blob, 'voice.' + ((rec.mimeType || '').includes('mp4') ? 'm4a' : 'webm'));
           fetch(vf.action, { method: 'POST', body: fd, credentials: 'same-origin' }).then((r) => r.text()).then((html) => { document.open(); document.write(html); document.close(); });
         };
-        rec.start(); btn.textContent = 'Зупинити й перекласти'; btn.setAttribute('aria-pressed', 'true');
-      } catch { btn.textContent = 'Мікрофон недоступний'; btn.disabled = true; }
+        rec.start(); t0 = Date.now(); st.hidden = false; tick(); timer = setInterval(tick, 1000);
+        mic.setAttribute('aria-pressed', 'true'); mic.setAttribute('aria-label', 'Зупинити й перекласти');
+      } catch { st.hidden = false; st.textContent = 'Мікрофон недоступний — оберіть аудіофайл.'; mic.hidden = true; if (fileLabel) fileLabel.focus(); }
     };
   }
+
+  // Menus: a confirm dialog opened from a menu closes the menu first.
+  document.addEventListener('submit', (e) => { const m = e.target.closest && e.target.closest('[popover]'); if (m && m.hidePopover && m.matches(':popover-open')) try { m.hidePopover(); } catch {} }, true);
+
+  // File drop zones: show the chosen file (name, and a preview for images), accept drag and drop, camera vs file choice.
+  $$('[data-filedrop]').forEach((z) => {
+    const inp = z.querySelector('input[type=file]'); const nameEl = z.querySelector('[data-file-name]'); const prev = z.querySelector('[data-file-preview]');
+    if (!inp) return;
+    const show = () => {
+      const f = inp.files && inp.files[0];
+      z.classList.toggle('has-file', !!f);
+      if (nameEl) { nameEl.hidden = !f; nameEl.textContent = f ? `✓ ${f.name}` : ''; }
+      if (prev) { if (prev.src) URL.revokeObjectURL(prev.src); if (f && /^image\//.test(f.type)) { prev.src = URL.createObjectURL(f); prev.hidden = false; } else { prev.removeAttribute('src'); prev.hidden = true; } }
+    };
+    inp.addEventListener('change', show);
+    z.querySelectorAll('label[data-capture]').forEach((l) => l.addEventListener('click', () => { const c = l.getAttribute('data-capture'); if (c) inp.setAttribute('capture', c); else inp.removeAttribute('capture'); }));
+    const drop = z.querySelector('.drop');
+    if (drop) {
+      ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); z.classList.add('over'); }));
+      ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => z.classList.remove('over')));
+      drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; show(); } });
+    }
+  });
+
+  // Weight stepper: ± 0,5 kg on the text field (the field keeps accepting typed values).
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-action="step"]');
+    if (!b) return;
+    const inp = document.getElementById(b.getAttribute('data-for')); if (!inp) return;
+    const cur = parseFloat(String(inp.value || '0').replace(',', '.')) || 0;
+    const next = Math.max(0.5, Math.round((cur + Number(b.getAttribute('data-step'))) * 10) / 10);
+    inp.value = String(next).replace('.', ','); inp.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
   // Push notifications: explicit button only.
   const pb = $('[data-push-enable]');

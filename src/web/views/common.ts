@@ -4,6 +4,7 @@ import { html, type Raw } from '../../lib/html.ts';
 import { page, banner, button, type FieldErr } from '../ui.ts';
 import { channelInfo } from '../../channels/registry.ts';
 import { DomainError } from '../../domain/catalog.ts';
+import { asset } from '../assets.ts';
 
 export const TOASTS: Record<string, string> = {
   saved: 'Збережено', created: 'Замовлення створено', updated: 'Замовлення оновлено', closed: 'Замовлення закрито', cancelled: 'Замовлення скасовано',
@@ -38,7 +39,7 @@ export function shell(db: DB, s: Shell): string {
 /** A standalone error page (works without a session). */
 export function errorPage(status: number, title: string, text: string, link?: { href: string; label: string }): string {
   return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Помилка: ${title} · Abelinha CRM</title><link rel="stylesheet" href="/static/app.css"></head>
+<title>Помилка: ${title} · Abelinha CRM</title><link rel="stylesheet" href="${asset('app.css')}"></head>
 <body><main id="main" class="narrow" style="padding-top:48px;max-width:520px"><img src="/static/logo-160.png" alt="Abelinha Feliz" width="96" height="72" style="object-fit:contain">
 <div class="card pad stack" role="alert"><span class="label">Помилка ${status}</span><h1>${title}</h1><p class="muted" style="margin:0">${text}</p>
 <div class="hstack">${link ? button(link.label, { href: link.href, kind: 'primary' }) : ''}${button('На головну', { href: '/' })}</div></div></main></body></html>`.s;

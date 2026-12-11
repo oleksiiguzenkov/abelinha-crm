@@ -30,6 +30,7 @@ colors:
   dark-panel: "#2E1E1A"
   on-dark: "#FBF6EC"
   on-dark-muted: "#D9C9B8"
+  control-line: "#A08C7C"
 typography:
   display:
     fontFamily: Lora
@@ -115,6 +116,20 @@ components:
     textColor: "{colors.cocoa}"
     rounded: "{rounded.card}"
     size: 60px
+  control:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.cocoa}"
+    rounded: "{rounded.control}"
+    height: 48px
+  check:
+    backgroundColor: "{colors.cocoa}"
+    textColor: "{colors.on-dark}"
+    rounded: "{rounded.control}"
+    size: 24px
+  tab-bar:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.muted}"
+    height: 64px
 ---
 
 ## Overview
@@ -131,11 +146,11 @@ Lora 600 for page titles (26 px), cake names and big numbers; Manrope for UI and
 
 ## Layout
 
-Phone (390 px): one column, 20 px side padding, a five-item bottom tab bar (Сьогодні, Чати, Замовлення, Закупівлі, Ще) and a honey floating "+" for a manual order. Tablet (≥ 900 px): a 92 px left rail replaces the tab bar, screens split into two or three columns (chat list | conversation | AI and order). Laptop (1440 px): the same layout with wider columns, max content width 1320 px. No horizontal scroll at 320 px.
+Phone (390 px): one column, 20 px side padding, a five-item bottom tab bar (Сьогодні, Чати, Замовлення, Закупівлі, Ще) and a honey floating "+" for a manual order. Tablet (≥ 900 px): a 92 px left rail replaces the tab bar, screens split into two or three columns (chat list | conversation | AI and order). Laptop (1440 px): the same layout with wider columns, max content width 1320 px. No horizontal scroll at 320 px. The tab bar is 64 px plus the bottom safe-area inset; `main` reserves that height (and the FAB) with padding and `scroll-padding-bottom`, so nothing focused or last on the page sits under it. Touch targets are at least 44 × 44 px (month-calendar event links excepted).
 
 ## Elevation & Depth
 
-Flat cards with a 1 px sand line. Only popovers, the bell list, dialogs and the FAB carry a soft cocoa shadow (0 12px 28px rgba(46,30,26,.12)).
+Flat cards with a 1 px sand line. Controls (inputs, selects, date and time fields, checkboxes) use a stronger control line (#A08C7C, 3:1 on card) so their edges are visible; focus is a 3 px honey ring. Only popovers, the bell list, dialogs and the FAB carry a soft cocoa shadow (0 12px 28px rgba(46,30,26,.12)).
 
 ## Shapes
 
@@ -151,6 +166,14 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - `field()` label + input + inline error; `errorSummary()` focused on load; `moneyRow()` for price and cost lines.
 - `orderCard()` for lists; `aiPanel()` for proposals; `stepper()` for weight ±.
 - `dialogPage()` renders modals (new order, change, close, cancel) as a sheet on phone and a centred dialog on tablet.
+- No native browser controls are shown. `select` gets a chevron (and `appearance: base-select` with a styled picker where supported); date and time inputs get the calendar or clock icon and a 48 px field; checkboxes, radios and `role=switch` are drawn in CSS.
+- One tick component for every selection list (merge, shopping, settings, receipt lines): a 26 px honey rounded square, filled honey with a white tick when selected; the whole row is the target and turns honey tint with a honey border while selected. Switches (`role=switch`) stay for on/off settings.
+- Static CSS and JS are linked as `/static/app.css?v=<content hash>` (`src/web/assets.ts`); the service worker cache is named after the same build hash, so a deploy never shows new HTML with old styles.
+- `fileDrop()` is the only file picker: a dashed drop zone with a camera choice and a file choice, file name and image preview; the native input is visually hidden.
+- `chipRadios()` radio chips (language, period, packaging) in one scrolling row or a wrapping grid; `stepperField()` weight − / + around the input.
+- `menu()` overflow menu: an icon button with a popover that is a bottom sheet on phone and a dropdown at ≥ 768 px; danger items last, after a rule.
+- `empty()` has an icon tile, a serif title, a line of text and at most one action.
+- Chat: list | conversation | aside at ≥ 1200 px, list | conversation at ≥ 768 px; the composer (language chips, generate / warmer / shorter, one mic, one attach, text, send) sticks above the tab bar.
 - Charts are inline SVG from `src/web/charts.ts` (bars, stacked bars, scatter, heatmap) with a table beside every chart.
 
 ## Do's and Don'ts

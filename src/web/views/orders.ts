@@ -1,7 +1,7 @@
 // Order form, quote panel and order rows (canvas: NewOrder, EditOrder, Order, Orders).
 import type { DB } from '../../db/index.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
-import { field, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, type FieldErr } from '../ui.ts';
+import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, type FieldErr } from '../ui.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import type { Quote } from '../../domain/pricing.ts';
@@ -59,7 +59,7 @@ function cakePicker(cakes: Cake[], selected: string, errors: FieldErr[]): Raw {
   const err = errors.find((e) => e.field === 'cakeId');
   return html`<fieldset class="field" id="f-cakeId"><legend>Торт</legend>
 <div class="scroll-x cakepick">${cakes.map((c) => html`<label class="cakeopt"><input type="radio" name="cakeId" value="${c.id}" ${String(c.id) === selected ? raw('checked') : ''} data-unit="${c.unit}">
-${cakeThumb(c.photo_url, c.name, 'thumb')}<span><strong>${c.name}</strong><span class="small muted">${eur(c.price_cents)} ${c.unit === 'kg' ? '/кг' : '/шт'}</span></span></label>`)}</div>
+${cakeThumb(c.photo_url, c.name, 'thumb')}<span class="nm">${c.name}</span><span class="pr num">${eur(c.price_cents)}${c.unit === 'kg' ? ' / кг' : ' / шт'}</span></label>`)}</div>
 ${err ? html`<span class="err" id="e-cakeId">${err.message}</span>` : ''}</fieldset>`;
 }
 
@@ -73,7 +73,7 @@ export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: { loc
   return html`${errorSummary(errors)}
 ${opts.lockCake ? html`<input type="hidden" name="cakeId" value="${v.cakeId}">` : cakePicker(cakes, v.cakeId, errors)}
 <div class="grid2">
-${!cake || cake.unit === 'kg' ? field({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Напр. 1,5' }) : field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors })}
+${!cake || cake.unit === 'kg' ? stepperField({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Напр. 1,5', step: 0.5, unit: 'кг' }) : field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors })}
 ${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
 ${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors })}
 ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off' })}
@@ -81,7 +81,7 @@ ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
 ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">` : ''}${v.chatId ? html`<input type="hidden" name="chatId" value="${v.chatId}">` : ''}
 <fieldset class="field" id="f-packaging"><legend>Упаковка <span class="opt">· необовʼязково</span></legend>
-<div class="seg wrap" role="radiogroup">
+<div class="seg grid" role="radiogroup">
 <label><input type="radio" name="pack" value="__none" ${packVal === '__none' ? raw('checked') : ''}><span>Без</span></label>
 ${s.packaging.map((p) => html`<label><input type="radio" name="pack" value="${p.label}" ${packVal === p.label ? raw('checked') : ''}><span>${p.label} · ${eur(p.priceCents)}</span></label>`)}
 <label><input type="radio" name="pack" value="__custom" ${packVal === '__custom' ? raw('checked') : ''}><span>Своя</span></label></div>
@@ -126,7 +126,7 @@ function ingredientList(db: DB, q: Quote): Raw {
   return html`<ul class="shop">${q.ingredients.map((i) => {
     const p = i.productId ? getProduct(db, i.productId) : undefined;
     const pt = i.productId ? ptNameFor(db, i.productId, p?.store) : null;
-    return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm" aria-hidden="true"></span>`}
+    return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
 <span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)} · ${i.store}</span></span>
 <span class="num">${i.costCents === null ? '—' : eur(i.costCents)}</span></li>`;
   })}</ul>`;

@@ -38,7 +38,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "verified",
   "outcomes": [
     {
       "at": "2026-12-11T14:56:41+00:00",
@@ -140,7 +140,7 @@
   ],
   "setup_cmd": null,
   "spec": null,
-  "stage": "verify",
+  "stage": "done",
   "stop_refusals": [
     "d426aa4b295966fc668b466098d9a986f0422798:verify"
   ],

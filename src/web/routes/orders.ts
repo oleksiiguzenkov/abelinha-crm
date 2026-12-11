@@ -140,7 +140,7 @@ ${o.intro ?? ''}<input type="hidden" name="form_token" value="${token}">${o.hidd
 ${orderFields(db, v, errors)}
 <div class="hstack sticky-actions">${button('Порахувати', { name: 'op', value: 'preview' })}${button(o.submit ?? 'Створити замовлення', { kind: 'primary', name: 'op', value: 'save' })}</div>
 ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Продаєте торт шматочками? <a href="/bakes/new">Продаж шматочками</a></p>` : ''}
-</form><div>${o.quote ?? html`<div class="card pad muted small">Оберіть торт, вагу й дату — тут зʼявиться ціна, собівартість і що купити.</div>`}</div></div>`;
+</form><div class="sumcol">${o.quote ?? empty('Ціна зʼявиться тут', 'Оберіть торт, вагу й дату та натисніть «Порахувати» — тут буде ціна для клієнта, собівартість і що купити.', undefined, 'scale')}</div></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + (o.title ?? 'Нове замовлення'), active: 'orders', body, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
   };
   const tryQuote = (b: Record<string, string>): Raw | undefined => {
@@ -174,25 +174,39 @@ ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Прода
     const ev = orderEvents(db, o.id);
     const next = FLOW[FLOW.indexOf(o.status) + 1];
     const paid = o.prepaid_cents + (o.balance_paid_cents ?? 0);
-    const actions = html`<div class="stack">
-${isOpen(o.status) && next && next !== 'closed' && next !== 'prepaid' ? postButton(`/orders/${o.id}/status`, `→ ${statusLabelFor(next)}`, { fields: { to: next, version: o.version }, kind: 'dark', block: true }) : ''}
-${o.status === 'new' ? html`<form method="post" action="/orders/${o.id}/prepaid" class="hstack">${field({ name: 'amount', label: 'Передоплата, €', value: (qt.prepayCents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal' })}<input type="hidden" name="version" value="${o.version}">${button('Записати передоплату', { kind: 'primary' })}</form>` : ''}
-${isOpen(o.status) ? html`<div class="hstack">${button('Змінити', { href: `/orders/${o.id}/edit` })}${button('Закрити', { href: `/orders/${o.id}/close`, kind: 'primary' })}${button('Скасувати', { href: `/orders/${o.id}/cancel`, kind: 'ghost' })}${o.unit === 'kg' && o.cake_id && o.bake_id && bakeMode(db, o.bake_id) === 'single' ? button('Обʼєднати', { href: `/bakes/merge?cake=${o.cake_id}&ids=${o.id}`, kind: 'ghost' }) : ''}</div>` : ''}
-${o.prepaid_cents === 0 && !o.balance_paid_cents && o.status !== 'closed' ? postButton(`/orders/${o.id}/delete`, 'Видалити', { fields: { version: o.version }, kind: 'danger', confirm: 'Видалити замовлення назавжди?', sm: true }) : ''}
-</div>`;
+    const open = isOpen(o.status);
+    const stepNext = open && next && next !== 'closed' && next !== 'prepaid' ? next : null;
+    const closeIsPrimary = open && !stepNext && o.status !== 'new';
+    const canMerge = o.unit === 'kg' && o.cake_id && o.bake_id && bakeMode(db, o.bake_id) === 'single';
+    const canDelete = o.prepaid_cents === 0 && !o.balance_paid_cents && o.status !== 'closed';
+    const primary = stepNext ? postButton(`/orders/${o.id}/status`, html`Позначити: ${statusLabelFor(stepNext)}`, { fields: { to: stepNext, version: o.version }, kind: 'primary', block: true })
+      : closeIsPrimary ? button(html`${icon('check', 18)} Закрити замовлення`, { href: `/orders/${o.id}/close`, kind: 'primary', block: true }) : '';
+    const secondary = open ? html`<div class="actbar" role="group" aria-label="Інші дії">${button(html`${icon('edit', 20)}Змінити`, { href: `/orders/${o.id}/edit` })}${!closeIsPrimary ? button(html`${icon('check', 20)}Закрити`, { href: `/orders/${o.id}/close` }) : ''}${button(html`${icon('x', 20)}Скасувати`, { href: `/orders/${o.id}/cancel` })}${canMerge ? button(html`${icon('merge', 20)}Обʼєднати`, { href: `/bakes/merge?cake=${o.cake_id}&ids=${o.id}` }) : ''}</div>` : '';
+    const steps = FLOW.filter((s) => s !== 'closed');
+    const at = FLOW.indexOf(o.status);
+    const pay = o.status === 'new'
+      ? html`<div class="paycard"><div class="between"><span class="k">Передоплата ${s.prepayPct}% очікується</span><span class="money num">${eur(qt.prepayCents)}</span></div>
+<form method="post" action="/orders/${o.id}/prepaid" class="inlineform">${field({ name: 'amount', label: 'Отримано, €', value: (qt.prepayCents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal' })}<input type="hidden" name="version" value="${o.version}">${button('Записати передоплату', { kind: 'primary' })}</form></div>`
+      : o.prepaid_cents ? html`<div class="paycard ok"><div class="between"><span class="k">Передоплату отримано</span><span class="money num">${eur(o.prepaid_cents)}</span></div></div>` : '';
     const body = html`${topbar(o.cake_name, { back: '/orders', sub: html`${statusChip(o.status)} ${o.channel ? channelTag(o.channel) : ''}` })}
 ${qs.w === 'load' ? banner('warn', 'Тиждень перевантажено — перевірте, чи встигаєте.') : ''}
 ${o.message_flag ? banner('warn', html`Нове в чаті: «${o.message_flag}»`, chat ? { href: `/chats/${chat.id}`, label: 'Відкрити чат' } : undefined) : ''}
 ${bake && bake.mode !== 'single' ? banner('ok', html`Частина ${bake.mode === 'slices' ? 'продажу шматочками' : 'спільного торта'} · ${kg(bake.weight_g ?? 0)}`, { href: `/bakes/${bake.id}`, label: 'Випічка' }) : ''}
 <div class="cols"><div class="stack">
-<div class="card pad stack"><div class="hstack">${cakeThumb(o.cake_photo, o.cake_name, 'lg')}<div class="stack"><strong>${orderAmount(o)}</strong>
-<span>${ukDayLong(o.due_date)}, ${o.due_time}</span><span class="muted">${clientName(o.client_id) || 'без клієнта'}${o.recipient ? ` · забере: ${o.recipient}` : ''}</span>
-${chat ? html`<a href="/chats/${chat.id}">${channelTag(chat.channel)} ${chat.title}</a>` : ''}</div></div>
-${o.decor_label ? html`<span class="small">Декор: ${o.decor_label}</span>` : ''}${o.packaging_label ? html`<span class="small">Упаковка: ${o.packaging_label}</span>` : ''}${o.notes ? html`<p class="small">${o.notes}</p>` : ''}
-<div class="lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}</div></div>
-${actions}
-${section('Історія', html`<ol class="list small">${ev.map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ol>`)}
-</div><div>${quotePanel(db, qt, { unitLabel: `${o.cake_name} · ${orderAmount(o)}` })}</div></div>`;
+<section class="ohero" aria-label="Замовлення">${cakeThumb(o.cake_photo, o.cake_name, 'photo')}
+<div class="stack" style="gap:4px"><span class="kicker">Замовлення № ${o.id}${chat ? html` · з чату ${channelTag(chat.channel)}` : ''}</span>
+<span class="what">${[orderAmount(o), o.packaging_label, o.decor_label].filter(Boolean).join(' · ')}</span></div>
+${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">${steps.map((st, i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? raw('aria-current="step"') : ''}><span>${statusLabelFor(st)}</span></li>`)}</ol>`}
+<div class="tiles"><div class="tile"><span class="k">Видача</span><span class="v">${ukDayShort(o.due_date)} · ${o.due_time}</span></div>
+<div class="tile"><span class="k">${chat ? html`${channelTag(chat.channel, 'клієнт')}` : 'Клієнт'}</span><span class="v">${chat ? html`<a href="/chats/${chat.id}">${clientName(o.client_id) || chat.title}</a>` : clientName(o.client_id) || 'без клієнта'}</span>${o.recipient ? html`<span class="small muted">забере: ${o.recipient}</span>` : ''}</div></div>
+${o.notes ? html`<p class="small card pad">${o.notes}</p>` : ''}</section>
+${pay}
+${primary}
+${secondary}
+<div class="card pad lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}</div>
+${section('Історія', html`<ul class="list small">${ev.map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ul>`)}
+${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`, html`${icon('trash', 18)} Видалити`, { fields: { version: o.version }, kind: 'danger', confirm: 'Видалити замовлення назавжди?', sm: true })}</div>` : ''}
+</div><div class="sumcol">${quotePanel(db, qt, { unitLabel: `${o.cake_name} · ${orderAmount(o)}` })}</div></div>`;
     return sendHtml(reply, shell(db, { title: o.cake_name, active: 'orders', body, toast: qs.t }));
   });
 

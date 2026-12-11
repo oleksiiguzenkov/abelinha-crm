@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, type FieldErr } from '../ui.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, menu, chipRadios, type FieldErr } from '../ui.ts';
 import { chatById, chatMessages, setHidden, otherChats, type Chat } from '../../domain/sync.ts';
 import { openProposals, getProposal, type Proposal } from '../../domain/proposals.ts';
 import { draftReply, voiceReply, clientLang, LANGS } from '../../domain/reply.ts';
@@ -76,33 +76,49 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
       ? !pol.allowed ? banner('alert', html`${pol.reason ?? 'Вікно Instagram закрите.'} ${others.length ? 'Напишіть в інший канал:' : 'Інших каналів для цього клієнта немає.'}`, others[0] ? { href: `/chats/${others[0].id}`, label: `${channelInfo(others[0].channel).label}: ${others[0].title}` } : undefined)
         : pol.remainingMs !== undefined ? banner(pol.tag ? 'warn' : 'ig', `Instagram: можна відповісти ще ${fmtLeft(pol.remainingMs)}${pol.tag ? ' (позначка HUMAN_AGENT)' : ''}.`) : ''
       : '';
-    const body = html`${topbar(c.title, { back: '/chats', sub: html`${channelTag(c.channel)}${c.client_id ? html` · <a href="/clients/${c.client_id}">клієнт</a>` : ''}`, right: html`<div class="hstack">${button('Замовлення', { href: `/orders/new?chat=${c.id}`, sm: true })}${postButton(`/chats/${c.id}/hide`, c.hidden ? 'Показати' : 'Приховати', { sm: true, kind: 'ghost', fields: { hidden: c.hidden ? 0 : 1 } })}</div>` })}
+    const canSend = pol.allowed && st?.status === 'connected';
+    const recent = db.prepare(`SELECT c.id, c.title, c.channel, c.unread, c.last_message_at, (SELECT text FROM messages m WHERE m.chat_id = c.id AND m.deleted_at IS NULL ORDER BY sent_at DESC, id DESC LIMIT 1) AS last_text
+      FROM chats c WHERE c.erased = 0 AND c.hidden = 0 ORDER BY c.last_message_at DESC LIMIT 40`).all() as { id: number; title: string; channel: string; unread: number; last_message_at: number | null; last_text: string | null }[];
+    let lastDay = '';
+    const today = localDate(now);
+    const bubbles = msgs.map((m) => {
+      const d = m.sent_at ? localDate(m.sent_at) : '';
+      const sep = d && d !== lastDay ? html`<li class="day" aria-hidden="true">${d === today ? 'Сьогодні' : ukDayShort(d)}</li>` : '';
+      lastDay = d || lastDay;
+      return html`${sep}<li class="msg ${m.direction}" data-channel="${c.channel}" ${m.deleted_at ? raw('data-deleted') : ''}>${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}${m.media_kind === 'voice' ? html`<span class="voice">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}${m.text || m.deleted_at ? html`<p class="tx">${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}</p>` : ''}<span class="tm">${m.sent_at ? localTime(m.sent_at) : ''}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення</a>` : ''}</span></li>`;
+    });
+    const chatMenu = menu('chat-menu', 'Дії з чатом', html`
+${c.client_id ? html`<a class="btn" href="/clients/${c.client_id}">${icon('user', 20)} Картка клієнта</a>` : ''}
+${postButton(`/chats/${c.id}/read`, html`${icon('check', 20)} Позначити прочитаним`)}
+${postButton(`/chats/${c.id}/hide`, html`${icon('eye', 20)} ${c.hidden ? 'Показати чат' : 'Приховати чат'}`, { fields: { hidden: c.hidden ? 0 : 1 } })}<hr aria-hidden="true">
+${postButton(`/chats/${c.id}/erase`, html`${icon('trash', 20)} Стерти чат`, { kind: 'danger', confirm: 'Стерти всі повідомлення й медіа цього чату? Відновити не можна.' })}`);
+    const body = html`<header class="topbar chathead"><a class="back" href="/chats" aria-label="Назад до чатів">${icon('back')}</a><span class="avatar" data-channel="${c.channel}" aria-hidden="true">${initials(c.title)}</span>
+<div class="who"><h1>${c.title}</h1><div class="date">${channelTag(c.channel)}${o.draft || lang ? html`<span class="muted">· ${LANGS[lang] ?? lang}</span>` : ''}</div></div>
+${button(html`${icon('plus', 18)}<span class="lbl">Замовлення</span>`, { href: `/orders/new?chat=${c.id}`, sm: true, cls: 'neworder', attrs: 'aria-label="Нове замовлення з цього чату"' })}${chatMenu}</header>
 ${st?.status !== 'connected' ? banner('warn', `${channelInfo(c.channel).label} не підключено — повідомлення не надсилаються.`, { href: '/more/connections', label: 'Підключити' }) : ''}
 ${igBanner}${c.hidden ? banner('ok', 'Чат прихований: він ніколи не йде в ШІ.') : ''}
-<div class="cols"><div class="stack">
+<div class="chat"><nav class="chatlist list" aria-label="Інші чати">${recent.map((x) => html`<a class="chatrow row" href="/chats/${x.id}" ${x.id === c.id ? raw('aria-current="page"') : ''}><span class="avatar" data-channel="${x.channel}" aria-hidden="true">${initials(x.title)}</span><span class="grow"><span class="between"><strong>${x.title}</strong><span class="small muted">${when(x.last_message_at)}</span></span><span class="sub">${(x.last_text ?? '').slice(0, 60)}</span></span>${x.unread && x.id !== c.id ? html`<span class="badge" aria-label="${x.unread} непрочитаних">${x.unread}</span>` : ''}</a>`)}</nav>
+<div class="convo">
 ${props.map(propCard)}
-<ol class="msgs" aria-label="Повідомлення">${msgs.map((m) => html`<li class="msg ${m.direction}" ${m.deleted_at ? raw('data-deleted') : ''}>
-${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}
-${m.media_kind === 'voice' ? html`<span class="small">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}
-${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}
-<span class="small muted">${when(m.sent_at)}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення</a>` : ''}</span></li>`)}</ol>
-${!msgs.length ? html`<p class="muted small">Повідомлень ще немає.</p>` : ''}
-<form method="post" action="/chats/${c.id}/send" class="composer stack" id="composer">${errorSummary(errors)}
-<div class="field"><label for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="3" maxlength="4000" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea></div>
-${o.draft ? html`<div class="draftuk small" lang="uk"><span class="label">Переклад українською</span><p>${o.draft.uk}</p>${o.draft.transcript ? html`<p class="muted">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
-<div class="hstack wrap">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal' })}
-${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'warmer', sm: true, kind: 'ghost' })}${button('Коротше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'shorter', sm: true, kind: 'ghost' })}` : ''}
-<label class="sr-only" for="f-lang">Мова відповіді</label><select id="f-lang" name="lang">${Object.entries(LANGS).map(([k, l]) => html`<option value="${k}" ${k === lang ? raw('selected') : ''}>${l}</option>`)}</select>
-${button('Надіслати', { kind: 'primary', attrs: pol.allowed && st?.status === 'connected' ? '' : 'disabled aria-disabled="true"' })}</div>
+${msgs.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
+<form method="post" action="/chats/${c.id}/send" class="composer" id="composer">${errorSummary(errors)}
+${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: lang, scroll: true, id: 'f-lang', options: Object.entries(LANGS).map(([k, l]) => [k, k.toUpperCase(), l] as [string, string, string]) })}
+${o.draft ? html`<div class="draftuk" lang="uk"><span class="label">Точний переклад · UA</span><p>${o.draft.uk}</p>${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
+<div class="tones">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal', kind: o.draft ? '' : 'primary' })}
+${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'warmer' })}${button('Коротше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'shorter' })}` : ''}</div>
+<div class="write"><button type="button" class="iconbtn mic" data-action="record" aria-label="Записати голос українською" aria-pressed="false" hidden>${icon('mic', 20)}</button>
+<label class="iconbtn attach" for="f-voice" title="Додати аудіо (голосом українською)" data-voice-file>${icon('clip', 20)}<span class="sr-only">Додати аудіо (голосом українською)</span></label>
+<input class="vh" id="f-voice" type="file" name="audio" accept="audio/*" capture required form="voice-form">
+<label class="sr-only" for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="1" maxlength="4000" placeholder="Напишіть відповідь або попросіть ШІ" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea>
+<button class="iconbtn send" type="submit" aria-label="Надіслати" title="Надіслати" ${canSend ? '' : raw('disabled aria-disabled="true"')}>${icon('send', 20)}</button></div>
+<span class="rec-status" data-rec-status role="status" hidden></span>
+${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'form="voice-form"', cls: 'voice-go', sm: true })}
 <input type="hidden" name="variant" value="${Number(q(req).v ?? 0) + 1}"></form>
-<form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" class="hstack small" data-voice>
-<label for="f-voice">${icon('mic', 16)} Голосом українською</label><input id="f-voice" type="file" name="audio" accept="audio/*" capture>
-<input type="hidden" name="lang" value="${lang}">${button('Перекласти', { sm: true })}</form>
+<form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" id="voice-form" data-voice><input type="hidden" name="lang" value="${lang}"></form>
 </div><aside class="stack">
-${orders.length ? section('Замовлення з цього чату', html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>`) : ''}
+${c.client_id ? html`<a class="row card asidecard" href="/clients/${c.client_id}">${icon('user', 20)}<span class="grow"><strong>Картка клієнта</strong><span class="sub">Нотатки, замовлення, експорт</span></span>${icon('chev', 18)}</a>` : ''}
+${section('Замовлення з цього чату', orders.length ? html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>` : html`<p class="small muted">Ще немає. Коли домовитесь, натисніть «Замовлення» вгорі.</p>`)}
 ${others.length ? section('Інші канали клієнта', html`<div class="list">${others.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>`) : ''}
-${postButton(`/chats/${c.id}/read`, 'Позначити прочитаним', { sm: true, kind: 'ghost' })}
-${postButton(`/chats/${c.id}/erase`, 'Стерти чат', { sm: true, kind: 'danger', confirm: 'Стерти всі повідомлення й медіа цього чату? Відновити не можна.' })}
 </aside></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
   };

@@ -20,13 +20,14 @@ import { budgetState } from '../../ai/budget.ts';
 import { eur } from '../../lib/money.ts';
 import { ukDayShort, localTime, localDate } from '../../lib/time.ts';
 import { log } from '../../lib/log.ts';
+import { asset, serviceWorkerSource } from '../assets.ts';
 
 const COOKIE = { httpOnly: true, sameSite: 'lax' as const, path: '/' };
 
 function loginPage(o: { title: string; body: Raw; error?: string; status?: number }): string {
   return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title><meta name="theme-color" content="#FBF6EC">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="stylesheet" href="${asset('app.css')}"><script src="${asset('app.js')}" defer></script></head>
 <body><main id="main" class="login"><img class="login-logo" src="/static/logo-160.png" alt="Abelinha Feliz" width="140" height="105">
 <div class="sheet">${o.error ? html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка</h2><p style="margin:4px 0 0">${o.error}</p></div>` : ''}${o.body}</div></main></body></html>`.s;
 }
@@ -329,7 +330,7 @@ ${button('Зберегти', { kind: 'primary' })}</form>`)}`;
     name: 'Abelinha CRM', short_name: 'Abelinha', start_url: '/', scope: '/', display: 'standalone', background_color: '#FBF6EC', theme_color: '#FBF6EC', lang: 'uk',
     icons: [{ src: '/static/icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
   }));
-  app.get('/sw.js', async (_req, reply) => reply.type('text/javascript; charset=utf-8').header('Service-Worker-Allowed', '/').header('Cache-Control', 'no-cache').send(fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'))));
+  app.get('/sw.js', async (_req, reply) => reply.type('text/javascript; charset=utf-8').header('Service-Worker-Allowed', '/').header('Cache-Control', 'no-cache').send(serviceWorkerSource()));
   app.get('/favicon.ico', async (_req, reply) => reply.type('image/png').header('Cache-Control', 'public, max-age=604800').send(fs.readFileSync(path.join(PUBLIC_DIR, 'icons/icon-192.png'))));
   void sha256; void wantsJson; void channels; void channelInfo; void DEFAULTS;
 }

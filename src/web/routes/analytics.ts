@@ -7,7 +7,7 @@ import { topbar, section, button, chip, channelTag, empty, moneyLine } from '../
 import { analytics, analyticsCsv, type Period } from '../../domain/analytics.ts';
 import { channelInfo } from '../../channels/registry.ts';
 import { eur, kg, pct } from '../../lib/money.ts';
-import { localDate, UK_MONTH_SHORT, ukDayShort } from '../../lib/time.ts';
+import { localDate, UK_MONTH_SHORT, UK_MONTH, ukDayShort } from '../../lib/time.ts';
 
 const TABS = [['overview', 'Огляд'], ['money', 'Гроші'], ['cakes', 'Торти'], ['clients', 'Клієнти'], ['load', 'Навантаження']] as const;
 
@@ -26,6 +26,10 @@ function hbars(rows: { label: string | Raw; v: number; text: string }[]): Raw {
   return html`<ul class="hbars">${rows.map((r) => html`<li><span class="grow">${r.label}</span><span class="bar" style="--w:${Math.max(2, Math.round((Math.abs(r.v) / max) * 100))}%" aria-hidden="true"></span><span class="num">${r.text}</span></li>`)}</ul>`;
 }
 const mLabel = (ym: string) => UK_MONTH_SHORT[Number(ym.slice(5))];
+/** "2026-12" → "Грудень 2026"; a range "2026-01 … 2026-12" → "Січень 2026 – Грудень 2026". */
+export function periodLabel(label: string): string {
+  return label.replace(/(\d{4})-(\d{2})/g, (_m, y: string, m: string) => `${UK_MONTH[Number(m)] ?? m} ${y}`).replace(' … ', ' – ');
+}
 const delta = (a: number, b: number) => (b ? chip(`${a >= b ? '+' : ''}${pct(((a - b) / Math.abs(b)) * 100)}`, a >= b ? 'ok' : 'warn') : html``);
 
 export function registerAnalytics(app: FastifyInstance, ctx: Ctx) {
@@ -81,7 +85,7 @@ ${section('Електрика духовки', hbars(a.oven.map((o) => ({ label:
     const body = html`${topbar('Аналітика', { back: '/more', right: button('CSV', { href: `/analytics.csv?period=${period}`, sm: true }) })}
 <div class="seg" role="group" aria-label="Період">${[['month', 'Цей місяць'], ['prev', 'Минулий'], ['year', '12 місяців']].map(([k, l]) => html`<a href="/analytics?period=${k}&amp;tab=${tab}" class="${period === k ? 'on' : ''}">${l}</a>`)}</div>
 <div class="tabs" role="tablist">${TABS.map(([k, l]) => html`<a role="tab" aria-selected="${tab === k}" href="/analytics?period=${period}&amp;tab=${k}">${l}</a>`)}</div>
-<p class="small muted">${a.bounds.label} · без податків</p>
+<p class="period"><strong>${periodLabel(a.bounds.label)}</strong> · без податків</p>
 ${content}`;
     return sendHtml(reply, shell(db, { title: 'Аналітика', active: 'more', body }));
   });

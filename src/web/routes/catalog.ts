@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, empty, moneyLine, cakeThumb, type FieldErr } from '../ui.ts';
+import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, icon, empty, moneyLine, cakeThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, deleteProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
@@ -175,8 +175,8 @@ ${r.status === 'draft' ? chip('перевірити', 'warn') : r.status === 'ap
     title: (errors.length ? 'Помилка: ' : '') + 'Завантажити чек', active: 'more', error: errors.length > 0, body: html`${topbar('Завантажити чек', { back: '/receipts' })}
 <form method="post" action="/receipts" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(errors)}
 <p class="small muted">Будь-який магазин або онлайн-замовлення: фото, скан, PDF, скриншот чи лист-підтвердження. Доставка й сервісний збір записуються окремою витратою.</p>
-<div class="field" id="f-file"><label for="rf">Файл чека</label><input id="rf" type="file" name="file" accept="image/*,application/pdf,.eml,.txt" capture="environment"></div>
-${button('Розпізнати', { kind: 'primary', block: true })}</form>` }), status);
+${fileDrop({ id: 'rf', name: 'file', accept: 'image/*,application/pdf,.eml,.txt', title: 'Чек з будь-якого магазину або онлайн-замовлення', text: 'Фото паперового чека, скан, PDF, скриншот чи лист-підтвердження. Можна перетягнути файл сюди.', camera: 'Сфотографувати чек', choose: 'Обрати файл (фото, PDF, скриншот)', errors })}
+${button('Розпізнати', { kind: 'dark', block: true })}</form>` }), status);
   app.get('/receipts/new', async (_req, reply) => uploadPage(reply, []));
   app.post('/receipts', async (req, reply) => {
     const part = await req.file();
@@ -245,15 +245,15 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
     const l = shoppingList(db, r.from, r.to);
     const body2 = html`${topbar('Закупи', { right: button('Завантажити чек', { href: '/receipts/new', sm: true }) })}
 <div class="seg" role="group" aria-label="Період">${[['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
-<form method="get" action="/shopping" class="hstack small"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to })}${button('Показати', { sm: true })}</form>
+<form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to })}${button('Показати', { sm: true })}</form>
 <p class="muted small">${ukDayShort(r.from)} – ${ukDayShort(r.to)} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
 ${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
-${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm" aria-hidden="true"></span>`}
+${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
 <span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.packs ? ` · ${i.packs} уп.` : ''}</span></span>
-<span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
-${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є вдома', { sm: true, kind: 'ghost', fields: { product: i.productId, period: l.period, field: 'at_home', value: i.atHome ? 0 : 1, back: kind } }) : ''}</li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
+<span class="shop-r"><span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
+${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є вдома', { sm: true, kind: 'ghost', fields: { product: i.productId, period: l.period, field: 'at_home', value: i.atHome ? 0 : 1, back: kind } }) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
     return sendHtml(reply, shell(db, { title: 'Закупи', active: 'shop', body: body2, toast: qs.t }));
   });
   app.post('/shopping/mark', async (req, reply) => {
@@ -271,7 +271,7 @@ ${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є в�
     return sendHtml(reply, shell(db, { title: (o.errors?.length ? 'Помилка: ' : '') + 'Імпорт рецептів', active: 'more', error: !!o.errors?.length, body: html`${topbar('Імпорт рецептів з ChatGPT', { back: '/more' })}
 ${o.result ?? ''}<form method="post" action="/more/import" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(o.errors ?? [])}
 <p class="small muted">ChatGPT → Налаштування → Керування даними → Експорт. З архіву оберіть <code>conversations.json</code> (до ${MAX_IMPORT_BYTES / 1024 / 1024} МБ). Змінені вручну рецепти не перезаписуються.</p>
-<div class="field" id="f-file"><label for="imf">conversations.json</label><input id="imf" type="file" name="file" accept="application/json,.json"></div>${button('Імпортувати', { kind: 'primary', block: true })}</form>
+${fileDrop({ id: 'imf', name: 'file', accept: 'application/json,.json', title: 'Файл conversations.json', text: 'Експорт переписок. Можна перетягнути файл сюди.', choose: 'Обрати conversations.json', ic: 'upload', errors: o.errors })}${button('Імпортувати', { kind: 'primary', block: true })}</form>
 ${miss.length ? section(`Без рецепта (${miss.length})`, html`<ul class="list small">${miss.map((m) => html`<li class="row"><a class="grow" href="/recipes/${m.id}/edit">${m.name}</a><span class="muted">${m.reason}</span></li>`)}</ul>`) : ''}` }), o.status ?? 200);
   };
   app.get('/more/import', async (_req, reply) => importPage(reply));
