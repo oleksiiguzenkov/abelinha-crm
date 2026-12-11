@@ -59,14 +59,14 @@ test('have_at_home_excluded', () => {
   assert.throws(() => setMark(db, butter, "x'; drop", 'bought', true));
 });
 
-test('merged_bake_once', async () => {
+test('shared_bake_shopping_once', async () => {
   const { mergeOrders } = await import('../src/domain/bakes.ts');
   const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
   const a = order(db, cake, 1000, '2026-12-12'); const b = order(db, cake, 1200, '2026-12-13');
   const need = () => shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).find((i) => i.productId === butter)!;
   assert.equal(need().need, 660);
-  mergeOrders(db, [a, b], { mode: 'slices', reserve: 2 }, { now: NOW, today: TODAY });
-  // one list for the bake: 2,2 kg + 2 reserve slices × 200 g = 2,6 kg → 780 g butter, counted once
-  assert.equal(need().need, 780);
+  mergeOrders(db, [a, b], { now: NOW, today: TODAY });
+  // one list for the cake: 1,0 + 1,2 = 2,2 kg → 660 g butter, counted once (no reserve)
+  assert.equal(need().need, 660);
   assert.deepEqual(need().orders.sort(), [a, b].sort());
 });

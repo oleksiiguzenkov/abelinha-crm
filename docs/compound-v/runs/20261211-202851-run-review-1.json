@@ -1,0 +1,42 @@
+{
+  "snapshot": "8f64d1bfa6585137039cdb4f0eed67cc517093ed",
+  "summary": "Mostly meets the request: slice routes answer 404, there is no «шматоч» in the pages or source, merging has one mode with the cost split by weight and prices unchanged on weigh-in, and the hint threshold is strict, with 0 meaning off. Do not ship yet: on a real database, migration 10 changes the price of open former slice lines, because migration 9 had already flagged them for the oven surcharge, and the test seeds its slice rows after migration 9 so it misses this. Probes 3 and 5 to 9 were mostly not applicable (single-owner app, no new auth, sessions, secrets or personal data) and were only partly covered.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "4",
+    "3 skipped: single-owner app, no new public create or token lookup",
+    "5 skipped: no new config or secrets in this change",
+    "6 skipped: sessions untouched; only no-session and cross-site POST on merge checked",
+    "7 skipped: no personal-data fields or erasure paths changed",
+    "8 skipped: no identifier normalisers changed; mergeWith parsing probed under 2",
+    "9 skipped: single owner account, no roles; unauthenticated merge POST checked"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Migration 10 raises the price of open former slice lines (oven surcharge now applies) and drops their full-prepay requirement",
+      "evidence": "src/db/migrations.ts:190 (migration 9) sets oven_surcharge=1 on every order that is not closed or cancelled, including slice lines. src/db/migrations.ts:197 (migration 10) turns those lines into ordinary 'weight' lines, and src/domain/orders.ts:135 lineQuote then adds ovenClientCents (and stored packaging and decor), which the old slice branch forced to 0. Probe: a v8 DB with an open, fully prepaid slice line of 2 × 200 g at 35 €/kg (old price 1400, prepay 1400) gives base 1400, ovenClient 25, price 1425 and prepay 570 after migrate(). The client now owes 0,25 € more on an order already paid in full. tests/db.test.ts:95 migration10_removes_slices does not catch this: it builds dbAt(9) and inserts its slice rows after migration 9, so oven_surcharge stays 0, and it asserts only baseCents, not priceCents.",
+      "reproduce": "cd /tmp/tmp.h3vf1sszk9/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep 'migrated open slice line'",
+      "file": "src/db/migrations.ts",
+      "line_start": 192,
+      "line_end": 206,
+      "confidence": 0.85,
+      "recommendation": "In migration 10, before the sale_kind rewrite, run UPDATE orders SET oven_surcharge = 0, packaging_cents = 0, decor_cents = 0 WHERE sale_kind = 'slices'. For open slice lines, also keep the prepay they were quoted, or confirm that the % prepay is acceptable. Extend the test to seed at dbAt(8) and assert priceCents == 1400."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "An empty «Підказка обʼєднати» field is saved as 0 and silently turns the hint off",
+      "evidence": "POST /more/settings with mergeHintBelowG='' answers 303 and stores 0 (probe output 'setting \"\" 303 0'). Clearing the field by mistake disables the feature with no error. src/web/routes/core.ts:203 kgToG",
+      "reproduce": "cd /tmp/tmp.h3vf1sszk9/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep \"setting \\\"\\\"\"",
+      "file": "src/web/routes/core.ts",
+      "line_start": 203,
+      "line_end": 203,
+      "confidence": 0.7,
+      "recommendation": "Treat an empty value as a required-field error, or keep the previous value; only an explicit 0 should turn the hint off."
+    }
+  ]
+}

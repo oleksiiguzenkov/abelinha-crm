@@ -113,3 +113,14 @@
 {"at": "2026-12-11T20:23:56+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3283}
 {"at": "2026-12-11T20:28:39+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
 {"at": "2026-12-11T20:28:39+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 994}
+{"at": "2026-12-11T20:31:32+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "open run", "prompt_chars": 371}
+{"at": "2026-12-11T20:40:36+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-11T20:43:28+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "question", "prompt_chars": 7}
+{"at": "2026-12-11T20:50:02+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
+{"at": "2026-12-11T20:50:02+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 2909}
+{"at": "2026-12-11T20:56:08+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
+{"at": "2026-12-11T20:56:08+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1323}
+{"at": "2026-12-11T21:02:19+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
+{"at": "2026-12-11T21:02:19+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3617}
+{"at": "2026-12-11T21:07:10+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
+{"at": "2026-12-11T21:07:10+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1003}

@@ -21,7 +21,7 @@ test('every_screen_renders', async () => {
   const urls = ['/', '/orders', '/orders?view=calendar', '/orders?status=all', '/orders/new', `/orders/${o}`, `/orders/${o}/edit`, `/orders/${o}/close`, `/orders/${o}/cancel`,
     `/proposals/${pid}`, '/chats', '/chats?channel=instagram', `/chats/${chat}`, '/clients', `/clients/${client}`, '/recipes', `/recipes/${cake}`, `/recipes/${cake}/edit`,
     '/prices', '/prices?store=Lidl', '/prices?stale=1', '/prices/new', '/receipts', '/receipts/new', `/receipts/${rid}`, '/shopping', '/shopping?period=week', '/more/import',
-    '/analytics', '/analytics?tab=cakes', '/analytics?tab=clients', '/analytics?tab=load&period=year', '/bakes/merge', '/bakes/new', '/notifications', '/more', '/more/settings', '/more/connections', '/more/devices'];
+    '/analytics', '/analytics?tab=cakes', '/analytics?tab=clients', '/analytics?tab=load&period=year', '/bakes/merge', '/notifications', '/more', '/more/settings', '/more/connections', '/more/devices'];
   for (const u of urls) {
     const r = await w.get(u);
     assert.equal(r.status, 200, `${u}: ${r.body.slice(0, 300)}`);
@@ -50,35 +50,28 @@ test('manual_order_via_form', async () => {
   assert.deepEqual([getOrder(w.db, id)!.status, getOrder(w.db, id)!.real_weight_g], ['closed', 1620]);
 });
 
-test('merge_and_slice_sale_via_http', async () => {
+test('merge_one_mode_via_http', async () => {
   const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
   const mk = (g: number, d: string) => createOrder(w.db, { cakeId: cake, weightG: g, dueDate: d, dueTime: '12:00', clientName: `C${g}` }, { now: NOW, today: TODAY }).id;
   const a = mk(1000, '2026-12-19'); const b = mk(1200, '2026-12-20');
   const other = createOrder(w.db, { cakeId: cakeId(w.db, 'kyivskiy'), weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const page = await w.get(`/bakes/merge?cake=${cake}`);
+  assert.doesNotMatch(page.body, /name="mode"|name="reserve"|Шматоч|шматоч|Запас/);
   const pre = await w.post('/bakes/merge', { ids: [String(a), String(b)], mode: 'slices', reserve: '2', op: 'preview' });
-  assert.equal(pre.status, 200); assert.match(pre.body, /2,6\sкг/); assert.match(pre.body, /найранішої/);
-  const refused = await w.post('/bakes/merge', { ids: [String(a), String(other)], mode: 'shared', reserve: '0', op: 'confirm' });
+  assert.equal(pre.status, 200); assert.match(pre.body, /2,2\sкг/); assert.match(pre.body, /найранішої/); assert.match(pre.body, /Собівартість одного торта/);
+  const refused = await w.post('/bakes/merge', { ids: [String(a), String(other)], op: 'confirm' });
   assert.equal(refused.status, 409); assert.match(refused.body, /одного торта/);
   const ok = await w.post('/bakes/merge', { ids: [String(a), String(b)], mode: 'slices', reserve: '2', op: 'confirm' });
   assert.equal(ok.status, 303);
   const bakeId = Number(/\/bakes\/(\d+)/.exec(ok.location)![1]);
-  assert.equal(getBake(w.db, bakeId)!.weight_g, 2600);
-  assert.equal((await w.get(`/bakes/${bakeId}`)).status, 200);
-  // slice sale
-  const s = await w.post('/bakes', { cakeId: cake, weight: '2,4', sliceG: '200', slicePrice: '', dueDate: '2026-12-21', dueTime: '12:00', dueTimeEnd: '18:00' });
-  assert.equal(s.status, 303);
-  const sale = Number(/\/bakes\/(\d+)/.exec(s.location)![1]);
-  assert.equal(getBake(w.db, sale)!.kg_price_cents, 3500);
-  const add = await w.post(`/bakes/${sale}/lines`, { clientName: 'Rita', slices: '13' });
-  assert.equal(add.status, 303); assert.match(add.location, /w=1/);
-  const page = await w.get(add.location);
-  assert.match(page.body, /13 з 12/); assert.match(page.body, /2,6\sкг/);
-  assert.equal(bakeLines(w.db, sale).length, 1);
-  const ann = await w.post(`/bakes/${sale}/announce`, {});
-  assert.equal(ann.status, 200); assert.match(ann.body, /à fatia/);
-  assert.equal((w.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE kind = 'chat'").get() as { n: number }).n, 0, 'drafting never sends');
-  const close = await w.post(`/bakes/${sale}/close`, { realWeight: '2,5', version: getBake(w.db, sale)!.version });
-  assert.equal(close.status, 303); assert.equal(getBake(w.db, sale)!.status, 'closed');
+  assert.equal(getBake(w.db, bakeId)!.weight_g, 2200, 'old slice options change nothing');
+  assert.equal(getBake(w.db, bakeId)!.mode, 'shared');
+  const bp = await w.get(`/bakes/${bakeId}`);
+  assert.equal(bp.status, 200); assert.match(bp.body, /Один торт/); assert.match(bp.body, /собівартість \d/);
+  assert.doesNotMatch(bp.body, /шматоч|Шматоч|Оголошення/);
+  const close = await w.post(`/bakes/${bakeId}/close`, { realWeight: '2,15', version: getBake(w.db, bakeId)!.version });
+  assert.equal(close.status, 303); assert.equal(getBake(w.db, bakeId)!.status, 'closed'); assert.equal(getBake(w.db, bakeId)!.real_weight_g, 2150);
+  assert.equal(bakeLines(w.db, bakeId).length, 2);
 });
 
 test('merge_manual_first', async () => {
@@ -220,24 +213,21 @@ test('static css and js are linked by content hash and the service worker cache 
   assert.ok(sw.body.includes(`"${BUILD}"`));
 });
 
-test('slice_forms_no_price_field', async () => {
+test('slice_routes_gone', async () => {
   const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
-  const form = await w.get(`/bakes/new?cake=${cake}`);
-  assert.equal(form.status, 200);
-  assert.doesNotMatch(form.body, /Ціна шматочка|name="slicePrice"/);
-  assert.match(form.body, /Ціна — лише за вагу: 35,00\s€\/кг × 200 г = 7,00\s€ за шматочок/);
-  const s = await w.post('/bakes', { cakeId: cake, weight: '2,4', sliceG: '150', slicePrice: '9,99', dueDate: '2026-12-21', dueTime: '12:00', dueTimeEnd: '18:00' });
-  assert.equal(s.status, 303);
-  const sale = Number(/\/bakes\/(\d+)/.exec(s.location)![1]);
-  assert.equal(getBake(w.db, sale)!.kg_price_cents, 3500, 'a posted slice price is ignored');
-  const page = await w.get(`/bakes/${sale}`);
-  assert.doesNotMatch(page.body, /Ціна шматочка|name="slicePrice"/);
-  assert.match(page.body, /35,00\s€\/кг · шматочок 150 г — 5,25\s€/);
-  const edit = await w.post(`/bakes/${sale}`, { version: getBake(w.db, sale)!.version, weight: '2,4', sliceG: '200', reserve: '0', slicePrice: '1' });
-  assert.equal(edit.status, 303);
-  assert.deepEqual([getBake(w.db, sale)!.slice_g, getBake(w.db, sale)!.kg_price_cents], [200, 3500]);
-  await w.post(`/bakes/${sale}/lines`, { clientName: 'Rita', slices: '2' });
-  assert.match((await w.get(`/bakes/${sale}`)).body, /2 шм\. · 14,00\s€/);
+  const a = createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const b = createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const { mergeOrders } = await import('../src/domain/bakes.ts');
+  const { bakeId } = mergeOrders(w.db, [a, b], { now: NOW, today: TODAY });
+  assert.equal((await w.get(`/bakes/new?cake=${cake}`)).status, 404);
+  for (const u of ['/bakes', `/bakes/${bakeId}/lines`, `/bakes/${bakeId}/lines/${a}/slices`, `/bakes/${bakeId}/requests/accept-all`, `/bakes/${bakeId}/requests/1/accept`, `/bakes/${bakeId}/announce`, `/bakes/${bakeId}/announce/send`]) {
+    assert.equal((await w.post(u, { cakeId: cake, weight: '2,4', slices: '2', clientName: 'X', chatId: '1', lang: 'pt' })).status, 404, u);
+  }
+  assert.equal(bakeLines(w.db, bakeId).length, 2, 'nothing was added');
+  for (const u of ['/orders', '/orders/new']) {
+    const r = await w.get(u);
+    assert.doesNotMatch(r.body, /\/bakes\/new|Шматочками|шматоч/, u);
+  }
 });
 
 test('settings_models_editable', async () => {
@@ -640,4 +630,153 @@ test('no_js_recalculate', async () => {
   assert.equal(orderCount(w), 0, 'recalculating stores nothing');
   const big = await w.post('/orders', { ...orderForm(cake, { weight: '1000,001' }), form_token: TOK(10) });
   assert.equal(big.status, 400); assert.match(big.body, /Завелика вага/);
+});
+
+test('no_slice_copy_in_pages', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const { mergeOrders } = await import('../src/domain/bakes.ts');
+  const mk = (g: number) => createOrder(w.db, { cakeId: cake, weightG: g, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Ana' }, { now: NOW, today: TODAY }).id;
+  const small = mk(500); mk(2000);
+  const { bakeId } = mergeOrders(w.db, [mk(1000), mk(300)], { now: NOW, today: TODAY });
+  const chat = talk(w.db, 'whatsapp', [['in', 'Olá! Queria um napoleão de 0,5 kg para 2026-12-19 às 15:00'], ['out', 'Combinado!']]);
+  const pid = await runChat(w.db, w.ai, chat, { now: NOW });
+  const urls = ['/', '/orders', '/orders?status=all', '/orders/new', `/orders/${small}`, `/bakes/${bakeId}`, '/bakes/merge', `/proposals/${pid}`, `/chats/${chat}`,
+    '/analytics', '/analytics?tab=cakes', '/analytics?tab=money', '/more/settings', '/notifications'];
+  for (const u of urls) {
+    const r = await w.get(u);
+    assert.equal(r.status, 200, u);
+    assert.doesNotMatch(r.body, /шматоч|Шматоч|розпродаж|Оголошення в чат/, u);
+  }
+});
+
+test('no_slice_copy_in_source', async () => {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const files: string[] = [];
+  const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(ts|js|css|html)$/.test(f)) files.push(p); } };
+  walk('src'); walk('public');
+  for (const f of files) {
+    const text = readFileSync(f, 'utf8');
+    // migrations keep the historical SQL of earlier versions; only the newest one may name the old columns
+    const body = f.endsWith('migrations.ts') ? '' : text;
+    assert.doesNotMatch(body, /шматоч|Шматоч|розпродаж|\.announce\(|AnnounceOut|announcement|sliceG|slice_g|SliceBake|SliceLine|sliceRequests|kg_price_cents|reserve_slices|sliceContainer|slicePrepay/, f);
+  }
+});
+
+test('merge_confirm_rechecks', async () => {
+  const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
+  const mk = () => createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const a = mk(); const b = mk();
+  const pre = await w.post('/bakes/merge', { ids: [String(a), String(b)], op: 'preview' });
+  assert.equal(pre.status, 200);
+  const { cancelOrder } = await import('../src/domain/orders.ts');
+  cancelOrder(w.db, b, { kind: 'keep' }, getOrder(w.db, b)!.version, { now: NOW, today: TODAY });
+  const bakesBefore = (w.db.prepare('SELECT COUNT(*) n FROM bakes').get() as { n: number }).n;
+  const r = await w.post('/bakes/merge', { ids: [String(a), String(b)], op: 'confirm' });
+  assert.equal(r.status, 409); assert.match(r.body, /Помилка:/); assert.match(r.body, /не обʼєднуються/);
+  assert.equal((w.db.prepare('SELECT COUNT(*) n FROM bakes').get() as { n: number }).n, bakesBefore, 'no bake was created');
+  assert.equal(getBake(w.db, getOrder(w.db, a)!.bake_id!)!.mode, 'single');
+});
+
+test('merge_hint_setting_page', async () => {
+  const w = await web();
+  const { getSettings } = await import('../src/domain/settings.ts');
+  const page = await w.get('/more/settings');
+  assert.match(page.body, /Підказка обʼєднати: замовлення менше ніж, кг/); assert.match(page.body, /name="mergeHintBelowG"[^>]*value="1"|value="1"[^>]*name="mergeHintBelowG"/);
+  // an empty field is an error (review F2): only an explicit 0 turns the hint off
+  for (const bad of ['-0,001', '1000,001', 'abc', '', '  ']) {
+    const r = await w.post('/more/settings', { mergeHintBelowG: bad });
+    assert.equal(r.status, 400, bad); assert.match(r.body, /Підказка обʼєднати/);
+    assert.equal(getSettings(w.db).mergeHintBelowG, 1000, bad);
+  }
+  for (const [v, g] of [['0', 0], ['1000', 1_000_000], ['0,75', 750]] as const) {
+    const r = await w.post('/more/settings', { mergeHintBelowG: v });
+    assert.equal(r.status, 303, v); assert.equal(getSettings(w.db).mergeHintBelowG, g);
+  }
+  assert.match((await w.get('/more/settings')).body, /value="0,75"/);
+});
+
+test('list_marks_mergeable_page', async () => {
+  const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
+  const mk = (g: number, d = '2026-12-19') => createOrder(w.db, { cakeId: cake, weightG: g, dueDate: d, dueTime: '12:00', clientName: `C${g}` }, { now: NOW, today: TODAY }).id;
+  const small = mk(500); const big = mk(2000); mk(500, '2026-12-21');
+  const list = await w.get('/orders');
+  assert.equal((list.body.match(/можна обʼєднати/g) ?? []).length, 1);
+  assert.match(list.body, new RegExp(`data-merge-with="${big}"`));
+  const card = await w.get(`/orders/${small}`);
+  assert.match(card.body, new RegExp(`/bakes/merge\\?cake=${cake}&amp;ids=${small}&amp;ids=${big}`));
+  const merge = await w.get(`/bakes/merge?cake=${cake}&ids=${small}&ids=${big}`);
+  assert.match(merge.body, /Один торт: /); assert.match(merge.body, /2,5\sкг/);
+  assert.equal(getBake(w.db, getOrder(w.db, small)!.bake_id!)!.mode, 'single', 'opening the merge screen merges nothing');
+});
+
+test('proposal_merge_hint_flow', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', [['in', 'Olá! Queria um napoleão de 0,5 kg para 2026-12-19 às 15:00'], ['out', 'Combinado!']]);
+  const pid = (await runChat(w.db, w.ai, chat, { now: NOW }))!;
+  const cake = (JSON.parse((w.db.prepare('SELECT payload FROM proposals WHERE id = ?').get(pid) as { payload: string }).payload) as { cakeId: number }).cakeId;
+  const n = createOrder(w.db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY }).id;
+  for (const u of ['/', `/chats/${chat}`]) {
+    const r = await w.get(u);
+    assert.match(r.body, new RegExp(`href="/proposals/${pid}\\?merge=${n}"[^>]*>Обʼєднати з #${n}<`), u);
+    assert.match(r.body, /Створити замовлення/, u);
+  }
+  const form = await w.get(`/proposals/${pid}?merge=${n}`);
+  assert.match(form.body, new RegExp(`name="mergeWith"[^>]*value="${n}"`));
+  assert.match(form.body, /обʼєднається лише після вашого підтвердження/);
+  const token = /name="form_token" value="([^"]+)"/.exec(form.body)![1];
+  const fields = { form_token: token, cakeId: String(cake), weight: '0,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '0', decor: '', decorLabel: '', mergeWith: String(n) };
+  const r = await w.post(`/proposals/${pid}/confirm`, fields);
+  assert.equal(r.status, 303);
+  const made = (w.db.prepare('SELECT id FROM orders WHERE proposal_id = ?').get(pid) as { id: number }).id;
+  assert.equal(r.location, `/bakes/merge?cake=${cake}&ids=${made}&ids=${n}`);
+  const again = await w.post(`/proposals/${pid}/confirm`, fields);
+  assert.equal(again.location, r.location, 'the same form twice → one order');
+  assert.equal((w.db.prepare('SELECT COUNT(*) n FROM orders').get() as { n: number }).n, 2);
+  assert.equal((w.db.prepare("SELECT COUNT(*) n FROM bakes WHERE mode = 'shared'").get() as { n: number }).n, 0, 'nothing merged by itself');
+  const m = await w.get(r.location);
+  assert.match(m.body, /Один торт: /); assert.match(m.body, /2,5\sкг/);
+  // a mergeWith that is not eligible is ignored
+  const chat2 = talk(w.db, 'telegram', [['in', 'Olá! Queria um napoleão de 0,5 kg para 2026-12-20 às 15:00'], ['out', 'Combinado!']], { chat: 'z2', title: 'Zé' });
+  const pid2 = (await runChat(w.db, w.ai, chat2, { now: NOW }))!;
+  const f2 = await w.get(`/proposals/${pid2}`);
+  assert.doesNotMatch(f2.body, /name="mergeWith"/, 'no open order on 2026-12-20');
+  const t2 = /name="form_token" value="([^"]+)"/.exec(f2.body)![1];
+  const r2 = await w.post(`/proposals/${pid2}/confirm`, { ...fields, form_token: t2, dueDate: '2026-12-20', mergeWith: '99999' });
+  assert.equal(r2.status, 303); assert.match(r2.location, /^\/orders\/\d+\?t=created/);
+});
+
+test('merge_hint_routes_guarded', async () => {
+  const w = await web(); const cake = cakeId(w.db, 'napoleao-classico');
+  const a = createOrder(w.db, { cakeId: cake, weightG: 500, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const b = createOrder(w.db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY }).id;
+  const anon = await w.app.inject({ method: 'GET', url: `/bakes/merge?ids=${a}&ids=${b}` });
+  assert.ok([302, 303].includes(anon.statusCode)); assert.match(String(anon.headers.location), /login/);
+  const cross = await w.post('/bakes/merge', { ids: [String(a), String(b)], op: 'confirm' }, { origin: 'https://evil.example' });
+  assert.equal(cross.status, 403);
+  const noCookie = await w.post('/proposals/1/confirm', { mergeWith: String(b) }, { cookie: '' });
+  assert.ok([302, 303, 401].includes(noCookie.status));
+  assert.equal((w.db.prepare("SELECT COUNT(*) n FROM bakes WHERE mode = 'shared'").get() as { n: number }).n, 0);
+});
+
+test('noscript_preview_weight_error', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const base = { form_token: '33333333-3333-4333-8333-333333333333', cakeId: String(cake), dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '0', decor: '', decorLabel: '', op: 'preview' };
+  for (const [weight, msg] of [['abc', /Перевірте вагу/], ['0,199', /Вага від 200 г/], ['1000,001', /не більше 1000 кг/]] as const) {
+    const r = await w.post('/orders', { ...base, weight });
+    assert.equal(r.status, 400, weight);
+    assert.match(r.body, /<title>Помилка:/, weight);
+    assert.match(r.body, msg, weight);
+    assert.match(r.body, /id="f-weight"[\s\S]*?class="err"/, `${weight}: the message sits under the weight field`);
+    assert.doesNotMatch(r.body, /Ціна для клієнта/, `${weight}: no price for a refused weight`);
+    assert.match(r.body, new RegExp(`name="weight"[^>]*value="${weight.replace('.', '\\.')}"|value="${weight}"[^>]*name="weight"`), `${weight}: input kept`);
+  }
+  const ok = await w.post('/orders', { ...base, weight: '1000' });
+  assert.equal(ok.status, 200); assert.doesNotMatch(ok.body, /<title>Помилка:/); assert.match(ok.body, /Що купити/);
+  assert.equal((w.db.prepare('SELECT COUNT(*) n FROM orders').get() as { n: number }).n, 0, 'a preview never saves');
+  // the same on the edit form
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00' }, { now: NOW, today: TODAY }).id;
+  const e = await w.post(`/orders/${id}`, { ...base, weight: 'abc', version: String(getOrder(w.db, id)!.version) });
+  assert.equal(e.status, 400); assert.match(e.body, /Перевірте вагу/);
+  assert.equal(getOrder(w.db, id)!.weight_g, 1500);
 });

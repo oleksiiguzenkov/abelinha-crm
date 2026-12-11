@@ -189,4 +189,24 @@ ALTER TABLE lidl_list_items ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN oven_surcharge INTEGER NOT NULL DEFAULT 0;
 UPDATE orders SET oven_surcharge = 1 WHERE status NOT IN ('closed', 'cancelled');
 `,
+  /* 10: no separate slice sales any more (owner, 2026-12-11): small orders are ordinary orders merged by hand.
+     A buyer line keeps its weight and €/kg (migration 6) and loses what a slice price never had (the oven surcharge
+     migration 9 flagged on every open order, packaging, decor), so its total stays exactly as quoted; it keeps the
+     full prepayment it was quoted with (prepay_full, review F1);
+     a sale with lines becomes one merged cake, an empty one is cancelled. The old values stay allowed by the CHECKs
+     of sale_kind, mode and kind (SQLite cannot drop them without a table rebuild); nothing writes them. */ `
+UPDATE proposals SET status = 'dismissed' WHERE kind = 'slice' AND status IN ('open', 'snoozed');
+ALTER TABLE orders ADD COLUMN prepay_full INTEGER NOT NULL DEFAULT 0;
+UPDATE orders SET oven_surcharge = 0, packaging_cents = 0, decor_cents = 0,
+  prepay_full = CASE WHEN COALESCE((SELECT value FROM settings WHERE key = 'slicePrepayFull'), 'true') = 'false' THEN 0 ELSE 1 END
+  WHERE sale_kind = 'slices';
+UPDATE orders SET sale_kind = 'weight' WHERE sale_kind = 'slices';
+UPDATE bakes SET status = 'cancelled' WHERE mode = 'slices' AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.bake_id = bakes.id);
+UPDATE bakes SET mode = 'shared' WHERE mode = 'slices';
+ALTER TABLE orders DROP COLUMN slices;
+ALTER TABLE bakes DROP COLUMN slice_g;
+ALTER TABLE bakes DROP COLUMN reserve_slices;
+ALTER TABLE bakes DROP COLUMN kg_price_cents;
+DELETE FROM settings WHERE key IN ('sliceGDefault', 'sliceContainerCents', 'slicePrepayFull');
+`,
 ];

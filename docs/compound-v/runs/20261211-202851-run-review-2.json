@@ -1,0 +1,9 @@
+{
+  "snapshot": "be8c5131bb436d2d77c611dc63aba78880c27258",
+  "summary": "Ship. Both round-1 findings are fixed. F1: migration 10 now clears the oven surcharge, packaging and decor on slice lines and adds a prepay_full flag. The rerun probe shows an open, fully prepaid former slice line staying at 1400 with prepay 1400, and the regression test tests/db.test.ts:139 (migration10_real_upgrade_keeps_slice_quotes) seeds at dbAt(8) and asserts the price, the prepay, a merge undo and that ordinary open orders keep the surcharge. F2: an empty «Підказка обʼєднати» value now gets a 400 and the stored value is kept (no dedicated test; it is a low, non-data finding). The full npm test run (tsc plus node --test) passes.",
+  "coverage": [
+    "F1",
+    "F2"
+  ],
+  "findings": []
+}

@@ -8,8 +8,8 @@ import { bakeSummary, bakeOnlyQuote, getBake, type Bake } from './bakes.ts';
 import { channels } from '../channels/registry.ts';
 import { addMonths, monthEnd, weekday, addDays, weekStart, localDate, daysBetween } from '../lib/time.ts';
 
-export interface Money { revenue: number; cost: number; profit: number; orders: number; grams: number; avg: number; oven: number; estimated: number; incomplete: number; unsold: number; fees: number; net: number }
-interface Row { o: Order; month: string; revenue: number; cost: number; grams: number; oven: number; profit: number; work: number; estimated: boolean; incomplete: boolean; cancelled: boolean; isBake?: boolean; format: 'whole' | 'slices'; unsold: number }
+export interface Money { revenue: number; cost: number; profit: number; orders: number; grams: number; avg: number; oven: number; estimated: number; incomplete: number; fees: number; net: number }
+interface Row { o: Order; month: string; revenue: number; cost: number; grams: number; oven: number; profit: number; work: number; estimated: boolean; incomplete: boolean; cancelled: boolean; isBake?: boolean }
 
 function rows(db: DB, from: string, to: string, s: Settings): Row[] {
   const fromM = from.slice(0, 7); const toM = to.slice(0, 7);
@@ -17,17 +17,17 @@ function rows(db: DB, from: string, to: string, s: Settings): Row[] {
   return list.map((o) => {
     if (o.status === 'cancelled') {
       const kept = o.prepaid_cents - (o.refund_cents ?? 0);
-      return { o, month: o.cancel_month!, revenue: kept, cost: o.spent_cents, grams: 0, oven: 0, profit: kept - o.spent_cents, work: 0, estimated: false, incomplete: false, cancelled: true, format: o.sale_kind === 'slices' ? 'slices' as const : 'whole' as const, unsold: 0 };
+      return { o, month: o.cancel_month!, revenue: kept, cost: o.spent_cents, grams: 0, oven: 0, profit: kept - o.spent_cents, work: 0, estimated: false, incomplete: false, cancelled: true };
     }
     const q = orderQuote(db, o, s);
     const shared = !!o.bake_id && bakeMode(db, o.bake_id) !== 'single';
     const grams = o.unit === 'kg' && !shared ? (o.real_weight_g ?? o.weight_g ?? 0) : 0;
     return { o, month: o.due_date.slice(0, 7), revenue: q.priceCents, cost: q.costCents, grams, oven: q.ovenCostCents, profit: q.priceCents - q.costCents,
-      work: q.workMinutes, estimated: o.status !== 'closed', incomplete: q.costIncomplete, cancelled: false, format: o.sale_kind === 'slices' || (shared && bakeMode(db, o.bake_id!) === 'slices') ? 'slices' as const : 'whole' as const, unsold: 0 };
+      work: q.workMinutes, estimated: o.status !== 'closed', incomplete: q.costIncomplete, cancelled: false };
   }).concat(bakeRows(db, from, to, s));
 }
 
-/** Shared and slice bakes carry their own cost once (A111); revenue stays on the lines. */
+/** Merged cakes carry their own cost once (A111); revenue stays on the lines. */
 function bakeRows(db: DB, from: string, to: string, s: Settings): Row[] {
   const bakes = db.prepare("SELECT * FROM bakes WHERE mode != 'single' AND status != 'cancelled' AND due_date BETWEEN ? AND ?").all(from, to) as Bake[];
   return bakes.map((b) => {
@@ -35,9 +35,9 @@ function bakeRows(db: DB, from: string, to: string, s: Settings): Row[] {
     const lineOwn = sum.lines.filter((o) => o.status !== 'cancelled').reduce((t, o) => t + orderQuote(db, o, s).costCents, 0);
     const cost = sum.costCents - lineOwn;
     const o = { id: -b.id, cake_id: b.cake_id, cake_name: b.cake_name, unit: b.unit, status: b.status === 'closed' ? 'closed' : 'in_work', due_date: b.due_date, weight_g: b.weight_g, real_weight_g: b.real_weight_g,
-      decor_cents: 0, packaging_cents: 0, unit_price_cents: 0, client_id: null, channel: null, prepaid_cents: 0, sale_kind: b.mode === 'slices' ? 'slices' : 'weight', bake_id: b.id } as unknown as Order;
+      decor_cents: 0, packaging_cents: 0, unit_price_cents: 0, client_id: null, channel: null, prepaid_cents: 0, sale_kind: 'weight', bake_id: b.id } as unknown as Order;
     return { o, month: b.due_date.slice(0, 7), revenue: 0, cost, grams: b.real_weight_g ?? b.weight_g ?? 0, oven: sum.quote.ovenCostCents, profit: -cost, work: sum.quote.workMinutes,
-      estimated: b.status !== 'closed', incomplete: sum.quote.costIncomplete, cancelled: false, isBake: true, format: b.mode === 'slices' ? 'slices' as const : 'whole' as const, unsold: sum.unsoldCents };
+      estimated: b.status !== 'closed', incomplete: sum.quote.costIncomplete, cancelled: false, isBake: true };
   });
 }
 
@@ -48,7 +48,7 @@ function sum(rs: Row[], fees = 0): Money {
     revenue, cost, profit: revenue - cost, orders: live.length,
     avg: live.length ? Math.round(live.reduce((t, r) => t + r.revenue, 0) / live.length) : 0, oven: rs.reduce((t, r) => t + r.oven, 0),
     estimated: live.filter((r) => r.estimated).length, incomplete: rs.filter((r) => r.incomplete && !r.cancelled).length,
-    grams: rs.filter((r) => !r.cancelled).reduce((t, r) => t + r.grams, 0), unsold: rs.reduce((t, r) => t + r.unsold, 0),
+    grams: rs.filter((r) => !r.cancelled).reduce((t, r) => t + r.grams, 0),
     fees, net: revenue - cost - fees,
   };
 }
@@ -89,12 +89,12 @@ export function analytics(db: DB, period: Period, today: string) {
   const prev = sum(rows(db, prevB.from, prevB.to, s), feesFor(prevB.months));
 
   // per cake (by cake id)
-  const cakeAgg = new Map<string, { cakeId: number; name: string; format: 'whole' | 'slices'; orders: number; grams: number; profit: number; revenue: number; work: number; decor: number; packaging: number; unsold: number }>();
+  const cakeAgg = new Map<string, { cakeId: number; name: string; orders: number; grams: number; profit: number; revenue: number; work: number; decor: number; packaging: number }>();
   for (const r of hist.filter((x) => !x.cancelled && x.o.cake_id !== null)) {
-    const k = `${r.o.cake_id}:${r.format}`;
-    const a = cakeAgg.get(k) ?? { cakeId: r.o.cake_id!, name: r.o.cake_name, format: r.format, orders: 0, grams: 0, profit: 0, revenue: 0, work: 0, decor: 0, packaging: 0, unsold: 0 };
+    const k = String(r.o.cake_id);
+    const a = cakeAgg.get(k) ?? { cakeId: r.o.cake_id!, name: r.o.cake_name, orders: 0, grams: 0, profit: 0, revenue: 0, work: 0, decor: 0, packaging: 0 };
     if (!r.isBake) a.orders++;
-    a.grams += r.grams; a.profit += r.profit; a.revenue += r.revenue; a.work += r.work; a.decor += r.o.decor_cents; a.packaging += r.o.packaging_cents; a.unsold += r.unsold;
+    a.grams += r.grams; a.profit += r.profit; a.revenue += r.revenue; a.work += r.work; a.decor += r.o.decor_cents; a.packaging += r.o.packaging_cents;
     cakeAgg.set(k, a);
   }
   const cakes = [...cakeAgg.values()].map((c) => ({ ...c, profitPerKg: c.grams ? Math.round((c.profit * 1000) / c.grams) : 0, profitPerHour: c.work ? Math.round((c.profit * 60) / c.work) : 0 }));

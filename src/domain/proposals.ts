@@ -6,7 +6,9 @@ import { chatById, chatAllowsAi, type Message } from './sync.ts';
 import { listCakes, getCake, DomainError } from './catalog.ts';
 import { createOrder, updateOrder, getOrder, mustOrder, type OrderInput, type Ctx } from './orders.ts';
 import { isOpen, STATUS_LABEL } from './orderStates.ts';
-import { activeSliceBakes, addSliceLine, mustBake } from './bakes.ts';
+import { mergeHint } from './bakes.ts';
+import type { Order } from './orders.ts';
+import type { Settings } from './settings.ts';
 import { notify } from './notify.ts';
 import { channelInfo } from '../channels/registry.ts';
 import { localDate, localTime, daysBetween, isValidDate, isValidTime } from '../lib/time.ts';
@@ -17,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export interface Proposal {
-  id: number; chat_id: number; kind: 'new' | 'change' | 'maybe_existing' | 'paid' | 'slice'; order_id: number | null; bake_id?: number | null; payload: string; status: string;
+  id: number; chat_id: number; kind: 'new' | 'change' | 'maybe_existing' | 'paid'; order_id: number | null; bake_id?: number | null; payload: string; status: string;
   anchor_message_id: number | null; snoozed_upto: number | null; fingerprint: string; another: number; quote_text: string; created_at: number;
 }
 
@@ -69,28 +71,11 @@ export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts):
   const linked = db.prepare("SELECT id, status FROM orders WHERE chat_id = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 1").get(chatId) as { id: number; status: string } | undefined;
   const negatives = (db.prepare('SELECT excerpt FROM negative_examples ORDER BY id DESC LIMIT 10').all() as { excerpt: string }[]).map((r) => r.excerpt);
   const today = localDate(o.now);
-  const sales = activeSliceBakes(db, today);
   const a = await ai.agreement({
     lines: lines(context), catalog: listCakes(db).map((c) => ({ id: c.id, name: c.name, name_pt: c.name_pt })),
     linkedOrder: linked ? linkedSummary(db, linked.id) : null, negatives, today, history: !live,
-    sliceSales: sales.map((b) => `#${b.id} ${b.cake_name} ${b.due_date}, ${b.slice_g} g`),
   }, live ? 'proposal' : 'history');
   markChecked();
-  if (a.kind === 'slices') {
-    // "додати до розпродажу" (A114): a request for N slices of an active sale
-    if (!live || !a.slices || a.slices < 1 || !sales.length) return null;
-    const bake = sales.find((b) => b.cake_id === a.cakeId) ?? (sales.length === 1 ? sales[0] : undefined);
-    if (!bake) return null;
-    const fpS = sha256(`slice:${bake.id}`).slice(0, 24);
-    const prev = db.prepare("SELECT id, status FROM proposals WHERE chat_id = ? AND kind = 'slice' AND bake_id = ? ORDER BY id DESC LIMIT 1").get(chatId, bake.id) as { id: number; status: string } | undefined;
-    if (prev && prev.status !== 'snoozed' && prev.status !== 'open') return null;
-    const pl = JSON.stringify(a);
-    if (prev) { db.prepare("UPDATE proposals SET payload = ?, anchor_message_id = ?, quote_text = ?, status = 'open' WHERE id = ?").run(pl, maxId, a.quote.slice(0, 500), prev.id); return prev.id; }
-    const id = Number(db.prepare(`INSERT INTO proposals(chat_id, kind, order_id, payload, anchor_message_id, fingerprint, quote_text, created_at, bake_id) VALUES (?,'slice',NULL,?,?,?,?,?,?)`)
-      .run(chatId, pl, maxId, fpS, a.quote.slice(0, 500), o.now, bake.id).lastInsertRowid);
-    notify(db, { dedupe: `proposal:${id}`, kind: 'proposal_slice', title: `${chat.title}: ${a.slices} шм. ${bake.cake_name}`, body: `Додати до розпродажу · ${channelInfo(chat.channel).label}`, link: `/bakes/${bake.id}`, channel: chat.channel }, o.now);
-    return id;
-  }
   if (a.kind === 'none' || !a.ownerAgreed && a.kind !== 'paid') return null;
   const fp = fingerprint(a);
   const anchor = maxId;
@@ -202,36 +187,9 @@ export function openProposals(db: DB, chatId?: number): Proposal[] {
   return db.prepare(`SELECT * FROM proposals WHERE status = 'open' ${chatId ? 'AND chat_id = ?' : ''} ORDER BY created_at DESC`).all(...(chatId ? [chatId] : [])) as Proposal[];
 }
 
-/** Slice requests the AI found for one sale (A114: "ШІ знайшов у чатах ще N запити — додати"). */
-export function sliceRequests(db: DB, bakeId: number): (Proposal & { slices: number; chatTitle: string; channel: string })[] {
-  const rows = db.prepare(`SELECT p.*, c.title AS chatTitle, c.channel AS channel FROM proposals p JOIN chats c ON c.id = p.chat_id
-    WHERE p.kind = 'slice' AND p.bake_id = ? AND p.status = 'open' ORDER BY p.id`).all(bakeId) as (Proposal & { chatTitle: string; channel: string })[];
-  return rows.map((r) => ({ ...r, slices: (JSON.parse(r.payload) as AgreementT).slices ?? 1 }));
-}
-
-/** Adds one found request as a buyer line; the chat is linked to it (its client, channel, chat). Idempotent per proposal. */
-export function acceptSliceRequest(db: DB, id: number, ctx: Ctx, slices?: number): { orderId: number; warning: string | null } {
-  return tx(db, () => {
-    const p = getProposal(db, id);
-    if (!p || p.kind !== 'slice' || !p.bake_id) throw new DomainError('proposal_gone', 'Запит уже оброблено', 410);
-    if (p.status === 'accepted') {
-      const o = db.prepare('SELECT id FROM orders WHERE proposal_id = ?').get(id) as { id: number } | undefined;
-      if (o) return { orderId: o.id, warning: null };
-    }
-    if (p.status !== 'open' && p.status !== 'snoozed') throw new DomainError('proposal_gone', 'Запит уже оброблено', 410);
-    mustBake(db, p.bake_id);
-    const chat = chatById(db, p.chat_id);
-    const n = slices ?? (JSON.parse(p.payload) as AgreementT).slices ?? 1;
-    const r = addSliceLine(db, p.bake_id, { slices: n, chatId: p.chat_id, clientId: chat?.client_id ?? null, clientName: chat?.title, proposalId: id, source: 'ai' }, ctx);
-    db.prepare("UPDATE proposals SET status = 'accepted', decided_at = ?, order_id = ? WHERE id = ?").run(ctx.now, r.orderId, id);
-    return r;
-  });
-}
-
-export function acceptAllSliceRequests(db: DB, bakeId: number, ctx: Ctx): { added: number; warning: string | null } {
-  return tx(db, () => {
-    let warning: string | null = null; let added = 0;
-    for (const p of sliceRequests(db, bakeId)) { warning = acceptSliceRequest(db, p.id, ctx).warning; added++; }
-    return { added, warning };
-  });
+/** «Обʼєднати з #N» on a new-order proposal: only a hint, the owner decides (spec 2026-12-11). */
+export function proposalMergeHint(db: DB, p: Proposal, settings?: Settings): Order | undefined {
+  if ((p.kind !== 'new' && p.kind !== 'maybe_existing') || p.status === 'accepted') return undefined;
+  const i = proposalInput(db, p);
+  return mergeHint(db, { cakeId: i.cakeId, weightG: i.weightG, dueDate: i.dueDate }, settings);
 }

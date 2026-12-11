@@ -177,7 +177,8 @@ ${section('Нагадування', html`<div class="card pad stack"><div class=
 <label class="check"><input type="checkbox" name="remindAnniversary" value="1" ${s.remindAnniversary ? raw('checked') : ''}> «Рік тому замовляли» за 7 днів</label>
 <button class="btn" type="button" data-push-enable data-key="${ctx.cfg.vapidPublic}">${icon('bell', 18)} Увімкнути сповіщення</button><span class="small muted" data-push-state></span></div>`)}
 ${section('Навантаження й ціни', html`<div class="card pad stack"><div class="grid2">${f('weeklyNormKg', 'Норма на тиждень, кг', String(s.weeklyNormKg).replace('.', ','))}${f('staleDays', '«Давно не оновлювались», днів', s.staleDays)}</div>
-${f('priceRiseThresholdPct', 'Підказка підняти ціну, коли зростання зʼїдає ≥ % маржі', String(s.priceRiseThresholdPct).replace('.', ','))}</div>`)}
+${f('priceRiseThresholdPct', 'Підказка підняти ціну, коли зростання зʼїдає ≥ % маржі', String(s.priceRiseThresholdPct).replace('.', ','))}
+${f('mergeHintBelowG', 'Підказка обʼєднати: замовлення менше ніж, кг', String(s.mergeHintBelowG / 1000).replace('.', ','), { hint: 'Маленьке замовлення на той самий торт і дату, що вже є, позначається «можна обʼєднати». 0 — вимкнено.' })}</div>`)}
 ${section('ШІ та канали', html`<div class="card pad stack" id="ai"><p style="margin:0">Цього місяця: <strong class="num">${eur(b.spentCents)}</strong> з ${eur(b.budgetCents)} · разові задачі ${eur(b.oneOffCents)}
 ${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.overCents)}`, 'alert')}` : ''}</p>
 ${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
@@ -193,12 +194,13 @@ ${button('Зберегти налаштування', { kind: 'primary', block: 
     const cur = getSettings(db);
     const num = (k: string) => (b[k] === undefined ? undefined : Number(String(b[k]).replace(',', '.').replace(/\s/g, '')));
     const cents = (k: string) => { const v = num(k); return v === undefined ? undefined : Math.round(v * 100); };
+    const kgToG = (k: string) => { if (b[k] !== undefined && !String(b[k]).trim()) return NaN; const v = num(k); return v === undefined ? undefined : Number.isFinite(v) ? Math.round(v * 1000) : v; };
     const patch: Record<string, unknown> = {
       packaging: cur.packaging.map((p, i) => ({ label: (b[`pack_label_${i}`] ?? p.label).trim(), priceCents: cents(`pack_price_${i}`) ?? p.priceCents, costCents: p.costCents })),
       decorMinCents: cents('decorMinCents'), decorCostPct: num('decorCostPct'), prepayPct: num('prepayPct'),
       ovenPreheatKwh: num('ovenPreheatKwh'), ovenKwhPerHour: num('ovenKwhPerHour'), tariffEurPerKwh: num('tariffEurPerKwh'), ovenClientMultiplier: num('ovenClientMultiplier'),
       weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
-      weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
+      weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), mergeHintBelowG: kgToG('mergeHintBelowG'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
       modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'),
       igStandardHours: num('igStandardHours'), igHumanAgentDays: num('igHumanAgentDays'), waDelayMinMs: num('waDelayMinMs'), waDelayMaxMs: num('waDelayMaxMs'),
     };
@@ -405,6 +407,6 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
 const LABELS: Record<string, string> = {
   packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата', ovenPreheatKwh: 'Розігрів', ovenKwhPerHour: 'Випікання',
   tariffEurPerKwh: 'Тариф', ovenClientMultiplier: 'Робота духовки', weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
-  staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
+  staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', mergeHintBelowG: 'Підказка обʼєднати', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
   waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR',
 };

@@ -198,43 +198,13 @@ test('confirm_revalidates', async () => {
   assert.equal(getProposal(db, pid)!.status, 'open');
 });
 
-test('slice_request_adds_to_sale', async () => {
-  const { createSliceBake, bakeLines } = await import('../src/domain/bakes.ts');
-  const { acceptSliceRequest } = await import('../src/domain/proposals.ts');
+test('slice_words_make_ordinary_proposal', async () => {
   const db = freshDb(); const ai = new FakeAi(db, () => NOW);
-  const cake = cakeId(db, 'napoleao-classico');
-  // no active sale: a slice request proposes nothing
-  const c0 = talk(db, 'telegram', [['in', 'Olá! Queria 3 fatias do bolo napoleão']], { chat: 'c0', title: 'Zé' });
-  assert.equal(await runChat(db, ai, c0, { now: NOW }), null);
-  const sale = createSliceBake(db, { cakeId: cake, weightG: 2400, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY });
-  const chatId = talk(db, 'whatsapp', [['in', 'Olá! Queria 3 fatias do bolo napoleão, por favor']]);
+  const chatId = talk(db, 'telegram', [['in', 'Olá! Queria 2 fatias do bolo napoleão (2 шматочки), 0,4 kg para 2026-12-19'], ['out', 'Combinado']]);
   const pid = await runChat(db, ai, chatId, { now: NOW });
   const p = getProposal(db, pid!)!;
-  assert.equal(p.kind, 'slice', '«додати до розпродажу», not a new cake');
-  assert.equal(p.bake_id, sale);
-  assert.equal(n(db, "SELECT COUNT(*) n FROM proposals WHERE kind = 'new'"), 0);
-  assert.equal(n(db, 'SELECT COUNT(*) n FROM orders'), 0, 'nothing created before the owner confirms');
-  const r = acceptSliceRequest(db, pid!, { now: NOW, today: TODAY });
-  const again = acceptSliceRequest(db, pid!, { now: NOW, today: TODAY });
-  assert.equal(again.orderId, r.orderId, 'double accept → one line');
-  const lines = bakeLines(db, sale);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].slices, 3); assert.equal(lines[0].chat_id, chatId); assert.equal(lines[0].channel, 'whatsapp');
-});
-
-test('group_slice_requests', async () => {
-  const { createSliceBake, bakeLines } = await import('../src/domain/bakes.ts');
-  const { sliceRequests, acceptAllSliceRequests } = await import('../src/domain/proposals.ts');
-  const db = freshDb(); const ai = new FakeAi(db, () => NOW);
-  const sale = createSliceBake(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 2400, dueDate: '2026-12-19', dueTime: '12:00' }, { now: NOW, today: TODAY });
-  const a = talk(db, 'whatsapp', [['in', 'Olá, 2 fatias do bolo para mim']], { chat: 'a', title: 'Rita' });
-  const b = talk(db, 'telegram', [['in', 'Добрий день, 4 шматочки торта, будь ласка']], { chat: 'b', title: 'Оля' });
-  await runChat(db, ai, a, { now: NOW }); await runChat(db, ai, b, { now: NOW });
-  const found = sliceRequests(db, sale);
-  assert.equal(found.length, 2, '«ШІ знайшов у чатах ще 2 запити»');
-  assert.deepEqual(found.map((f) => f.slices), [2, 4]);
-  const r = acceptAllSliceRequests(db, sale, { now: NOW, today: TODAY });
-  assert.equal(r.added, 2);
-  assert.deepEqual(bakeLines(db, sale).map((o) => [o.channel, o.slices]), [['whatsapp', 2], ['telegram', 4]]);
-  assert.equal(sliceRequests(db, sale).length, 0);
+  assert.equal(p.kind, 'new', 'an ordinary new-order proposal');
+  const input = ai.calls.at(-1)!.input as Record<string, unknown>;
+  assert.equal('sliceSales' in input, false);
+  assert.equal(n(db, 'SELECT COUNT(*) AS n FROM orders'), 0, 'nothing created before the owner confirms');
 });

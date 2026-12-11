@@ -14,3 +14,43 @@ test('screenshots', async ({ page }) => {
     }
   }
 });
+
+// compound-v:design check for the no-slice change: the hint card, the list mark, the one-mode merge screen and the no-JS weight error.
+test('no-slice screens', async ({ page, browser }) => {
+  test.setTimeout(90_000); // 6 full-page shots and 2 no-JS contexts
+  const { isoIn } = await import('./helpers.ts');
+  const day = isoIn(13);
+  for (const [who, kg] of [['Design Big', '2'], ['Design Small', '0,5']] as const) {
+    await page.goto('/orders/new');
+    await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
+    await page.getByLabel('Вага, кг').fill(kg);
+    await page.getByLabel('Дата видачі').fill(day);
+    await page.getByLabel('Клієнт').fill(who);
+    await page.getByRole('button', { name: 'Створити замовлення' }).click();
+    await expect(page).toHaveURL(/t=created/);
+  }
+  const small = Number(/\/orders\/(\d+)/.exec(page.url())![1]);
+  for (const [dir, text] of [['in', `Olá! Queria um mil-folhas de 0,6 kg para ${day} às 15:00`], ['out', 'Combinado!']] as const) {
+    await page.request.post('/__test/ingest', { headers: { origin: 'http://localhost:3999' }, data: { channel: 'telegram', chat: 'tg-design', title: 'Design Client', text, dir } });
+  }
+  const shots: [string, string][] = [['today', '/'], ['orders', '/orders'], ['merge', `/bakes/merge?ids=${small}`]];
+  for (const [w, h, tag] of [[1280, 800, 'laptop'], [390, 844, 'phone']] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const [name, url] of shots) {
+      await page.goto(url);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag} ${name}: no sideways scroll`).toBe(true);
+      await page.screenshot({ path: `test-results/design/${tag}-${name}.png`, fullPage: true });
+    }
+    const ctx = await browser.newContext({ javaScriptEnabled: false, storageState: '.tmp/e2e-state.json', baseURL: 'http://localhost:3999', viewport: { width: w, height: h } });
+    const p = await ctx.newPage();
+    await p.goto('/orders/new');
+    await p.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
+    await p.getByLabel('Вага, кг').fill('0,1');
+    await p.getByRole('button', { name: 'Порахувати' }).click();
+    await expect(p.locator('#e-weight')).toBeVisible();
+    await p.screenshot({ path: `test-results/design/${tag}-nojs-weight-error.png`, fullPage: true });
+    await ctx.close();
+  }
+  await expect(page.locator('main')).not.toContainText(/шматоч/i);
+});

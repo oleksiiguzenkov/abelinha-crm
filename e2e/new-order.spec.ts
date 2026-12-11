@@ -114,7 +114,7 @@ test('field rows keep their inputs aligned', async ({ page }) => {
   const misaligned: string[] = [];
   for (const w of [430, 390, 360]) {
     await page.setViewportSize({ width: w, height: 844 });
-    for (const url of ['/bakes/new', '/orders/new', '/more/settings', '/orders?view=calendar']) {
+    for (const url of ['/bakes/merge', '/orders/new', '/more/settings', '/orders?view=calendar']) {
       await page.goto(url);
       const bad = await page.evaluate(() => {
         const out: string[] = [];
@@ -153,7 +153,24 @@ test('chat reply placeholder fits on a phone', async ({ page }) => {
     if (w === 1280) expect(r.text).toBe('Відповідь або запит до ШІ');
     if (w === 390) await page.screenshot({ path: `${OUT}/phone-chat-placeholder.png` });
   }
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/bakes/new');
-  await page.screenshot({ path: `${OUT}/phone-slices-row.png`, fullPage: true });
+});
+
+test('no-JS preview shows weight error', async ({ browser }) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false, storageState: '.tmp/e2e-state.json', baseURL: 'http://localhost:3999' });
+  const page = await ctx.newPage();
+  await page.goto('/orders/new');
+  await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
+  for (const [w, msg] of [['abc', 'Перевірте вагу'], ['0,199', 'Вага від 200 г'], ['1000,001', 'не більше 1000 кг']] as const) {
+    await page.getByLabel('Вага, кг').fill(w);
+    await page.getByRole('button', { name: 'Порахувати' }).click();
+    await expect(page).toHaveTitle(/^Помилка:/);
+    await expect(page.locator('#e-weight')).toContainText(msg);
+    await expect(page.locator('.errsum, [data-autofocus]').first()).toContainText(msg);
+    await expect(page.getByLabel('Вага, кг')).toHaveValue(w);
+  }
+  await page.getByLabel('Вага, кг').fill('1000');
+  await page.getByRole('button', { name: 'Порахувати' }).click();
+  await expect(page).not.toHaveTitle(/^Помилка:/);
+  await expect(page.locator('#e-weight')).toHaveCount(0);
+  await ctx.close();
 });

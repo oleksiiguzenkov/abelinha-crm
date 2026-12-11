@@ -55,14 +55,3 @@ export async function voiceReply(db: DB, ai: AiClient, chatId: number, audio: Bu
   const tr = await ai.translate(t.text, target);
   return { transcript: t.text, text: tr.text, uk: tr.backUk, lang: target };
 }
-
-/** «Оголошення в чат» (A115): drafts UA/PT/EN only. Sending is the owner's «Надіслати» → queueSend to one chosen chat. */
-export async function draftAnnouncement(db: DB, ai: AiClient, bakeId: number, today: string) {
-  const { mustBake, bakeSummary } = await import('./bakes.ts');
-  const b = mustBake(db, bakeId);
-  if (b.mode !== 'slices') throw new DomainError('not_slices', 'Оголошення — лише для продажу шматочками', 409);
-  if (b.status !== 'open' || b.due_date < today) throw new DomainError('bake_closed', 'Цей продаж уже закрито', 409);
-  const sum = bakeSummary(db, b);
-  return ai.announce({ cakeName: b.cake_name, sliceG: b.slice_g, pricePerKgEur: b.kg_price_cents / 100, dueDate: b.due_date,
-    window: b.due_time_end ? `${b.due_time}–${b.due_time_end}` : b.due_time, freeSlices: Math.max(0, sum.freeSlices - b.reserve_slices) });
-}

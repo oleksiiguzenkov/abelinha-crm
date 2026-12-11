@@ -35,6 +35,8 @@ export interface Quote {
   ovenClientCents: number;
   priceCents: number;
   prepayCents: number;
+  /** the share asked as prepayment; missing in old snapshots (then the setting) */
+  prepayPct?: number;
   ingredients: IngredientCost[];
   ingredientsCents: number;
   packagingCostCents: number;
@@ -100,7 +102,7 @@ export function quote(i: QuoteInput): Quote {
   return {
     factor, baseCents, packagingCents: i.packagingCents, decorCents: i.decorCents,
     ovenMinutes, ovenKwh: kwh, ovenCostCents, ovenClientCents, priceCents,
-    prepayCents: Math.round((priceCents * s.prepayPct) / 100),
+    prepayCents: Math.round((priceCents * s.prepayPct) / 100), prepayPct: s.prepayPct,
     ingredients, ingredientsCents, packagingCostCents: i.packagingCostCents, decorCostCents,
     costCents, costIncomplete: missing.length > 0, missing, profitCents,
     marginPct: priceCents > 0 ? (profitCents / priceCents) * 100 : 0,

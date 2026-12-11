@@ -40,7 +40,7 @@ export function shoppingList(db: DB, from: string, to: string): ShopList {
       if (!it.orders.includes(o.id)) it.orders.push(o.id);
     }
   }
-  // shared and slice bakes: products once for the whole cake (A111)
+  // merged cakes: products once for the whole cake (A111)
   const bakes = db.prepare(`SELECT * FROM bakes WHERE mode != 'single' AND status = 'open' AND due_date BETWEEN ? AND ?`).all(from, to) as Bake[];
   for (const b of bakes) {
     for (const ing of bakeOnlyQuote(db, b, s).ingredients) {

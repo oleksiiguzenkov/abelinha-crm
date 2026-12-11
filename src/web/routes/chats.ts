@@ -5,7 +5,7 @@ import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, menu, chipRadios, type FieldErr } from '../ui.ts';
 import { chatById, chatMessages, setHidden, otherChats, chatAllowsAi, type Chat } from '../../domain/sync.ts';
-import { openProposals, getProposal, type Proposal } from '../../domain/proposals.ts';
+import { openProposals, getProposal, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
 import { draftReply, voiceReply, clientLang, LANGS } from '../../domain/reply.ts';
 import { queueSend } from '../../domain/outbox.ts';
 import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
@@ -54,14 +54,14 @@ ${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочита
 
   const propCard = (p: Proposal) => {
     const a = JSON.parse(p.payload) as AgreementT;
-    const label = p.kind === 'change' ? 'Клієнт хоче змінити замовлення' : p.kind === 'paid' ? 'Клієнт пише, що оплатив(ла)' : p.kind === 'slice' ? `Запит: ${a.slices} шм. до розпродажу` : p.kind === 'maybe_existing' ? 'Можливо, це вже замовлення' : 'ШІ знайшов домовленість';
-    const primary = p.kind === 'slice' && p.bake_id ? button('Додати до розпродажу', { href: `/bakes/${p.bake_id}`, kind: 'primary', sm: true })
-      : p.kind === 'paid' && p.order_id ? button('Записати оплату', { href: `/orders/${p.order_id}`, kind: 'primary', sm: true })
+    const label = p.kind === 'change' ? 'Клієнт хоче змінити замовлення' : p.kind === 'paid' ? 'Клієнт пише, що оплатив(ла)' : p.kind === 'maybe_existing' ? 'Можливо, це вже замовлення' : 'ШІ знайшов домовленість';
+    const hint = proposalMergeHint(db, p);
+    const primary = p.kind === 'paid' && p.order_id ? button('Записати оплату', { href: `/orders/${p.order_id}`, kind: 'primary', sm: true })
       : button(p.kind === 'change' ? 'Переглянути зміну' : 'Створити замовлення', { href: `/proposals/${p.id}`, kind: 'primary', sm: true });
     return html`<div class="card pad ai stack" role="region" aria-label="${label}"><span class="label">${icon('spark', 16)} ${label}</span>
 <strong>${a.cakeName}${a.weightKg ? ` · ${String(a.weightKg).replace('.', ',')} кг` : ''}${a.dueDate ? ` · ${ukDayShort(a.dueDate)}` : ''}</strong>
 ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>` : ''}
-<div class="hstack">${primary}${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не замовлення', { sm: true, kind: 'ghost' })}</div></div>`;
+<div class="hstack wrap">${primary}${hint ? button(`Обʼєднати з #${hint.id}`, { href: `/proposals/${p.id}?merge=${hint.id}`, sm: true }) : ''}${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не замовлення', { sm: true, kind: 'ghost' })}</div></div>`;
   };
 
   const chatPage = (req: Req, reply: Rep, id: number, o: { draft?: Draft; errors?: FieldErr[]; status?: number; text?: string } = {}) => {

@@ -49,10 +49,10 @@ export function registerAnalytics(app: FastifyInstance, ctx: Ctx) {
 <div class="stat"><span class="label">Замовлень</span><strong>${t.orders}</strong></div>
 <div class="stat"><span class="label">Середній чек</span><strong>${eur(t.avg)}</strong></div>
 <div class="stat"><span class="label">Продано, вага</span><strong>${kg(t.grams)}</strong></div></div>
-<div class="card pad lines">${moneyLine('Прибуток із замовлень', t.profit)}${moneyLine('Доставка і збори (онлайн-закупи)', -t.fees)}${moneyLine('Чистий прибуток', t.net, { total: true })}${t.unsold ? moneyLine('Непродані шматочки (втрачена виручка)', t.unsold) : ''}${moneyLine('Електрика духовки', t.oven)}</div>
+<div class="card pad lines">${moneyLine('Прибуток із замовлень', t.profit)}${moneyLine('Доставка і збори (онлайн-закупи)', -t.fees)}${moneyLine('Чистий прибуток', t.net, { total: true })}${moneyLine('Електрика духовки', t.oven)}</div>
 ${t.estimated || t.incomplete ? html`<p class="small muted">${t.estimated ? `${t.estimated} замовлень ще не закрито — суми орієнтовні. ` : ''}${t.incomplete ? `${t.incomplete} без повних цін продуктів.` : ''}</p>` : ''}
 ${section('Виручка і собівартість, 6 місяців', barChart(a.byMonth.map((m) => ({ label: mLabel(m.month), a: m.revenue, b: m.cost })), 'Виручка', 'Собівартість'))}
-${section('Прибуток на 1 кг', hbars([...a.cakes].filter((c) => c.grams).sort((x, z) => z.profitPerKg - x.profitPerKg).map((c) => ({ label: `${c.name}${c.format === 'slices' ? ' (шматочки)' : ''}`, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
+${section('Прибуток на 1 кг', hbars([...a.cakes].filter((c) => c.grams).sort((x, z) => z.profitPerKg - x.profitPerKg).map((c) => ({ label: c.name, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
 <p class="small muted">Податки не враховано.</p>`;
     } else if (tab === 'money') {
       content = html`<div class="card pad scroll-x"><table class="table"><caption class="sr-only">Гроші за період</caption><tbody><tr><th scope="row">Виручка</th><td class="num">${eur(t.revenue)}</td></tr><tr><th scope="row">Собівартість</th><td class="num">${eur(t.cost)}</td></tr><tr><th scope="row">Доставка і збори</th><td class="num">${eur(t.fees)}</td></tr><tr><th scope="row">Чистий прибуток</th><td class="num">${eur(t.net)}</td></tr></tbody></table></div>
@@ -63,9 +63,9 @@ ${a.hints.length ? section('Варто підняти ціну', html`<ul class=
 ${section('Прогноз', html`<p>${mLabel(a.forecast.month)}: підтверджено ${eur(a.forecast.confirmed)} (${a.forecast.confirmedOrders} зам.), звичайний темп ≈ ${eur(a.forecast.pace)}.</p>`)}`;
     } else if (tab === 'cakes') {
       const cakes = [...a.cakes].sort((x, z) => z.profit - x.profit);
-      content = html`${cakes.length ? html`<div class="card pad scroll-x"><table class="table"><caption class="sr-only">Торти за прибутком</caption><thead><tr><th scope="col">Торт</th><th scope="col">Формат</th><th scope="col">Зам.</th><th scope="col">Вага</th><th scope="col">Прибуток</th><th scope="col">€/кг</th><th scope="col">€/год</th><th scope="col">Непродано</th></tr></thead>
-<tbody>${cakes.map((c) => html`<tr><th scope="row">${c.name}</th><td>${c.format === 'slices' ? chip('шматочки') : 'цілий'}</td><td class="num">${c.orders}</td><td class="num">${kg(c.grams)}</td><td class="num">${eur(c.profit)}</td><td class="num">${eur(c.profitPerKg)}</td><td class="num">${eur(c.profitPerHour)}</td><td class="num">${c.unsold ? eur(c.unsold) : '—'}</td></tr>`)}</tbody></table></div>` : empty('Немає даних', 'Тут зʼявиться прибутковість тортів.')}
-${section('Прибуток на кг', hbars(cakes.filter((c) => c.grams).map((c) => ({ label: `${c.name}${c.format === 'slices' ? ' (шматочки)' : ''}`, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
+      content = html`${cakes.length ? html`<div class="card pad scroll-x"><table class="table"><caption class="sr-only">Торти за прибутком</caption><thead><tr><th scope="col">Торт</th><th scope="col">Зам.</th><th scope="col">Вага</th><th scope="col">Прибуток</th><th scope="col">€/кг</th><th scope="col">€/год</th></tr></thead>
+<tbody>${cakes.map((c) => html`<tr><th scope="row">${c.name}</th><td class="num">${c.orders}</td><td class="num">${kg(c.grams)}</td><td class="num">${eur(c.profit)}</td><td class="num">${eur(c.profitPerKg)}</td><td class="num">${eur(c.profitPerHour)}</td></tr>`)}</tbody></table></div>` : empty('Немає даних', 'Тут зʼявиться прибутковість тортів.')}
+${section('Прибуток на кг', hbars(cakes.filter((c) => c.grams).map((c) => ({ label: c.name, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
 ${section('Вага замовлень', hbars(a.buckets.map((b) => ({ label: b.label, v: b.n, text: String(b.n) }))))}
 <div class="card pad lines">${moneyLine('Декор, 6 міс.', a.shares.decor, { sub: pct(a.shares.decorPct) })}${moneyLine('Упаковка, 6 міс.', a.shares.packaging, { sub: pct(a.shares.packagingPct) })}</div>
 ${a.weight.n ? html`<p class="small">Реальна вага в середньому ${a.weight.avgDiffPct >= 0 ? 'більша' : 'менша'} на ${pct(Math.abs(a.weight.avgDiffPct), 1)} · ${eur(a.weight.extraPerOrder, { sign: true })} на замовлення (${a.weight.n} зважених).</p>` : ''}`;

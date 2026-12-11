@@ -28,7 +28,9 @@ export interface Order {
   cancel_kind: string | null; refund_cents: number | null; cancelled_at: number | null; cancel_month: string | null; spent_cents: number;
   closed_at: number | null; created_at: number; updated_at: number; version: number; source: string; form_token: string | null;
   proposal_id: number | null; reference_media: string; anonymized: number; weight_asks: number; message_flag: string | null;
-  bake_id: number | null; sale_kind: 'whole' | 'weight' | 'slices'; slices: number | null; oven_surcharge: number;
+  bake_id: number | null; sale_kind: 'whole' | 'weight'; oven_surcharge: number;
+  /** 1 = the full price is asked as prepayment (a former slice line keeps what it was quoted, migration 10) */
+  prepay_full: number;
 }
 
 export interface OrderInput {
@@ -67,8 +69,8 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
   if (cake.archived && (ctx.creating || ctx.currentCakeId !== i.cakeId)) throw new DomainError('cake_archived', 'Цей торт в архіві', 409, 'cakeId');
   if (cake.unit === 'kg') {
-    // a whole order weighs at least 200 g, no upper limit (owner, 2026-12-11); slice and shared-cake lines
-    // only need a positive weight; an unchanged old weight on an update stays allowed
+    // an order weighs at least 200 g and at most the 1000 kg technical cap; a line of a merged cake
+    // only needs a positive weight; an unchanged old weight on an update stays allowed
     const g = i.weightG as number;
     const min = ctx.partOfBake || (!ctx.creating && g === ctx.currentWeightG) ? 1 : MIN_ORDER_WEIGHT_G;
     if (!Number.isSafeInteger(g)) throw new DomainError('weight', 'Перевірте вагу — напр. 1,5', 400, 'weight');
@@ -112,11 +114,16 @@ export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weight
   if (o.status === 'closed' && o.snapshot) return JSON.parse(o.snapshot).quote as Quote;
   const s = settings ?? getSettings(db);
   if (o.bake_id && bakeMode(db, o.bake_id) !== 'single') return lineQuote(o, s, loadRecipe(db, o.cake_id));
-  return quote({
+  return withPrepay(o, quote({
     unit: o.unit, weightG: opts.weightG ?? o.real_weight_g ?? o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents,
     packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents, decorCents: o.decor_cents,
     decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe: loadRecipe(db, o.cake_id), settings: s,
-  });
+  }));
+}
+
+/** An order quoted with full prepayment keeps it, whatever the % setting is now. */
+function withPrepay(o: Order, q: Quote): Quote {
+  return o.prepay_full === 1 ? { ...q, prepayCents: q.priceCents, prepayPct: 100 } : q;
 }
 
 export function bakeMode(db: DB, bakeId: number): string | undefined {
@@ -128,21 +135,14 @@ export function weightPriceCents(grams: number, kgPriceCents: number): number {
   return Math.round((grams * kgPriceCents) / 1000);
 }
 
-/** A client line on a shared bake (A111): its own price; product, oven and slice-container cost belong to the bake. */
+/** A client line on a merged bake (A111): its own price; product and oven cost belong to the bake. */
 export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
   const q = quote({
     unit: o.unit, weightG: o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents, packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents,
     decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe, settings: s,
   });
   const own = o.packaging_cost_cents + (q.decorCostCents ?? 0);
-  if (o.sale_kind === 'slices') {
-    // by weight only (request 3): N slices × slice g at the sale's €/kg, rounded once; the weigh-in never changes it
-    const price = weightPriceCents(o.weight_g ?? 0, o.unit_price_cents);
-    return { ...q, baseCents: price, packagingCents: 0, decorCents: 0, ovenClientCents: 0, ovenCostCents: 0, ovenKwh: 0, priceCents: price,
-      prepayCents: s.slicePrepayFull ? price : Math.round((price * s.prepayPct) / 100), ingredients: [], ingredientsCents: 0, costCents: 0, costIncomplete: false, missing: [],
-      packagingCostCents: 0, decorCostCents: 0, profitCents: price, marginPct: price ? 100 : 0, workMinutes: 0 };
-  }
-  return { ...q, ovenCostCents: 0, ovenKwh: 0, ingredients: [], ingredientsCents: 0, costCents: own, costIncomplete: false, missing: [],
+  return { ...withPrepay(o, q), ovenCostCents: 0, ovenKwh: 0, ingredients: [], ingredientsCents: 0, costCents: own, costIncomplete: false, missing: [],
     profitCents: q.priceCents - own, marginPct: q.priceCents ? ((q.priceCents - own) * 100) / q.priceCents : 0, workMinutes: 0 };
 }
 
@@ -167,16 +167,14 @@ function packagingCost(s: Settings, i: OrderInput): number {
 
 export interface CreateResult { id: number; existed: boolean; loadWarning: string | null }
 
-export interface Attach { bakeId: number; saleKind: 'weight' | 'slices'; slices?: number | null; unitPriceCents?: number }
-
-export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: string | null; source?: 'manual' | 'ai'; proposalId?: number | null; expectedPriceCents?: number | null; attach?: Attach }): CreateResult {
+export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: string | null; source?: 'manual' | 'ai'; proposalId?: number | null; expectedPriceCents?: number | null }): CreateResult {
   return tx(db, () => {
     if (ctx.formToken) {
       const ex = db.prepare('SELECT id FROM orders WHERE form_token = ?').get(ctx.formToken) as { id: number } | undefined;
       if (ex) return { id: ex.id, existed: true, loadWarning: null };
     }
     const s = ctx.settings ?? getSettings(db);
-    validateOrderInput(db, i, { ...ctx, settings: s, creating: true, partOfBake: !!ctx.attach });
+    validateOrderInput(db, i, { ...ctx, settings: s, creating: true });
     const cake = getCake(db, i.cakeId)!;
     if (ctx.expectedPriceCents !== undefined && ctx.expectedPriceCents !== null) {
       const q = previewQuote(db, i, s);
@@ -194,20 +192,19 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
     if (!clientId && i.clientName) clientId = createClient(db, cleanText(i.clientName, 120, 'clientName'), '', ctx.now);
     if (clientId && !getClient(db, clientId)) throw new DomainError('client_missing', 'Клієнта не знайдено', 409);
     const decorCost = i.decorCostCents ?? Math.round(((i.decorCents ?? 0) * s.decorCostPct) / 100);
-    const a = ctx.attach;
-    const bakeId = a ? a.bakeId : Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, slice_g, created_at, updated_at)
-      VALUES (?,?,?,'single',?,?,?,?,?,?,?,?)`).run(cake.id, cake.name, cake.unit, cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null,
-      i.dueDate, i.dueTime, i.ovenMinutes ?? null, s.sliceGDefault, ctx.now, ctx.now).lastInsertRowid);
+    const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, created_at, updated_at)
+      VALUES (?,?,?,'single',?,?,?,?,?,?,?)`).run(cake.id, cake.name, cake.unit, cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null,
+      i.dueDate, i.dueTime, i.ovenMinutes ?? null, ctx.now, ctx.now).lastInsertRowid);
     const r = db.prepare(`INSERT INTO orders(client_id, chat_id, channel, cake_id, cake_name, cake_photo, unit, weight_g, qty, unit_price_cents,
         packaging_label, packaging_cents, packaging_cost_cents, decor_label, decor_cents, decor_cost_cents, oven_minutes, due_date, due_time,
-        recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id, sale_kind, slices)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?)`).run(
+        recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?)`).run(
       clientId, i.chatId ?? null, channel, cake.id, cake.name, cakePhoto(cake.photo_url), cake.unit,
-      cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, a?.unitPriceCents ?? cake.price_cents,
+      cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, cake.price_cents,
       cleanText(i.packagingLabel, 60, 'packagingLabel'), i.packagingCents ?? 0, packagingCost(s, i), cleanText(i.decorLabel, 200, 'decorLabel'),
       i.decorCents ?? 0, decorCost, i.ovenMinutes ?? null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
       cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
-      bakeId, a ? a.saleKind : 'whole', a?.slices ?? null);
+      bakeId);
     const id = Number(r.lastInsertRowid);
     event(db, id, ctx.now, 'created', ctx.source === 'ai' ? 'створено з чату. ШІ знайшов домовленість, ви підтвердили.' : 'створено вручну.');
     if (i.chatId) {
@@ -249,7 +246,7 @@ export function syncBake(db: DB, o: Order, before: Order | null, now: number): v
       .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, o.due_time, o.oven_minutes, st, o.final_cost_cents, o.snapshot, o.closed_at, now, b.id);
     return;
   }
-  if (before && o.sale_kind !== 'slices' && (o.weight_g ?? 0) !== (before.weight_g ?? 0)) {
+  if (before && (o.weight_g ?? 0) !== (before.weight_g ?? 0)) {
     db.prepare('UPDATE bakes SET weight_g = COALESCE(weight_g, 0) + ?, updated_at = ?, version = version + 1 WHERE id = ?').run((o.weight_g ?? 0) - (before.weight_g ?? 0), now, b.id);
   }
   if (b.mode === 'shared') {
@@ -377,8 +374,8 @@ export function deleteOrder(db: DB, id: number, version: number): void {
     db.prepare("UPDATE proposals SET status = 'dismissed', order_id = NULL WHERE order_id = ?").run(id);
     db.prepare("UPDATE proposals SET status = 'dismissed' WHERE id = ?").run(o.proposal_id);
     db.prepare('DELETE FROM orders WHERE id = ?').run(id);
-    // the bake goes with its last line unless it is a running slice sale (A106)
-    if (o.bake_id) db.prepare("DELETE FROM bakes WHERE id = ? AND mode != 'slices' AND NOT EXISTS (SELECT 1 FROM orders WHERE bake_id = ?)").run(o.bake_id, o.bake_id);
+    // the bake goes with its last line (A106)
+    if (o.bake_id) db.prepare('DELETE FROM bakes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM orders WHERE bake_id = ?)').run(o.bake_id, o.bake_id);
   });
 }
 

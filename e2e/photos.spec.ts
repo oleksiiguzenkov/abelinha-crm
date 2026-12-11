@@ -96,12 +96,7 @@ test('design shots', async ({ page }) => {
   await expect(page.locator('#photo img.thumb.prod')).toBeVisible();
   const shots: [string, string, (p: Page) => Promise<void>][] = [
     ['product', url, async (p) => { await p.locator('#photo').getByText(/Це не той товар/).click(); }],
-    ['slice-new', '/bakes/new', async (p) => {
-      const v = await p.locator('select[name=cakeId] option', { hasText: 'Наполеон класичний' }).getAttribute('value');
-      await p.locator('#cake').selectOption(v!);
-      await p.locator('label', { hasText: '250 г' }).click();
-      await expect(p.locator('#slice-price-note')).toContainText(/35,00\s€\/кг × 250 г = 8,75\s€ за шматочок/);
-    }],
+    ['merge', '/bakes/merge', async () => {}],
     ['settings', '/more/settings', async (p) => { await p.locator('#f-modelFast').scrollIntoViewIfNeeded(); }],
     ['connections', '/more/connections#lidl-site', async () => {}],
   ];

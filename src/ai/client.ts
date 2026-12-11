@@ -4,8 +4,7 @@ import type { DB } from '../db/index.ts';
 import { recordUsage, type Task } from './budget.ts';
 
 export const Agreement = z.object({
-  kind: z.enum(['none', 'new_order', 'change', 'paid', 'slices']),
-  slices: z.number().int().nullable(),
+  kind: z.enum(['none', 'new_order', 'change', 'paid']),
   cakeName: z.string(),
   cakeId: z.number().int().nullable(),
   weightKg: z.number().nullable(),
@@ -24,15 +23,6 @@ export const Agreement = z.object({
   clientLang: z.string(),
 });
 export type AgreementT = z.infer<typeof Agreement>;
-export const AnnounceOut = z.object({ uk: z.string(), pt: z.string(), en: z.string() });
-export type AnnounceT = z.infer<typeof AnnounceOut>;
-/** Slices are priced by weight only (request 3): the announcement gets €/kg and the slice weight, never a slice price. */
-export interface AnnounceInput { cakeName: string; sliceG: number; pricePerKgEur: number; dueDate: string; window: string; freeSlices: number }
-/** "200 г — 7,00 €": the price of one slice weight at €/kg, computed by weight. */
-export function sliceWeightPrice(sliceG: number, pricePerKgEur: number): string {
-  return (Math.round(sliceG * pricePerKgEur * 100 / 1000) / 100).toFixed(2).replace('.', ',');
-}
-
 export const ReplyOut = z.object({ text: z.string(), translationUk: z.string(), lang: z.string() });
 export type ReplyT = z.infer<typeof ReplyOut>;
 export const TranslateOut = z.object({ text: z.string(), backUk: z.string() });
@@ -59,7 +49,7 @@ export const RecipesOut = z.object({
 export type RecipesT = z.infer<typeof RecipesOut>;
 
 export interface ChatLine { dir: 'in' | 'out'; text: string; at: string }
-export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string }[]; linkedOrder: string | null; negatives: string[]; today: string; history: boolean; sliceSales?: string[] }
+export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string }[]; linkedOrder: string | null; negatives: string[]; today: string; history: boolean }
 export interface ReplyInput { lines: ChatLine[]; lang: string; tone: 'normal' | 'warmer' | 'shorter'; variant: number; clientName: string; orderSummary: string | null; intent?: string }
 
 export interface AiClient {
@@ -69,12 +59,11 @@ export interface AiClient {
   receipt(file: Buffer, mime: string, products: { id: number; name: string }[]): Promise<ReceiptT>;
   recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT>;
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
-  announce(i: AnnounceInput): Promise<AnnounceT>;
 }
 
 
 // ---------- deterministic fake (tests, local demo). Never used in production (config forbids fakes there).
-const NONE: AgreementT = { kind: 'none', slices: null, cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
+const NONE: AgreementT = { kind: 'none', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
 
 export class FakeAi implements AiClient {
   calls: { task: string; input: unknown }[] = [];
@@ -97,12 +86,10 @@ export class FakeAi implements AiClient {
     const box = /caixa|box|коробк/i.test(all);
     const clientLast = [...i.lines].reverse().find((l) => l.dir === 'in')?.text ?? '';
     if (i.negatives.some((n) => n && all.includes(n))) return NONE;
-    const sl = /(\d+)\s*(шматоч\w*|fatias?|slices?|pedaços?)/iu.exec(clientLast);
-    if (sl && i.sliceSales?.length) return { ...NONE, kind: 'slices', slices: Number(sl[1]), cakeName: cake?.name ?? '', cakeId: cake?.id ?? null, quote: clientLast, quoteUk: `[uk] ${clientLast}`, ownerAgreed: false };
     if (!agreed || !cake) return NONE;
     const isChange = i.linkedOrder !== null && /mudar|change|instead|змін|em vez/i.test(clientLast);
     return {
-      kind: isChange ? 'change' : 'new_order', slices: null, cakeName: cake.name, cakeId: cake.id, weightKg: w ? Number(w[1].replace(',', '.')) : null, qty: null,
+      kind: isChange ? 'change' : 'new_order', cakeName: cake.name, cakeId: cake.id, weightKg: w ? Number(w[1].replace(',', '.')) : null, qty: null,
       packagingLabel: box ? 'Коробка' : '', packagingEur: box ? 4 : null, decorLabel: decor ? 'декор' : '', decorEur: decor ? Number(decor[1]) : null,
       dueDate: d ? d[1] : null, dueTime: t ? t[1].padStart(5, '0') : null, recipient: '', quote: clientLast, quoteUk: `[uk] ${clientLast}`,
       separateFromLinked: /outro|another|ще один|mais um/i.test(clientLast), ownerAgreed: true, clientLang: /[ãçõé]|obrigad|bolo/i.test(all) ? 'pt' : 'en',
@@ -148,14 +135,6 @@ export class FakeAi implements AiClient {
     }
     if (!ings.length) return { recipes: [] };
     return { recipes: [{ cakeName: cake?.name ?? title, cakeId: cake?.id ?? null, summary: title, bakeMinPerKg: 45, assemblyMinPerKg: 30, steps: ['Крок 1'], ingredients: ings }] };
-  }
-  async announce(i: AnnounceInput) {
-    this.use('reply', i);
-    const p = sliceWeightPrice(i.sliceG, i.pricePerKgEur);
-    const kgp = i.pricePerKgEur.toFixed(2).replace('.', ',');
-    return { uk: `${i.cakeName} шматочками! ${kgp} €/кг: ${i.sliceG} г — ${p} €. Видача ${i.dueDate} ${i.window}. Пишіть, скільки шматочків відкласти.`,
-      pt: `${i.cakeName} à fatia! ${kgp} €/kg: ${i.sliceG} g — ${p} €. Levantamento ${i.dueDate} ${i.window}. Diga quantas fatias quer reservar.`,
-      en: `${i.cakeName} by the slice! ${kgp} €/kg: ${i.sliceG} g — ${p} €. Pick-up ${i.dueDate} ${i.window}. Tell us how many slices to save.` };
   }
   async transcribe(_a: Buffer, _m: string, lang?: string) { this.use('stt', lang); return { text: lang === 'uk' ? 'Дякую, торт буде готовий у суботу' : 'Queria um bolo de 2 kg', seconds: 5 }; }
 }

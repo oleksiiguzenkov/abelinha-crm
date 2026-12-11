@@ -116,25 +116,21 @@ test('same_name_two_clients', () => {
   assert.ok(cakeId(db, 'medovyk-chay'));
 });
 
-test('slices_format_and_unsold', async () => {
-  const { createSliceBake, addSliceLine, mergeOrders, bakeSummary, mustBake } = await import('../src/domain/bakes.ts');
+test('analytics_shared_bake_once', async () => {
+  const { mergeOrders, bakeSummary, mustBake } = await import('../src/domain/bakes.ts');
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const whole = mk(db, cake, 1000, '2026-12-14');
-  const sale = createSliceBake(db, { cakeId: cake, weightG: 2400, dueDate: '2026-12-19', dueTime: '12:00' }, ctx);
-  addSliceLine(db, sale, { slices: 5 }, ctx); addSliceLine(db, sale, { slices: 3 }, ctx);
-  const a = mk(db, cake, 1000, '2026-12-20'); const b = mk(db, cake, 1000, '2026-12-20');
-  const merged = mergeOrders(db, [a, b], { mode: 'shared' }, ctx).bakeId;
+  const a = mk(db, cake, 1000, '2026-12-20'); const b = mk(db, cake, 300, '2026-12-20');
+  const merged = mergeOrders(db, [a, b], ctx).bakeId;
   const t = monthTotals(db, '2026-12');
-  const sumSale = bakeSummary(db, mustBake(db, sale)); const sumMerged = bakeSummary(db, mustBake(db, merged));
+  const sumMerged = bakeSummary(db, mustBake(db, merged));
   const qWhole = orderQuote(db, getOrder(db, whole)!);
-  assert.equal(t.orders, 5, 'every client line counts as an order');
-  assert.equal(t.revenue, qWhole.priceCents + sumSale.revenueCents + sumMerged.revenueCents);
-  assert.equal(t.cost, qWhole.costCents + sumSale.costCents + sumMerged.costCents, 'bake cost once');
-  assert.equal(sumSale.revenueCents, 8 * 700);
-  assert.equal(t.unsold, 4 * 700, 'unsold slices shown separately');
-  assert.equal(t.grams, 1000 + 2400 + 2000);
+  assert.equal(t.orders, 3, 'every client order counts as an order');
+  assert.equal(t.revenue, qWhole.priceCents + sumMerged.revenueCents);
+  assert.equal(t.cost, qWhole.costCents + sumMerged.costCents, 'the merged cake cost once');
+  assert.equal(t.grams, 1000 + 1300);
+  assert.equal('unsold' in t, false);
   const cakes = analytics(db, 'month', TODAY).cakes.filter((c) => c.cakeId === cake);
-  assert.deepEqual(cakes.map((c) => c.format).sort(), ['slices', 'whole']);
-  const sl = cakes.find((c) => c.format === 'slices')!;
-  assert.equal(sl.revenue, 8 * 700); assert.equal(sl.unsold, 4 * 700);
+  assert.equal(cakes.length, 1, 'one row per cake, no separate format');
+  assert.equal('format' in cakes[0], false);
 });

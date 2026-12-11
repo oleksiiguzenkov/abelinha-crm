@@ -105,20 +105,6 @@
     }
   });
 
-  // Slice sale form: the price note follows the chosen cake and slice size (price is only by weight).
-  const note = document.getElementById('slice-price-note');
-  const noteForm = note && note.closest('form');
-  if (noteForm) {
-    const eur = (c) => (c / 100).toFixed(2).replace('.', ',') + '\u00a0€';
-    const upd = () => {
-      const o = noteForm.querySelector('select[name=cakeId] option:checked');
-      const kg = o && Number(o.getAttribute('data-kg'));
-      const g = Number((noteForm.querySelector('input[name=sliceG]:checked') || {}).value || 0);
-      if (kg && g) note.textContent = `Ціна — лише за вагу: ${eur(kg)}/кг × ${g} г = ${eur(Math.round(kg * g / 1000))} за шматочок.`;
-    };
-    noteForm.addEventListener('change', upd);
-  }
-
   // Order form: the price block recalculates live on the server (debounced POST, the older request aborted);
   // the weight / quantity field follows the chosen cake's unit. Without JS the server renders both on submit.
   const qf = $('form[data-quote-url]');

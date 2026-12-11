@@ -53,7 +53,7 @@ test('migration6_slices_to_kg', () => {
   const line = db.prepare(`INSERT INTO orders(id, cake_id, cake_name, unit, weight_g, unit_price_cents, due_date, due_time, status, created_at, updated_at, bake_id, sale_kind, slices)
     VALUES (?, 1, 'Наполеон', 'kg', ?, ?, '2026-12-19', '12:00', 'new', 0, 0, ?, ?, ?)`);
   line.run(1, 400, 700, 1, 'slices', 2); line.run(2, 450, 550, 2, 'slices', 3); line.run(3, 1500, 3500, 3, 'whole', null);
-  migrate(db);
+  db.exec(MIGRATIONS[5]); // up to version 6 only: migration 10 removes these columns
   const kgOf = (id: number) => (db.prepare('SELECT kg_price_cents k FROM bakes WHERE id = ?').get(id) as { k: number }).k;
   assert.deepEqual([kgOf(1), Math.round(kgOf(2)), kgOf(3)], [3500, 3667, 3500]);
   assert.ok(Math.abs(kgOf(2) - 550000 / 150) < 1e-9, 'the €/kg of a past sale keeps sub-cent precision');
@@ -80,7 +80,7 @@ test('migration6_keeps_past_slice_totals', async () => {
     [1, 20, 350, 'new', 1, 150], [2, 100, 101, 'closed', 2, 150], [3, 7, 350, 'cancelled', 1, 150], [4, 3, 333, 'prepaid', 3, 200], [5, 1, 101, 'closed', 2, 150],
   ];
   for (const [id, n, unit, st, b, g] of cases) line.run(id, n * g, unit, st, st === 'closed' ? n * unit : null, b, n);
-  migrate(db);
+  db.exec(MIGRATIONS[5]); // up to version 6 only
   const s = getSettings(db);
   for (const [id, n, unit] of cases) {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as import('../src/domain/orders.ts').Order;
@@ -90,6 +90,88 @@ test('migration6_keeps_past_slice_totals', async () => {
   // a new line on the migrated open sale costs exactly the old slice price per slice
   const kgp = (db.prepare('SELECT kg_price_cents k FROM bakes WHERE id = 1').get() as { k: number }).k;
   assert.equal(Math.round(3 * 150 * kgp / 1000), 1050);
+});
+
+test('migration10_removes_slices', async () => {
+  const { lineQuote } = await import('../src/domain/orders.ts');
+  const { bakeSummary, mustBake } = await import('../src/domain/bakes.ts');
+  const db = dbAt(9);
+  db.prepare("INSERT INTO cakes(id, slug, name, unit, price_cents, created_at) VALUES (1, 'nap', 'Наполеон', 'kg', 3500, 0)").run();
+  db.prepare("INSERT OR IGNORE INTO channels(id) VALUES ('whatsapp')").run();
+  db.prepare("INSERT INTO chats(id, channel, external_id, title) VALUES (1, 'whatsapp', 'x', 'Rita')").run();
+  const bake = db.prepare(`INSERT INTO bakes(id, cake_id, cake_name, unit, mode, weight_g, due_date, due_time, slice_g, kg_price_cents, reserve_slices, status, created_at, updated_at)
+    VALUES (?, 1, 'Наполеон', 'kg', ?, 2400, '2026-12-19', '12:00', 200, 3500, 2, ?, 0, 0)`);
+  bake.run(1, 'slices', 'open'); bake.run(2, 'slices', 'open'); bake.run(3, 'slices', 'closed'); bake.run(4, 'single', 'open');
+  const line = db.prepare(`INSERT INTO orders(id, cake_id, cake_name, unit, weight_g, unit_price_cents, due_date, due_time, status, final_price_cents, created_at, updated_at, bake_id, sale_kind, slices)
+    VALUES (?, 1, 'Наполеон', 'kg', ?, 3500, '2026-12-19', '12:00', ?, ?, 0, 0, ?, ?, ?)`);
+  line.run(1, 400, 'new', null, 1, 'slices', 2); line.run(2, 600, 'prepaid', null, 1, 'slices', 3);
+  line.run(3, 200, 'closed', 700, 3, 'slices', 1); line.run(4, 1500, 'new', null, 4, 'whole', null);
+  const prop = db.prepare("INSERT INTO proposals(chat_id, kind, payload, status, fingerprint, created_at, bake_id) VALUES (1, 'slice', '{}', ?, 'f', 0, 1)");
+  prop.run('open'); prop.run('accepted');
+  const put = db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)');
+  put.run('sliceGDefault', '200'); put.run('sliceContainerCents', '30'); put.run('slicePrepayFull', 'true'); put.run('prepayPct', '40');
+  migrate(db);
+  const s = getSettings(db);
+  const o = (id: number) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as import('../src/domain/orders.ts').Order;
+  assert.deepEqual([1, 2, 3].map((id) => o(id).sale_kind), ['weight', 'weight', 'weight']);
+  assert.equal(o(4).sale_kind, 'whole');
+  assert.equal(lineQuote(o(1), s, null).baseCents, 1400, '2 × 200 g at 35 €/kg stays 14,00 €');
+  assert.equal(lineQuote(o(2), s, null).baseCents, 2100);
+  assert.equal(o(3).final_price_cents, 700, 'a closed total is untouched');
+  const mode = (id: number) => db.prepare('SELECT mode, status FROM bakes WHERE id = ?').get(id) as { mode: string; status: string };
+  assert.deepEqual(mode(1), { mode: 'shared', status: 'open' });
+  assert.deepEqual(mode(2), { mode: 'shared', status: 'cancelled' }, 'an empty sale is cancelled');
+  assert.deepEqual(mode(3), { mode: 'shared', status: 'closed' });
+  assert.deepEqual(mode(4), { mode: 'single', status: 'open' });
+  assert.deepEqual((db.prepare('SELECT status FROM proposals ORDER BY id').all() as { status: string }[]).map((r) => r.status), ['dismissed', 'accepted']);
+  const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+  assert.equal(cols('orders').includes('slices'), false);
+  for (const c of ['slice_g', 'reserve_slices', 'kg_price_cents']) assert.equal(cols('bakes').includes(c), false, c);
+  assert.deepEqual((db.prepare("SELECT key FROM settings WHERE key LIKE 'slice%'").all() as unknown[]).length, 0);
+  assert.equal(s.prepayPct, 40, 'other settings stay');
+  assert.equal(s.mergeHintBelowG, 1000);
+  const sum = bakeSummary(db, mustBake(db, 1));
+  assert.equal(sum.revenueCents, 3500); assert.equal(sum.shares.size, 2);
+  assert.equal(migrate(db), 0);
+});
+
+// review F1: the real upgrade order: slice rows exist BEFORE migration 9 flags every open order for the oven surcharge
+test('migration10_real_upgrade_keeps_slice_quotes', async () => {
+  const { orderQuote } = await import('../src/domain/orders.ts');
+  const { unmergeBake } = await import('../src/domain/bakes.ts');
+  type O = import('../src/domain/orders.ts').Order;
+  for (const full of ['true', 'false', null] as const) {
+    const db = dbAt(8);
+    db.prepare("INSERT INTO cakes(id, slug, name, unit, price_cents, created_at) VALUES (1, 'nap', 'Наполеон', 'kg', 3500, 0)").run();
+    const bake = db.prepare(`INSERT INTO bakes(id, cake_id, cake_name, unit, mode, weight_g, due_date, due_time, slice_g, kg_price_cents, reserve_slices, status, created_at, updated_at)
+      VALUES (?, 1, 'Наполеон', 'kg', ?, 2400, '2026-12-19', '12:00', 200, 3500, 0, 'open', 0, 0)`);
+    bake.run(1, 'slices'); bake.run(2, 'single');
+    const line = db.prepare(`INSERT INTO orders(id, cake_id, cake_name, unit, weight_g, unit_price_cents, due_date, due_time, status, prepaid_cents, oven_minutes, created_at, updated_at, bake_id, sale_kind, slices)
+      VALUES (?, 1, 'Наполеон', 'kg', ?, 3500, '2026-12-19', '12:00', ?, ?, 60, 0, 0, ?, ?, ?)`);
+    line.run(1, 400, 'prepaid', 1400, 1, 'slices', 2); // 2 × 200 g, paid in full
+    line.run(2, 600, 'new', 0, 1, 'slices', 3);
+    line.run(3, 1500, 'new', 0, 2, 'whole', null);
+    const put = db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)');
+    put.run('prepayPct', '40'); if (full) put.run('slicePrepayFull', full);
+    migrate(db);
+    const s = getSettings(db);
+    const o = (id: number) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as O;
+    const fullPrepay = full !== 'false';
+    for (const [id, price] of [[1, 1400], [2, 2100]] as const) {
+      const q = orderQuote(db, o(id), s);
+      assert.equal(q.priceCents, price, `${full}: line ${id} keeps its quoted ${price}, no oven surcharge`);
+      assert.equal(q.ovenClientCents, 0);
+      assert.equal(q.prepayCents, fullPrepay ? price : Math.round(price * 0.4), `${full}: line ${id} prepay`);
+      assert.equal(q.prepayPct, fullPrepay ? 100 : 40);
+    }
+    assert.equal(o(3).oven_surcharge, 1, 'an ordinary open order keeps the surcharge it was quoted (migration 9)');
+    assert.ok(orderQuote(db, o(3), s).ovenClientCents > 0);
+    assert.equal(orderQuote(db, o(3), s).prepayPct, 40);
+    // apart again, each line is a single cake and still keeps its price and prepay
+    unmergeBake(db, 1, { now: 1, today: '2026-12-11' });
+    const q1 = orderQuote(db, o(1), s);
+    assert.equal(q1.priceCents, 1400); assert.equal(q1.prepayCents, fullPrepay ? 1400 : 560);
+  }
 });
 
 test('phone_never_plus_zero', () => {

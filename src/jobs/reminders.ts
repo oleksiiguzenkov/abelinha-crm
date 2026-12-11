@@ -27,11 +27,11 @@ export function tick(db: DB, now: number): number {
       }
     }
   }
-  // shared and slice bakes: one weigh-in per physical cake (A112)
+  // merged cakes: one weigh-in per physical cake (A112)
   const bakes = (d: string) => db.prepare("SELECT id, cake_name, due_date, mode FROM bakes WHERE mode != 'single' AND status = 'open' AND unit = 'kg' AND due_date = ?").all(d) as BakeRow[];
   if (now >= zonedToUtc(today, s.weightPushTime)) {
     for (const b of bakes(today)) {
-      if (notify(db, { dedupe: `bakeweight:${b.id}:1`, kind: 'weight', title: `${b.cake_name}${b.mode === 'slices' ? ' шматочками' : ''}: скільки важив торт?`, body: 'Зважте, щоб порахувати собівартість і шматочки.', link: `/bakes/${b.id}` }, now)) {
+      if (notify(db, { dedupe: `bakeweight:${b.id}:1`, kind: 'weight', title: `${b.cake_name} (спільний): скільки важив торт?`, body: 'Зважте, щоб порахувати собівартість кожного замовлення.', link: `/bakes/${b.id}` }, now)) {
         db.prepare('UPDATE bakes SET weight_asks = weight_asks + 1 WHERE id = ?').run(b.id); n++;
       }
     }
@@ -80,7 +80,7 @@ export function waitingWeight(db: DB, now: number) {
 
 export { eur };
 
-/** Shared/slice bakes waiting for the weigh-in. */
+/** Merged cakes waiting for the weigh-in. */
 export function waitingBakes(db: DB, now: number) {
   const s = getSettings(db);
   const today = localDate(now);

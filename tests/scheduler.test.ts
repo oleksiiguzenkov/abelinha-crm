@@ -104,21 +104,21 @@ test('reminders_once', () => {
   assert.deepEqual(all, [{ kind: 'anniversary', n: 1 }, { kind: 'prepay', n: 2 }, { kind: 'today', n: 1 }, { kind: 'weight', n: 1 }]);
 });
 
-test('weight_push_per_bake', async () => {
-  const { mergeOrders, createSliceBake, addSliceLine } = await import('../src/domain/bakes.ts');
+test('bake_weigh_in_reminder', async () => {
+  const { mergeOrders } = await import('../src/domain/bakes.ts');
   const { waitingBakes } = await import('../src/jobs/reminders.ts');
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const ctx = { now: NOW, today: TODAY };
   const mk = (g: number) => createOrder(db, { cakeId: cake, weightG: g, dueDate: TODAY, dueTime: '15:00', clientName: 'Olena' }, ctx).id;
-  const { bakeId } = mergeOrders(db, [mk(1000), mk(1200), mk(800)], { mode: 'shared' }, ctx);
-  const sale = createSliceBake(db, { cakeId: cake, weightG: 2400, dueDate: TODAY, dueTime: '12:00' }, ctx);
-  addSliceLine(db, sale, { slices: 4 }, ctx); addSliceLine(db, sale, { slices: 2 }, ctx);
+  const { bakeId } = mergeOrders(db, [mk(1000), mk(300), mk(800)], ctx);
   tick(db, at(TODAY, '20:00'));
-  assert.deepEqual(kinds(db, 'weight').sort(), [`bakeweight:${bakeId}:1`, `bakeweight:${sale}:1`].sort(), 'one ask per bake, none per line');
+  assert.deepEqual(kinds(db, 'weight'), [`bakeweight:${bakeId}:1`], 'one ask per bake, none per line');
+  const n = db.prepare("SELECT title, body FROM notifications WHERE kind = 'weight'").get() as { title: string; body: string };
+  assert.doesNotMatch(n.title + n.body, /шматоч/);
   assert.deepEqual(waitingWeight(db, at(TODAY, '20:00')), [], 'lines are not listed one by one');
-  assert.deepEqual(waitingBakes(db, at(TODAY, '20:00')).map((b) => b.id).sort(), [bakeId, sale].sort());
+  assert.deepEqual(waitingBakes(db, at(TODAY, '20:00')).map((b) => b.id), [bakeId]);
   tick(db, at('2026-12-12', '08:30'));
-  assert.equal(kinds(db, 'weight').length, 4);
+  assert.equal(kinds(db, 'weight').length, 2);
   tick(db, at('2026-12-13', '08:30'));
-  assert.equal(kinds(db, 'weight').length, 4, 'at most two asks');
+  assert.equal(kinds(db, 'weight').length, 2, 'at most two asks');
 });

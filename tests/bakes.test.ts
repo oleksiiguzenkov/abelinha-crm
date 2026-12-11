@@ -2,18 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW, TODAY, cakeId, withNapoleonRecipe } from './helpers.ts';
 import {
-  createSliceBake, addSliceLine, setLineSlices, updateBake, mergeOrders, mergePreview, unmergeBake, closeBake, mergeSuggestions,
-  getBake, bakeLines, bakeSummary, bakeEvents, slicesCents, mustBake,
+  mergeOrders, mergePreview, unmergeBake, closeBake, mergeSuggestions, mergeHint, mergeMarks, splitByWeight,
+  getBake, bakeLines, bakeSummary, bakeEvents, mustBake,
 } from '../src/domain/bakes.ts';
 import { createOrder, getOrder, updateOrder, orderToInput, deleteOrder, cancelOrder, markPrepaid, stepStatus, closeOrder, orderQuote, orderEvents } from '../src/domain/orders.ts';
 import { DomainError } from '../src/domain/catalog.ts';
-import { saveSettings, getSettings } from '../src/domain/settings.ts';
+import { saveSettings, getSettings, DEFAULTS } from '../src/domain/settings.ts';
 import type { DB } from '../src/db/index.ts';
 
 const ctx = { now: NOW, today: TODAY };
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
 const order = (db: DB, o: object = {}) => createOrder(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Ana', ...o }, ctx).id;
-const sale = (db: DB, o: object = {}) => createSliceBake(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 2400, dueDate: '2026-12-19', dueTime: '12:00', dueTimeEnd: '18:00', ...o }, ctx);
 
 test('single_order_is_one_bake', () => {
   const db = freshDb();
@@ -23,144 +22,65 @@ test('single_order_is_one_bake', () => {
   const b = getBake(db, o.bake_id!)!;
   assert.equal(b.mode, 'single'); assert.equal(bakeLines(db, b.id).length, 1);
   assert.equal(b.weight_g, 1500); assert.equal(b.due_date, '2026-12-19');
-  // editing the order's cake, weight and date updates its bake
   updateOrder(db, id, { ...orderToInput(o), cakeId: cakeId(db, 'kyivskiy'), weightG: 2000, dueDate: '2026-12-20' }, o.version, ctx);
   const b2 = getBake(db, o.bake_id!)!;
   assert.equal(b2.cake_id, cakeId(db, 'kyivskiy')); assert.equal(b2.weight_g, 2000); assert.equal(b2.due_date, '2026-12-20');
-  // deleting the last unpaid line deletes the bake
   deleteOrder(db, id, getOrder(db, id)!.version);
   assert.equal(getBake(db, o.bake_id!), undefined);
-  // a paid order cannot be deleted, so its bake stays
   const paid = order(db);
   markPrepaid(db, paid, 1000, getOrder(db, paid)!.version, ctx);
   assert.throws(() => deleteOrder(db, paid, getOrder(db, paid)!.version));
   assert.ok(getBake(db, getOrder(db, paid)!.bake_id!));
+  // the last unpaid line of a merged cake takes the cake with it
+  const a = order(db, { weightG: 1000 }); const c = order(db, { weightG: 1000 });
+  const { bakeId } = mergeOrders(db, [a, c], ctx);
+  cancelOrder(db, a, { kind: 'keep' }, getOrder(db, a)!.version, ctx);
+  deleteOrder(db, c, getOrder(db, c)!.version);
+  assert.ok(getBake(db, bakeId), 'a cancelled line still belongs to the cake');
 });
 
-test('slice_line_priced_by_weight', () => {
+test('small_order_is_ordinary', () => {
   const db = freshDb();
-  // the rule: N × slice g / 1000 × €/kg, rounded once on the line total (A40)
-  assert.equal(slicesCents(2, 200, 3500), 1400);
-  assert.equal(slicesCents(3, 150, 3667), 1650); // 450 g × 36,67 = 16,5015 → 16,50
-  assert.equal(slicesCents(1, 250, 3333), 833); // 8,3325 → 8,33
-  assert.equal(slicesCents(1, 150, 3500), 525, 'no rounding to 0,50 € any more');
-  const id = sale(db);
-  const b = mustBake(db, id);
-  assert.equal(b.slice_g, 200); assert.equal(b.kg_price_cents, 3500); assert.equal(b.mode, 'slices');
-  assert.equal('slice_price_cents' in b, false, 'no per-slice price is stored');
-  assert.throws(() => sale(db, { sliceG: 180 }), code('slice'));
-  assert.equal(mustBake(db, sale(db, { slicePriceCents: 800 } as object)).kg_price_cents, 3500, 'a posted slice price is ignored');
-  const l = addSliceLine(db, id, { slices: 3, clientName: 'Rita' }, ctx);
-  const o = getOrder(db, l.orderId)!;
-  assert.equal(o.sale_kind, 'slices'); assert.equal(o.slices, 3); assert.equal(o.weight_g, 600); assert.equal(o.unit_price_cents, 3500);
+  assert.throws(() => order(db, { weightG: 199 }), code('weight'));
+  const id = order(db, { weightG: 300, packagingCents: 200 });
+  const o = getOrder(db, id)!;
+  assert.equal(o.sale_kind, 'whole'); assert.equal(o.unit_price_cents, 3500);
+  assert.equal(mustBake(db, o.bake_id!).mode, 'single');
   const q = orderQuote(db, o);
-  assert.equal(q.priceCents, 2100); assert.equal(q.prepayCents, 2100); // full payment by default
-  saveSettings(db, { slicePrepayFull: false });
-  assert.equal(orderQuote(db, o).prepayCents, 1050);
-  // each line has its own payment
-  const l2 = addSliceLine(db, id, { slices: 2, clientName: 'Joana' }, ctx);
-  markPrepaid(db, l.orderId, 2100, o.version, ctx);
-  assert.equal(getOrder(db, l.orderId)!.prepaid_cents, 2100); assert.equal(getOrder(db, l2.orderId)!.prepaid_cents, 0);
-  assert.throws(() => addSliceLine(db, id, { slices: 0 }, ctx), code('slices'));
-  assert.throws(() => addSliceLine(db, id, { slices: 101 }, ctx), code('slices'));
-  // odd €/kg: 3 × 150 g at 36,67 €/kg
-  db.prepare('UPDATE cakes SET price_cents = 3667 WHERE id = ?').run(cakeId(db, 'napoleao-classico'));
-  const odd = sale(db, { sliceG: 150 });
-  const lo = addSliceLine(db, odd, { slices: 3 }, ctx).orderId;
-  assert.equal(orderQuote(db, getOrder(db, lo)!).priceCents, 1650);
+  assert.equal(q.baseCents, 1050, '0,3 kg × 35 €/kg'); assert.equal(q.priceCents, 1250, 'plus packaging');
+  assert.equal(q.prepayCents, Math.round(1250 * getSettings(db).prepayPct / 100));
+  assert.ok(order(db, { weightG: 200 }));
 });
 
-test('slice_sale_keeps_kg_price', () => {
+test('order_weight_cap_1000kg', () => {
   const db = freshDb();
-  const id = sale(db);
-  const l = addSliceLine(db, id, { slices: 2 }, ctx).orderId;
-  db.prepare('UPDATE cakes SET price_cents = 4000 WHERE id = ?').run(cakeId(db, 'napoleao-classico'));
-  assert.equal(mustBake(db, id).kg_price_cents, 3500);
-  assert.equal(orderQuote(db, getOrder(db, addSliceLine(db, id, { slices: 1 }, ctx).orderId)!).priceCents, 700, 'a later buyer pays the sale’s €/kg');
-  assert.equal(orderQuote(db, getOrder(db, l)!).priceCents, 1400);
-  assert.equal(mustBake(db, sale(db)).kg_price_cents, 4000, 'a new sale takes the new cake price');
-  db.prepare('UPDATE cakes SET price_cents = 0 WHERE id = ?').run(cakeId(db, 'napoleao-classico'));
-  assert.throws(() => sale(db), code('kg_price'));
+  assert.ok(order(db, { weightG: 1_000_000 }));
+  assert.throws(() => order(db, { weightG: 1_000_001 }), (e: unknown) => e instanceof DomainError && e.code === 'weight' && /не більше 1000 кг/.test(e.message));
 });
 
-test('weigh_in_keeps_slice_totals', () => {
+test('merge_one_mode', () => {
   const db = freshDb(); withNapoleonRecipe(db);
-  const id = sale(db);
-  const lines = [5, 4, 1].map((n) => addSliceLine(db, id, { slices: n }, ctx).orderId);
-  const before = lines.map((x) => orderQuote(db, getOrder(db, x)!).priceCents);
-  assert.deepEqual(before, [3500, 2800, 700]);
-  closeBake(db, id, 2150, mustBake(db, id).version, ctx); // lighter than ordered
-  assert.deepEqual(lines.map((x) => orderQuote(db, getOrder(db, x)!).priceCents), before);
-  assert.deepEqual(lines.map((x) => getOrder(db, x)!.weight_g), [1000, 800, 200]);
+  const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1200, clientName: 'Rita' });
+  const p = mergePreview(db, [a, b]);
+  assert.equal(p.weightG, 2200); assert.equal(p.dueDate, '2026-12-19'); assert.ok(p.costCents > 0);
+  assert.equal('slices' in p, false);
+  const { bakeId } = mergeOrders(db, [a, b], ctx);
+  const bake = mustBake(db, bakeId);
+  assert.equal(bake.mode, 'shared'); assert.equal(bake.weight_g, 2200);
+  const cols = (db.prepare('PRAGMA table_info(bakes)').all() as { name: string }[]).map((c) => c.name);
+  assert.ok(!cols.includes('reserve_slices') && !cols.includes('slice_g'));
 });
 
-test('slice_size_change_reprices_by_weight', () => {
+test('merge_keeps_each_order', () => {
   const db = freshDb();
-  const id = sale(db);
-  const l = addSliceLine(db, id, { slices: 2 }, ctx).orderId;
-  updateBake(db, id, { sliceG: 250, ...({ slicePriceCents: 1 } as {}) }, mustBake(db, id).version, ctx);
-  assert.equal(getOrder(db, l)!.weight_g, 500);
-  assert.equal(orderQuote(db, getOrder(db, l)!).priceCents, 1750, '2 × 250 g × 35 €/kg');
-  assert.equal(mustBake(db, id).kg_price_cents, 3500, 'a posted slice price changes nothing');
-  setLineSlices(db, l, 3, ctx);
-  assert.equal(orderQuote(db, getOrder(db, l)!).priceCents, 2625, '3 × 250 g × 35 €/kg');
-});
-
-test('unsold_valued_by_weight', () => {
-  const db = freshDb();
-  db.prepare('UPDATE cakes SET price_cents = 3333 WHERE id = ?').run(cakeId(db, 'napoleao-classico'));
-  const id = sale(db, { sliceG: 150 }); // 2400 / 150 = 16 slices
-  addSliceLine(db, id, { slices: 6 }, ctx);
-  const s = bakeSummary(db, mustBake(db, id));
-  assert.equal(s.freeSlices, 10);
-  assert.equal(s.unsoldCents, 5000, '10 × 150 g × 33,33 €/kg = 49,995 → 50,00');
-});
-
-test('announce_states_kg_price', async () => {
-  const db = freshDb();
-  const { FakeAi } = await import('../src/ai/client.ts');
-  const { draftAnnouncement } = await import('../src/domain/reply.ts');
-  const ai = new FakeAi();
-  const id = sale(db);
-  const d = await draftAnnouncement(db, ai, id, TODAY);
-  const input = ai.calls.at(-1)!.input as Record<string, unknown>;
-  assert.equal(input.pricePerKgEur, 35); assert.equal(input.sliceG, 200);
-  assert.equal('slicePriceEur' in input, false);
-  assert.match(d.uk, /35,00 €\/кг/); assert.match(d.uk, /200 г — 7,00 €/);
-});
-
-test('merge_slices_uses_kg_price', () => {
-  const db = freshDb();
-  const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1200 });
-  const { bakeId } = mergeOrders(db, [a, b], { mode: 'slices', reserve: 2, sliceG: 200 }, ctx);
-  assert.equal(mustBake(db, bakeId).kg_price_cents, 3500);
-  const l = addSliceLine(db, bakeId, { slices: 2 }, ctx).orderId;
-  assert.equal(orderQuote(db, getOrder(db, l)!).priceCents, 1400);
-});
-
-test('slice_proposal_priced_by_weight', async () => {
-  const { talk } = await import('./chatkit.ts');
-  const { runChat, acceptSliceRequest } = await import('../src/domain/proposals.ts');
-  const { FakeAi } = await import('../src/ai/client.ts');
-  const db = freshDb(); const ai = new FakeAi(db, () => NOW);
-  const id = sale(db, { sliceG: 250 });
-  const chat = talk(db, 'whatsapp', [['in', 'Olá! Queria 2 fatias do bolo napoleão, por favor']]);
-  const pid = await runChat(db, ai, chat, { now: NOW });
-  const { orderId } = acceptSliceRequest(db, pid!, ctx);
-  const o = getOrder(db, orderId)!;
-  assert.equal(o.bake_id, id); assert.equal(o.source, 'ai'); assert.equal(o.weight_g, 500);
-  assert.equal(orderQuote(db, o).priceCents, 1750, '2 × 250 g × 35 €/kg');
-});
-
-test('oversell_warns_not_blocks', () => {
-  const db = freshDb();
-  const id = sale(db); // 2,4 kg / 200 g = 12 slices
-  assert.equal(addSliceLine(db, id, { slices: 11 }, ctx).warning, null);
-  assert.equal(addSliceLine(db, id, { slices: 1 }, ctx).warning, null); // exactly 12
-  const w = addSliceLine(db, id, { slices: 1 }, ctx); // 13
-  assert.ok(w.orderId, 'the line is still created');
-  assert.match(w.warning!, /13 з 12/); assert.match(w.warning!, /2,6/);
-  assert.equal(bakeSummary(db, mustBake(db, id)).oversell!.neededG, 2600);
+  const a = order(db, { weightG: 1000, packagingLabel: 'Коробка', packagingCents: 400 }); const b = order(db, { weightG: 300 });
+  markPrepaid(db, a, 1000, getOrder(db, a)!.version, ctx);
+  const before = [a, b].map((id) => ({ price: orderQuote(db, getOrder(db, id)!).priceCents, paid: getOrder(db, id)!.prepaid_cents, pack: getOrder(db, id)!.packaging_cents, st: getOrder(db, id)!.status }));
+  mergeOrders(db, [a, b], ctx);
+  const after = [a, b].map((id) => ({ price: orderQuote(db, getOrder(db, id)!).priceCents, paid: getOrder(db, id)!.prepaid_cents, pack: getOrder(db, id)!.packaging_cents, st: getOrder(db, id)!.status }));
+  assert.deepEqual(after, before);
+  stepStatus(db, a, 'in_work', getOrder(db, a)!.version, ctx);
+  assert.equal(getOrder(db, a)!.status, 'in_work'); assert.equal(getOrder(db, b)!.status, 'new');
 });
 
 test('merge_rules', () => {
@@ -168,46 +88,45 @@ test('merge_rules', () => {
   const a = order(db, { weightG: 1000, dueDate: '2026-12-19' });
   const b = order(db, { weightG: 1200, dueDate: '2026-12-20', clientName: 'Rita' });
   const other = order(db, { cakeId: cakeId(db, 'kyivskiy') });
-  assert.throws(() => mergeOrders(db, [a], { mode: 'shared' }, ctx), code('merge_min'));
-  assert.throws(() => mergeOrders(db, [a, a], { mode: 'shared' }, ctx), code('merge_min'));
-  assert.throws(() => mergeOrders(db, [a, other], { mode: 'shared' }, ctx), (e: unknown) => e instanceof DomainError && e.code === 'merge_cake' && e.status === 409);
-  assert.throws(() => mergeOrders(db, [a, b], { mode: 'slices', reserve: 3 }, ctx), code('reserve'));
-  const p = mergePreview(db, [a, b], { mode: 'slices', reserve: 2 });
-  assert.equal(p.weightG, 2600); assert.equal(p.slices, 13); assert.equal(p.dueDate, '2026-12-19');
-  assert.ok(p.costCents > 0); assert.equal(p.warnings.length, 1); assert.match(p.warnings[0], /найранішої/);
+  assert.throws(() => mergeOrders(db, [a], ctx), code('merge_min'));
+  assert.throws(() => mergeOrders(db, [a, a], ctx), code('merge_min'));
+  assert.throws(() => mergeOrders(db, [a, other], ctx), (e: unknown) => e instanceof DomainError && e.code === 'merge_cake' && e.status === 409);
+  const p = mergePreview(db, [a, b]);
+  assert.equal(p.weightG, 2200); assert.equal(p.dueDate, '2026-12-19');
+  assert.equal(p.warnings.length, 1); assert.match(p.warnings[0], /найранішої/);
   const priceA = orderQuote(db, getOrder(db, a)!).priceCents;
-  const r = mergeOrders(db, [a, b], { mode: 'slices', reserve: 2 }, ctx);
+  const r = mergeOrders(db, [a, b], ctx);
   const bake = mustBake(db, r.bakeId);
-  assert.equal(bake.mode, 'slices'); assert.equal(bake.weight_g, 2600); assert.equal(bake.reserve_slices, 2); assert.equal(bake.due_date, '2026-12-19');
+  assert.equal(bake.mode, 'shared'); assert.equal(bake.weight_g, 2200); assert.equal(bake.due_date, '2026-12-19');
   assert.deepEqual(bakeLines(db, r.bakeId).map((o) => o.id), [a, b]);
-  // old one-line bakes are gone, line prices unchanged
   assert.equal(db.prepare("SELECT COUNT(*) n FROM bakes WHERE mode = 'single' AND id IN (SELECT bake_id FROM orders WHERE id IN (?,?))").get(a, b)!['n' as never], 0);
-  assert.equal(orderQuote(db, getOrder(db, a)!).priceCents, priceA, 'the agreed line price does not change on merge');
-  // a merged order cannot be merged again
+  assert.equal(orderQuote(db, getOrder(db, a)!).priceCents, priceA);
   const c = order(db, { weightG: 1000 });
-  assert.throws(() => mergeOrders(db, [a, c], { mode: 'shared' }, ctx), code('merge_shared'));
-  // «Один торт» mode, same date, no warning
+  assert.throws(() => mergeOrders(db, [a, c], ctx), code('merge_shared'));
+  // closed or issued orders are refused
   const d = order(db, { weightG: 1000 });
-  const one = mergeOrders(db, [c, d], { mode: 'shared' }, ctx);
-  assert.equal(one.warnings.length, 0); assert.equal(mustBake(db, one.bakeId).mode, 'shared'); assert.equal(mustBake(db, one.bakeId).weight_g, 2000);
+  markPrepaid(db, d, 100, getOrder(db, d)!.version, ctx);
+  for (const st of ['in_work', 'ready', 'issued'] as const) stepStatus(db, d, st, getOrder(db, d)!.version, ctx);
+  assert.throws(() => mergeOrders(db, [c, d], ctx), code('merge_closed'));
+  const e = order(db, { weightG: 1000 });
+  const one = mergeOrders(db, [c, e], ctx);
+  assert.equal(one.warnings.length, 0); assert.equal(mustBake(db, one.bakeId).weight_g, 2000);
 });
 
 test('unmerge_keeps_history', () => {
   const db = freshDb();
   const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1200 });
-  const { bakeId } = mergeOrders(db, [a, b], { mode: 'shared' }, ctx);
+  const { bakeId } = mergeOrders(db, [a, b], ctx);
   const made = unmergeBake(db, bakeId, ctx);
   assert.equal(made.length, 2);
   for (const id of [a, b]) {
     const o = getOrder(db, id)!;
     assert.notEqual(o.bake_id, bakeId);
     assert.equal(mustBake(db, o.bake_id!).mode, 'single');
-    assert.equal(bakeLines(db, o.bake_id!).length, 1);
     const ev = orderEvents(db, id).map((e) => e.kind);
     assert.ok(ev.includes('merged') && ev.includes('unmerged'));
   }
-  const old = mustBake(db, bakeId);
-  assert.equal(old.status, 'cancelled');
+  assert.equal(mustBake(db, bakeId).status, 'cancelled');
   assert.deepEqual(bakeEvents(db, bakeId).map((e) => e.kind), ['merged', 'unmerged']);
   assert.throws(() => unmergeBake(db, bakeId, ctx), code('unmerge'));
 });
@@ -217,77 +136,145 @@ test('bake_cost_once', () => {
   const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1000 });
   const sep = orderQuote(db, getOrder(db, a)!).costCents + orderQuote(db, getOrder(db, b)!).costCents;
   const rev = orderQuote(db, getOrder(db, a)!).priceCents + orderQuote(db, getOrder(db, b)!).priceCents;
-  const { bakeId } = mergeOrders(db, [a, b], { mode: 'shared' }, ctx);
+  const { bakeId } = mergeOrders(db, [a, b], ctx);
   const sum = bakeSummary(db, mustBake(db, bakeId));
-  // products scale, the oven is paid once
   assert.ok(sum.costCents < sep, `${sum.costCents} < ${sep}`);
   assert.equal(sum.quote.ovenKwh > 0, true);
   assert.equal(sum.revenueCents, rev);
   assert.equal(sum.profitCents, sum.revenueCents - sum.costCents);
-  // slice containers per sold slice (setting)
-  const s = sale(db);
-  addSliceLine(db, s, { slices: 4 }, ctx);
-  const ss = bakeSummary(db, mustBake(db, s));
-  assert.equal(ss.containersCents, 4 * getSettings(db).sliceContainerCents);
-  assert.equal(ss.revenueCents, 2800);
-  assert.equal(ss.freeSlices, 8); assert.equal(ss.unsoldCents, 8 * 700);
+  assert.equal(sum.containersCents, 0);
 });
 
-test('close_bake', () => {
+test('cost_share_by_weight', () => {
+  assert.deepEqual([...splitByWeight(1000, [{ id: 1, grams: 1000 }, { id: 2, grams: 1200 }])], [[1, 455], [2, 545]]);
+  assert.deepEqual([...splitByWeight(100, [{ id: 1, grams: 1 }, { id: 2, grams: 1 }, { id: 3, grams: 1 }])].map(([, v]) => v).reduce((t, v) => t + v, 0), 100);
   const db = freshDb(); withNapoleonRecipe(db);
-  const id = sale(db);
-  const l1 = addSliceLine(db, id, { slices: 5 }, ctx).orderId; const l2 = addSliceLine(db, id, { slices: 4 }, ctx).orderId;
-  const before = bakeSummary(db, mustBake(db, id));
-  assert.throws(() => closeBake(db, id, 0, mustBake(db, id).version, ctx), code('weight'));
-  assert.throws(() => closeBake(db, id, 2500, 999, ctx), code('stale'));
-  const after = closeBake(db, id, 2600, mustBake(db, id).version, ctx);
-  assert.equal(after.totalSlices, 13); assert.equal(after.freeSlices, 4);
-  assert.notEqual(after.quote.ingredientsCents, before.quote.ingredientsCents);
-  assert.equal(orderQuote(db, getOrder(db, l1)!).priceCents, 3500); // slice price unchanged
-  assert.throws(() => closeBake(db, id, 2600, mustBake(db, id).version, ctx), code('closed'));
-  // issue is marked per client
-  markPrepaid(db, l1, 3500, getOrder(db, l1)!.version, ctx);
-  let o = getOrder(db, l1)!;
-  for (const st of ['in_work', 'ready', 'issued'] as const) { stepStatus(db, l1, st, o.version, ctx); o = getOrder(db, l1)!; }
-  assert.equal(getOrder(db, l1)!.status, 'issued'); assert.equal(getOrder(db, l2)!.status, 'new');
-  closeOrder(db, l1, { method: 'cash' }, getOrder(db, l1)!.version, ctx);
-  assert.equal(getOrder(db, l1)!.final_price_cents, 3500);
+  const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1200 });
+  const { bakeId } = mergeOrders(db, [a, b], ctx);
+  const sum = bakeSummary(db, mustBake(db, bakeId));
+  const sa = sum.shares.get(a)!; const sb = sum.shares.get(b)!;
+  assert.equal(sa + sb, sum.quote.costCents, 'the shares add up exactly to the cake cost');
+  assert.ok(Math.abs(sa / sb - 1000 / 1200) < 0.01, `${sa}:${sb} ≈ 1000:1200`);
 });
 
-test('cancel_slice_line', () => {
-  const db = freshDb();
-  const id = sale(db);
-  const l = addSliceLine(db, id, { slices: 5 }, ctx).orderId;
-  assert.equal(bakeSummary(db, mustBake(db, id)).freeSlices, 7);
-  markPrepaid(db, l, 3500, getOrder(db, l)!.version, ctx);
-  cancelOrder(db, l, { kind: 'keep' }, getOrder(db, l)!.version, ctx);
-  const s = bakeSummary(db, mustBake(db, id));
-  assert.equal(s.freeSlices, 12); assert.equal(s.soldSlices, 0);
-  assert.equal(s.revenueCents, 3500, 'kept prepayment stays revenue (A24)');
-  assert.ok(mustBake(db, id), 'the sale stays open');
-  // +/- on a line
-  const l2 = addSliceLine(db, id, { slices: 2 }, ctx).orderId;
-  setLineSlices(db, l2, 4, ctx);
-  assert.equal(getOrder(db, l2)!.weight_g, 800);
-  assert.throws(() => setLineSlices(db, l2, 0, ctx), code('slices'));
+test('weigh_in_keeps_prices_reshare_cost', () => {
+  for (const real of [2150, 2600]) {
+    const db = freshDb(); withNapoleonRecipe(db);
+    const a = order(db, { weightG: 1000 }); const b = order(db, { weightG: 1200 });
+    const prices = [a, b].map((x) => orderQuote(db, getOrder(db, x)!).priceCents);
+    const { bakeId } = mergeOrders(db, [a, b], ctx);
+    const before = bakeSummary(db, mustBake(db, bakeId));
+    assert.throws(() => closeBake(db, bakeId, 0, mustBake(db, bakeId).version, ctx), code('weight'));
+    assert.throws(() => closeBake(db, bakeId, real, 999, ctx), code('stale'));
+    const after = closeBake(db, bakeId, real, mustBake(db, bakeId).version, ctx);
+    assert.deepEqual([a, b].map((x) => orderQuote(db, getOrder(db, x)!).priceCents), prices, 'prices stay as quoted');
+    assert.notEqual(after.quote.costCents, before.quote.costCents, 'the cake cost follows the real weight');
+    assert.equal(after.shares.get(a)! + after.shares.get(b)!, after.quote.costCents);
+    assert.ok(Math.abs(after.shares.get(a)! / after.quote.costCents - 1000 / 2200) < 0.01);
+    assert.equal(mustBake(db, bakeId).real_weight_g, real);
+    assert.doesNotMatch(bakeEvents(db, bakeId).map((e) => e.text).join(' '), /шматоч/);
+    assert.throws(() => closeBake(db, bakeId, real, mustBake(db, bakeId).version, ctx), code('closed'));
+    // each client is issued and closed separately at the quoted price
+    markPrepaid(db, a, 1000, getOrder(db, a)!.version, ctx);
+    for (const st of ['in_work', 'ready', 'issued'] as const) stepStatus(db, a, st, getOrder(db, a)!.version, ctx);
+    closeOrder(db, a, { method: 'cash' }, getOrder(db, a)!.version, ctx);
+    assert.equal(getOrder(db, a)!.final_price_cents, prices[0]); assert.equal(getOrder(db, b)!.status, 'new');
+  }
 });
 
 test('merge_suggestion', () => {
   const db = freshDb();
   const a = order(db, { dueDate: '2026-12-19' }); const b = order(db, { dueDate: '2026-12-21' });
-  order(db, { dueDate: '2026-12-24' }); // 3 days after 21 → 5 from the first: not grouped
+  order(db, { dueDate: '2026-12-24' });
   order(db, { cakeId: cakeId(db, 'kyivskiy'), dueDate: '2026-12-19' });
   const s = mergeSuggestions(db, TODAY);
   assert.equal(s.length, 1);
   assert.deepEqual(s[0].orderIds, [a, b]);
-  const c = order(db, { dueDate: '2026-12-22' }); // 3 days from first: outside
+  order(db, { dueDate: '2026-12-22' });
   assert.deepEqual(mergeSuggestions(db, TODAY)[0].orderIds, [a, b]);
-  void c;
 });
 
-test('slice_line_under_200_allowed', () => {
+test('merge_hint_threshold', () => {
   const db = freshDb();
-  const id = sale(db, { sliceG: 150 });
-  const l = addSliceLine(db, id, { slices: 1, clientName: 'Rita' }, ctx);
-  assert.equal(getOrder(db, l.orderId)!.weight_g, 150);
+  assert.equal(DEFAULTS.mergeHintBelowG, 1000);
+  const n = order(db, { weightG: 2000 });
+  const cake = cakeId(db, 'napoleao-classico');
+  const at = (g: number) => mergeHint(db, { cakeId: cake, weightG: g, dueDate: '2026-12-19' })?.id;
+  assert.equal(at(999), n, '0,999 kg < 1 kg');
+  assert.equal(at(1000), undefined, 'exactly 1 kg is not below');
+  assert.equal(at(1001), undefined);
+  saveSettings(db, { mergeHintBelowG: 0 });
+  assert.equal(at(999), undefined, '0 turns the hint off');
+});
+
+test('merge_hint_candidates', () => {
+  const db = freshDb();
+  const cake = cakeId(db, 'napoleao-classico');
+  const hint = (o: object = {}) => mergeHint(db, { cakeId: cake, weightG: 500, dueDate: '2026-12-19', ...o })?.id;
+  assert.equal(hint(), undefined, 'nothing to merge with');
+  order(db, { dueDate: '2026-12-20' });
+  assert.equal(hint(), undefined, 'the day after does not count');
+  order(db, { cakeId: cakeId(db, 'kyivskiy') });
+  assert.equal(hint(), undefined, 'another cake does not count');
+  const cancelled = order(db);
+  cancelOrder(db, cancelled, { kind: 'keep' }, getOrder(db, cancelled)!.version, ctx);
+  assert.equal(hint(), undefined, 'a cancelled order does not count');
+  const issued = order(db);
+  markPrepaid(db, issued, 100, getOrder(db, issued)!.version, ctx);
+  for (const st of ['in_work', 'ready', 'issued'] as const) stepStatus(db, issued, st, getOrder(db, issued)!.version, ctx);
+  assert.equal(hint(), undefined, 'an issued order does not count');
+  const m1 = order(db); const m2 = order(db);
+  mergeOrders(db, [m1, m2], ctx);
+  assert.equal(hint(), undefined, 'an order already in a merged cake does not count');
+  // two clients named the same: the hint names the matching order by id
+  const ana1 = order(db, { clientName: 'Ana', dueDate: '2026-12-22' });
+  const ana2 = order(db, { clientName: 'Ana', dueDate: '2026-12-23' });
+  assert.equal(hint({ dueDate: '2026-12-23' }), ana2);
+  assert.equal(hint({ dueDate: '2026-12-22' }), ana1);
+  assert.equal(mergeHint(db, { cakeId: cake, weightG: 500, dueDate: '2026-12-22', excludeId: ana1 }), undefined, 'never itself');
+});
+
+test('list_marks_mergeable', () => {
+  const db = freshDb();
+  const small = order(db, { weightG: 500 }); const big = order(db, { weightG: 2000 });
+  const mid = order(db, { weightG: 1500, dueDate: '2026-12-20' });
+  const lone = order(db, { weightG: 500, dueDate: '2026-12-21' });
+  order(db, { weightG: 2000, dueDate: '2026-12-22' });
+  let m = mergeMarks(db, TODAY);
+  assert.equal(m.get(small), big); assert.equal(m.has(big), false, 'only the small order is marked');
+  assert.equal(m.has(lone), false, 'the partner is on another date');
+  assert.equal(m.has(mid), false);
+  const exact = order(db, { weightG: 1000 });
+  assert.equal(mergeMarks(db, TODAY).has(exact), false, 'exactly 1 kg is not below');
+  saveSettings(db, { mergeHintBelowG: 2000 });
+  order(db, { weightG: 2000, dueDate: '2026-12-20' });
+  assert.ok(mergeMarks(db, TODAY).has(mid), 'a new threshold applies at once');
+  saveSettings(db, { mergeHintBelowG: 0 });
+  assert.equal(mergeMarks(db, TODAY).size, 0);
+  saveSettings(db, { mergeHintBelowG: 1000 });
+  mergeOrders(db, [small, big], ctx);
+  m = mergeMarks(db, TODAY);
+  assert.equal(m.has(small), false, 'gone after the merge');
+});
+
+test('merge_hint_setting', () => {
+  const db = freshDb();
+  assert.equal(getSettings(db).mergeHintBelowG, 1000);
+  assert.throws(() => saveSettings(db, { mergeHintBelowG: -1 }));
+  assert.throws(() => saveSettings(db, { mergeHintBelowG: 1_000_001 }));
+  assert.throws(() => saveSettings(db, { mergeHintBelowG: 1.5 }));
+  saveSettings(db, { mergeHintBelowG: 0 }); assert.equal(getSettings(db).mergeHintBelowG, 0);
+  saveSettings(db, { mergeHintBelowG: 1_000_000 }); assert.equal(getSettings(db).mergeHintBelowG, 1_000_000);
+});
+
+test('demo_has_no_slices', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { setupFakes } = await import('../src/demo.ts');
+  const db = freshDb();
+  await setupFakes(db, fs.mkdtempSync(path.join(os.tmpdir(), 'abd-')), () => NOW);
+  assert.ok((db.prepare('SELECT COUNT(*) n FROM orders').get() as { n: number }).n >= 2, 'the demo has orders');
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM bakes WHERE mode NOT IN ('single','shared')").get() as { n: number }).n, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM orders WHERE sale_kind NOT IN ('whole','weight')").get() as { n: number }).n, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM proposals WHERE kind NOT IN ('new','change','maybe_existing','paid')").get() as { n: number }).n, 0);
+  assert.doesNotMatch(fs.readFileSync('src/demo.ts', 'utf8'), /slice|шматоч/i);
 });

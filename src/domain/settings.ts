@@ -29,9 +29,8 @@ export const SettingsSchema = z.object({
   waDelayMaxMs: z.number().int().min(0).max(30000),
   sttUsdPerMin: z.number().min(0).max(1),
   usdToEur: z.number().gt(0).max(10),
-  sliceGDefault: z.number().int().min(50).max(1000),
-  sliceContainerCents: z.number().int().min(0).max(10000),
-  slicePrepayFull: z.boolean(),
+  /** «Обʼєднати з #N» and «можна обʼєднати» for orders strictly lighter than this, in grams; 0 turns both off */
+  mergeHintBelowG: z.number().int().min(0).max(1_000_000),
   modelFast: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
   modelSmart: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
 });
@@ -65,9 +64,7 @@ export const DEFAULTS: Settings = {
   waDelayMaxMs: 3000,
   sttUsdPerMin: 0.0045, // gpt-transcribe, developers.openai.com/api/docs/pricing (2026-12-11)
   usdToEur: 0.92, // ECB 2026-12-11: 1 EUR = 1.0820 USD
-  sliceGDefault: 200,
-  sliceContainerCents: 30,
-  slicePrepayFull: true,
+  mergeHintBelowG: 1000,
   modelFast: 'gpt-6-luna',
   modelSmart: 'gpt-6.2-sol',
 };

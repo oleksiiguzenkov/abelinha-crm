@@ -1,69 +1,84 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { isoIn } from './helpers.ts';
 
-test('merge and slice sale', async ({ page }) => {
-  // two Napoleon orders from the demo (Maria Santos and one more created here)
+const ORIGIN = 'http://localhost:3999';
+
+async function newOrder(page: Page, who: string, kg: string, days: number) {
   await page.goto('/orders/new');
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
-  await page.getByLabel('Вага, кг').fill('1');
-  await page.getByLabel('Дата видачі').fill(isoIn(3));
-  await page.getByLabel('Клієнт').fill('Joana Merge');
+  await page.getByLabel('Вага, кг').fill(kg);
+  await page.getByLabel('Дата видачі').fill(isoIn(days));
+  await page.getByLabel('Клієнт').fill(who);
   await page.getByRole('button', { name: 'Створити замовлення' }).click();
   await expect(page).toHaveURL(/t=created/);
+  return Number(/\/orders\/(\d+)/.exec(page.url())![1]);
+}
 
+test('merge into one cake', async ({ page }) => {
+  await newOrder(page, 'Joana Merge', '1', 3);
   await page.goto('/orders');
+  await expect(page.getByRole('link', { name: 'Шматочками' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Обʼєднати' }).first().click();
   await page.locator('a.chip', { hasText: 'Наполеон класичний' }).click();
-  // manual first: every active order of the cake is listed, nothing pre-ticked
+  // manual first: every active order of the cake is listed, nothing pre-ticked; one mode only
   await expect(page.locator('label.row', { hasText: 'Joana Merge' }).locator('input')).not.toBeChecked();
-  await expect(page.locator('label.row', { hasText: 'Olena Koval' })).toBeVisible();
+  await expect(page.locator('input[name=mode], input[name=reserve]')).toHaveCount(0);
   await page.locator('label.row', { hasText: 'Joana Merge' }).locator('input').check();
   await page.locator('label.row', { hasText: 'Maria Santos' }).locator('input').check();
-  await page.getByRole('radio', { name: 'Шматочками' }).check();
-  await page.getByRole('radio', { name: '2', exact: true }).check();
   await page.getByRole('button', { name: 'Порахувати' }).click();
-  await expect(page.locator('main')).toContainText('Загальна вага');
+  await expect(page.locator('main')).toContainText(/Загальна вага\s*2,2\sкг/);
   await page.getByRole('button', { name: 'Обʼєднати', exact: true }).click();
   await expect(page).toHaveURL(/\/bakes\/\d+/);
   await expect(page.locator('main')).toContainText('Joana Merge');
   await expect(page.locator('main')).toContainText('Maria Santos');
-
-  // a slice sale with oversell warning
-  await page.goto('/orders/new');
-  await page.getByRole('link', { name: 'Продаж шматочками' }).click();
-  const v = await page.locator('select[name=cakeId] option', { hasText: 'Наполеон класичний' }).getAttribute('value');
-  await page.locator('#cake').selectOption(v!);
-  await page.getByLabel('Вага торта, кг').fill('2,4');
-  await page.getByLabel('Дата').fill(isoIn(5));
-  await page.getByRole('button', { name: 'Створити продаж' }).click();
-  await expect(page.locator('main')).toContainText('7,00');
-  await page.getByLabel('Клієнт').fill('Rita Slice');
-  await page.getByLabel('Шматочків').fill('13');
-  await page.getByRole('button', { name: 'Додати', exact: true }).click();
-  await expect(page.locator('.banner.warn')).toContainText('13 з 12');
-  await expect(page.locator('main')).toContainText('Rita Slice');
-  await page.getByRole('button', { name: /Згенерувати оголошення/ }).click();
-  await expect(page.getByLabel('Português')).toHaveValue(/fatia/);
+  await expect(page.locator('main')).toContainText('Один торт');
+  await expect(page.locator('main')).not.toContainText(/шматоч/i);
+  // the weigh-in keeps the prices and reshares the cost
+  await page.getByLabel('Реальна вага, кг').fill('2,3');
+  await page.getByRole('button', { name: 'Зберегти вагу' }).click();
+  await expect(page.locator('main')).toContainText('2,3 кг (зважено)');
 });
 
-test('slice sale priced by weight', async ({ page }) => {
-  await page.goto('/bakes/new');
-  // no slice price anywhere: the price is the cake's €/kg × slice weight
-  await expect(page.locator('main')).not.toContainText('Ціна шматочка');
-  await expect(page.locator('input[name=slicePrice]')).toHaveCount(0);
-  const v = await page.locator('select[name=cakeId] option', { hasText: 'Наполеон класичний' }).getAttribute('value');
-  await page.locator('#cake').selectOption(v!);
-  await page.getByLabel('Вага торта, кг').fill('3');
-  await page.locator('label', { hasText: '250 г' }).click();
-  await page.getByLabel('Дата').fill(isoIn(6));
-  await page.getByRole('button', { name: 'Створити продаж' }).click();
+test('merge marked orders', async ({ page }) => {
+  const big = await newOrder(page, 'Big Mark', '2', 9);
+  const small = await newOrder(page, 'Small Mark', '0,5', 9);
+  await page.goto('/orders');
+  const row = page.locator('a.ocard', { hasText: 'Small Mark' });
+  await expect(row.locator('.chip', { hasText: 'можна обʼєднати' })).toBeVisible();
+  await expect(page.locator('a.ocard', { hasText: 'Big Mark' }).locator('.chip', { hasText: 'можна обʼєднати' })).toHaveCount(0);
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${small}`));
+  await page.getByRole('link', { name: 'Обʼєднати' }).first().click();
+  await expect(page.locator('label.row', { hasText: 'Small Mark' }).locator('input')).toBeChecked();
+  await expect(page.locator('label.row', { hasText: 'Big Mark' }).locator('input')).toBeChecked();
+  await expect(page.locator('main')).toContainText(/Загальна вага\s*2,5\sкг/);
+  await page.getByRole('button', { name: 'Обʼєднати', exact: true }).click();
   await expect(page).toHaveURL(/\/bakes\/\d+/);
-  await expect(page.locator('main')).toContainText(/35,00\s€\/кг · шматочок 250 г — 8,75\s€/);
-  await page.getByLabel('Клієнт').fill('Weight Buyer');
-  await page.getByLabel('Шматочків').fill('3');
-  await page.getByRole('button', { name: 'Додати', exact: true }).click();
-  // 3 × 250 g × 35 €/kg = 26,25 €
-  await expect(page.locator('main')).toContainText(/3 шм\. · 26,25\s€/);
-  await page.getByRole('button', { name: /Згенерувати оголошення/ }).click();
-  await expect(page.getByLabel('Português')).toHaveValue(/35,00 €\/kg: 250 g — 8,75 €/);
+  await page.goto('/orders');
+  await expect(page.locator('a.ocard', { hasText: 'Small Mark' }).locator('.chip', { hasText: 'можна обʼєднати' })).toHaveCount(0);
+  void big;
+});
+
+test('proposal merge hint', async ({ page }) => {
+  const day = isoIn(11);
+  await newOrder(page, 'Hint Partner', '2', 11);
+  for (const [dir, text] of [['in', `Olá! Queria um mil-folhas de 0,5 kg para ${day} às 15:00`], ['out', 'Combinado!']] as const) {
+    const r = await page.request.post('/__test/ingest', { headers: { origin: ORIGIN }, data: { channel: 'whatsapp', chat: 'wa-hint', title: 'Hint Client', text, dir } });
+    expect(r.ok()).toBe(true);
+  }
+  await page.goto('/');
+  const card = page.locator('article.card.ai', { hasText: 'Hint Client' });
+  const hint = card.getByRole('link', { name: /Обʼєднати з #\d+/ });
+  await expect(hint).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Створити замовлення' })).toBeVisible();
+  await hint.click();
+  await expect(page.locator('main')).toContainText('обʼєднається лише після вашого підтвердження');
+  await page.getByRole('button', { name: /Обʼєднати з #\d+/ }).click();
+  await expect(page).toHaveURL(/\/bakes\/merge\?/);
+  await expect(page.locator('main')).toContainText('Один торт:');
+  await expect(page.locator('label.row', { hasText: 'Hint Partner' }).locator('input')).toBeChecked();
+  // nothing merged yet: the owner confirms here
+  await page.getByRole('button', { name: 'Обʼєднати', exact: true }).click();
+  await expect(page).toHaveURL(/\/bakes\/\d+/);
+  await expect(page.locator('main')).toContainText('Hint Partner');
 });

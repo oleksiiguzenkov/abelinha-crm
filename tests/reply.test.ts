@@ -57,15 +57,3 @@ test('voice_reply_flow', async () => {
   assert.equal(outbox(db), 0);
 });
 
-test('announcement_draft_only', async () => {
-  const { createSliceBake } = await import('../src/domain/bakes.ts');
-  const { draftAnnouncement } = await import('../src/domain/reply.ts');
-  const db = freshDb(); const ai = new FakeAi(db, () => NOW);
-  const cake = (db.prepare("SELECT id FROM cakes WHERE slug = 'napoleao-classico'").get() as { id: number }).id;
-  const sale = createSliceBake(db, { cakeId: cake, weightG: 2400, dueDate: '2026-12-19', dueTime: '12:00', dueTimeEnd: '18:00' }, { now: NOW, today: '2026-12-11' });
-  const d = await draftAnnouncement(db, ai, sale, '2026-12-11');
-  assert.match(d.uk, /шматочк/); assert.match(d.pt, /fatia/); assert.match(d.en, /slice/);
-  assert.match(d.pt, /7,00 €/); assert.match(d.uk, /12:00–18:00/);
-  assert.equal((db.prepare('SELECT COUNT(*) n FROM outbox').get() as { n: number }).n, 0, 'drafting never sends');
-  await assert.rejects(draftAnnouncement(db, ai, sale, '2026-12-20'));
-});

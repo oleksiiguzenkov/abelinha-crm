@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW } from './helpers.ts';
 import { OpenAiClient, strictSchema, estimateSeconds } from '../src/ai/openai.ts';
-import { Agreement, AnnounceOut, ReceiptOut, RecipesOut, ReplyOut, TranslateOut } from '../src/ai/client.ts';
+import { Agreement, ReceiptOut, RecipesOut, ReplyOut, TranslateOut } from '../src/ai/client.ts';
 import { saveSettings } from '../src/domain/settings.ts';
 import type { DB } from '../src/db/index.ts';
 
@@ -25,14 +25,14 @@ const ok = (data: unknown, usage = { input_tokens: 1000, output_tokens: 200, inp
   ({ json: { status: 'completed', output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }], usage } });
 const usageRows = (db: DB) => db.prepare('SELECT task, model, input_tokens i, output_tokens o, cost_microeur c FROM ai_usage ORDER BY id').all() as { task: string; model: string; i: number; o: number; c: number }[];
 
-const AGREEMENT = { kind: 'none', slices: null, cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
+const AGREEMENT = { kind: 'none', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
 const RECEIPT = { store: 'Lidl', online: false, date: '2026-12-10', totalEur: 2.19, lines: [{ raw: 'MANTEIGA S/SAL 250G', name: 'Масло', priceEur: 2.19, packQty: 250, baseUnit: 'g', isIngredient: true, isFee: false, productId: null }] };
 
 test('responses_request_shape_per_task', async () => {
   const db = freshDb();
   const f = fakeFetch((c) => {
     const name = (c.body as any).text.format.name as string;
-    const data = name === 'proposal' ? AGREEMENT : name === 'reply' && /announcement/.test((c.body as any).instructions) ? { uk: 'u', pt: 'p', en: 'e' }
+    const data = name === 'proposal' ? AGREEMENT
       : name === 'reply' ? { text: 'Olá', translationUk: 'Вітаю', lang: 'pt' } : name === 'translate' ? { text: 'Olá', backUk: 'Вітаю' }
       : name === 'receipt' ? RECEIPT : { recipes: [] };
     return ok(data);
@@ -43,8 +43,7 @@ test('responses_request_shape_per_task', async () => {
   await ai.translate('Дякую', 'pt');
   await ai.receipt(Buffer.from('x'), 'text/plain', []);
   await ai.recipes('Наполеон', 'text', []);
-  await ai.announce({ cakeName: 'Наполеон', sliceG: 200, pricePerKgEur: 35, dueDate: '2026-12-19', window: '12:00–18:00', freeSlices: 10 });
-  assert.equal(f.calls.length, 6);
+  assert.equal(f.calls.length, 5);
   for (const c of f.calls) {
     const b = c.body as Record<string, any>;
     assert.equal(c.url, 'https://api.openai.com/v1/responses');
@@ -56,16 +55,15 @@ test('responses_request_shape_per_task', async () => {
     assert.ok(b.max_output_tokens >= 3000);
     assert.equal(b.reasoning.effort === 'low' || b.reasoning.effort === 'medium', true);
   }
-  assert.deepEqual(f.calls.map((c) => (c.body as any).model), ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol'], 'fast for agreement, smart for the rest');
-  assert.match((f.calls[5].body as any).input[0].content[0].text, /35,00 €\/kg/);
-  assert.match((f.calls[5].body as any).input[0].content[0].text, /200 g — 7,00 €/);
+  assert.deepEqual(f.calls.map((c) => (c.body as any).model), ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol', 'gpt-6.2-sol'], 'fast for agreement, smart for the rest');
+  assert.doesNotMatch((f.calls[0].body as any).input[0].content[0].text, /[Ss]lice/, 'no slice sales in the prompt');
   const rows = usageRows(db);
-  assert.deepEqual(rows.map((r) => r.task), ['proposal', 'reply', 'translate', 'receipt', 'import', 'reply']);
+  assert.deepEqual(rows.map((r) => r.task), ['proposal', 'reply', 'translate', 'receipt', 'import']);
   assert.equal(rows[0].c, Math.round((1000 * 0.10 + 200 * 0.50) / 1e6 * 0.92 * 1e6), 'luna cost at 0.92');
   // a non-reasoning model gets no reasoning parameter
   saveSettings(db, { modelSmart: 'gpt-4o-mini' });
   await ai.translate('Дякую', 'pt');
-  assert.equal('reasoning' in (f.calls[6].body as object), false);
+  assert.equal('reasoning' in (f.calls[5].body as object), false);
 });
 
 test('strict_schema_all_required', () => {
@@ -80,7 +78,7 @@ test('strict_schema_all_required', () => {
     for (const a of n.anyOf ?? []) check(a, path);
     assert.equal('minimum' in n || 'maximum' in n || 'format' in n || '$schema' in n, false, `${path}: only the strict subset`);
   };
-  for (const [name, s] of Object.entries({ Agreement, ReplyOut, TranslateOut, ReceiptOut, RecipesOut, AnnounceOut })) check(strictSchema(s), name);
+  for (const [name, s] of Object.entries({ Agreement, ReplyOut, TranslateOut, ReceiptOut, RecipesOut })) check(strictSchema(s), name);
   const a = strictSchema(Agreement) as any;
   const nullable = JSON.stringify(a.properties.cakeId);
   assert.match(nullable, /"null"/, 'nullable is a union with null');
@@ -160,4 +158,14 @@ test('model_from_settings_next_call', async () => {
   saveSettings(db, { modelSmart: 'gpt-6.1-terra' });
   await ai.translate('Вітаю', 'pt');
   assert.deepEqual(f.calls.map((c) => (c.body as any).model), ['gpt-6.2-sol', 'gpt-6.1-terra'], 'no restart needed');
+});
+
+test('ai_contract_has_no_slices', async () => {
+  const { SYS_AGREEMENT, OpenAiClient: C } = await import('../src/ai/openai.ts');
+  const { FakeAi } = await import('../src/ai/client.ts');
+  assert.deepEqual(Agreement.shape.kind.options, ['none', 'new_order', 'change', 'paid']);
+  assert.equal('slices' in Agreement.shape, false);
+  assert.doesNotMatch(SYS_AGREEMENT, /slice/i);
+  assert.equal('announce' in C.prototype, false);
+  assert.equal('announce' in FakeAi.prototype, false);
 });
