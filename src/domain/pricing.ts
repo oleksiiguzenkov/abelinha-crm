@@ -18,6 +18,8 @@ export interface QuoteInput {
   decorCents: number;
   decorCostCents?: number | null;
   ovenMinutes?: number | null;
+  /** an order quoted before the surcharge was removed keeps it (orders.oven_surcharge, migration 9) */
+  ovenSurcharge?: boolean;
   recipe: Recipe | null;
   settings: Settings;
 }
@@ -74,7 +76,7 @@ export function quote(i: QuoteInput): Quote {
   if (ovenMinutes === null) missing.push('час випікання');
   const kwh = ovenKwh(ovenMinutes ?? 0, s);
   const ovenCostCents = Math.round(kwh * s.tariffEurPerKwh * 100);
-  const ovenClientCents = ovenSurchargeCents(ovenCostCents, s);
+  const ovenClientCents = ovenSurchargeCents(ovenCostCents, s, i.ovenSurcharge ?? OVEN_SURCHARGE_TO_CLIENT);
   const decorCostCents = i.decorCostCents ?? Math.round((i.decorCents * s.decorCostPct) / 100);
 
   const ingredients: IngredientCost[] = [];

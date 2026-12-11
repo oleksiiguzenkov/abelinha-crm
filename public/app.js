@@ -142,6 +142,21 @@
     qf.addEventListener('change', later);
   }
 
+  // A placeholder that would not fit its field gets the first shorter form that fits (data-ph-short="medium|short");
+  // the long one comes back when the field is wide enough again.
+  $$('textarea[data-ph-short], input[data-ph-short]').forEach((el) => {
+    const long = el.getAttribute('placeholder') || ''; const forms = [long, ...(el.getAttribute('data-ph-short') || '').split('|').filter(Boolean)];
+    const ctx2d = document.createElement('canvas').getContext('2d');
+    const fit = () => {
+      const cs = getComputedStyle(el); if (!ctx2d) return;
+      ctx2d.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      el.setAttribute('placeholder', forms.find((t) => ctx2d.measureText(t).width <= room) || forms[forms.length - 1]);
+    };
+    fit(); addEventListener('resize', fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  });
+
   // Weight stepper: ± 0,5 kg on the text field (the field keeps accepting typed values).
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-action="step"]');

@@ -9,7 +9,7 @@ import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, in
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
-  bakeMode,
+  bakeMode, MAX_ORDER_WEIGHT_G,
 } from '../../domain/orders.ts';
 import { FLOW, STATUS_LABEL, isOpen, type Status } from '../../domain/orderStates.ts';
 import { openProposals, getProposal, proposalInput, confirmProposal, snoozeProposal, rejectProposal, applyChange, type Proposal } from '../../domain/proposals.ts';
@@ -138,7 +138,7 @@ ${tabs}${content}`;
 <div class="cols"><form method="post" action="${o.action ?? '/orders'}" class="card pad stack" novalidate data-quote-url="${o.quoteUrl ?? '/orders/quote'}">
 ${o.intro ?? ''}<input type="hidden" name="form_token" value="${token}">${o.hidden ?? ''}
 ${orderFields(db, v, errors)}
-<div class="hstack sticky-actions">${button(o.submit ?? 'Створити замовлення', { kind: 'primary', name: 'op', value: 'save' })}</div>
+<div class="hstack sticky-actions"><noscript>${button('Порахувати', { name: 'op', value: 'preview' })}</noscript>${button(o.submit ?? 'Створити замовлення', { kind: 'primary', name: 'op', value: 'save' })}</div>
 ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Продаєте торт шматочками? <a href="/bakes/new">Продаж шматочками</a></p>` : ''}
 </form><div class="sumcol" data-quote-out aria-live="polite">${quoteBlock(o.quote)}</div></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + (o.title ?? 'Нове замовлення'), active: 'orders', body, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
@@ -155,6 +155,7 @@ ${(o.action ?? '/orders') === '/orders' ? html`<p class="small muted">Прода
     try {
       const i = o ? editPatch(b, o) : inputFromBody(b); if (!i.cakeId) return undefined;
       const cake = getCake(db, i.cakeId); const w = cake?.unit === 'kg' && Number.isSafeInteger(i.weightG) ? i.weightG : null;
+      if ((i.weightG ?? 0) > MAX_ORDER_WEIGHT_G) return undefined;
       const qt = o ? previewEditQuote(db, o, i) : previewQuote(db, i);
       if (!Number.isFinite(qt.priceCents)) return undefined;
       return quotePanel(db, qt, { unitLabel: cake ? `${cake.name}${w ? ` · ${kg(w)}` : ''}` : 'Торт' });

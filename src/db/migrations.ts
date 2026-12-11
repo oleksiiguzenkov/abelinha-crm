@@ -184,4 +184,9 @@ CREATE TABLE lidl_list_items(list_id TEXT NOT NULL, product_id INTEGER NOT NULL 
   /* 8: an item id is stored before its write (pending until the read-back confirms), so a lost answer never duplicates */ `
 ALTER TABLE lidl_list_items ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
 `,
+  /* 9: the client «Духовка» surcharge is gone for new orders (owner, 2026-12-11); orders still open at the
+     cut-over keep the price they were quoted, surcharge included (review F1). Closed orders keep their snapshot. */ `
+ALTER TABLE orders ADD COLUMN oven_surcharge INTEGER NOT NULL DEFAULT 0;
+UPDATE orders SET oven_surcharge = 1 WHERE status NOT IN ('closed', 'cancelled');
+`,
 ];

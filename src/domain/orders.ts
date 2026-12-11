@@ -12,6 +12,8 @@ import { weekLoad } from './load.ts';
 
 export const MAX_WEIGHT_G = 50000; // bakes pages only; orders have no upper limit
 export const MIN_ORDER_WEIGHT_G = 200;
+/** technical cap only, to keep the maths sane (review F2); not a business limit */
+export const MAX_ORDER_WEIGHT_G = 1_000_000;
 export const MAX_QTY = 1000;
 export const PAY_METHODS = { mbway: 'MB Way', cash: 'Готівка', card: 'Картка', transfer: 'Переказ' } as const;
 export type PayMethod = keyof typeof PAY_METHODS;
@@ -26,7 +28,7 @@ export interface Order {
   cancel_kind: string | null; refund_cents: number | null; cancelled_at: number | null; cancel_month: string | null; spent_cents: number;
   closed_at: number | null; created_at: number; updated_at: number; version: number; source: string; form_token: string | null;
   proposal_id: number | null; reference_media: string; anonymized: number; weight_asks: number; message_flag: string | null;
-  bake_id: number | null; sale_kind: 'whole' | 'weight' | 'slices'; slices: number | null;
+  bake_id: number | null; sale_kind: 'whole' | 'weight' | 'slices'; slices: number | null; oven_surcharge: number;
 }
 
 export interface OrderInput {
@@ -69,9 +71,9 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
     // only need a positive weight; an unchanged old weight on an update stays allowed
     const g = i.weightG as number;
     const min = ctx.partOfBake || (!ctx.creating && g === ctx.currentWeightG) ? 1 : MIN_ORDER_WEIGHT_G;
-    if (!Number.isSafeInteger(g) || g < min) {
-      throw new DomainError('weight', min === MIN_ORDER_WEIGHT_G ? 'Вага від 200 г (0,2 кг)' : 'Вкажіть вагу', 400, 'weight');
-    }
+    if (!Number.isSafeInteger(g)) throw new DomainError('weight', 'Перевірте вагу — напр. 1,5', 400, 'weight');
+    if (g > MAX_ORDER_WEIGHT_G) throw new DomainError('weight', 'Завелика вага — не більше 1000 кг', 400, 'weight');
+    if (g < min) throw new DomainError('weight', min === MIN_ORDER_WEIGHT_G ? 'Вага від 200 г (0,2 кг)' : 'Вкажіть вагу', 400, 'weight');
   } else if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > MAX_QTY) {
     throw new DomainError('qty', 'Кількість від 1 до 1000', 400, 'qty');
   }
@@ -113,7 +115,7 @@ export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weight
   return quote({
     unit: o.unit, weightG: opts.weightG ?? o.real_weight_g ?? o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents,
     packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents, decorCents: o.decor_cents,
-    decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, recipe: loadRecipe(db, o.cake_id), settings: s,
+    decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe: loadRecipe(db, o.cake_id), settings: s,
   });
 }
 
@@ -130,7 +132,7 @@ export function weightPriceCents(grams: number, kgPriceCents: number): number {
 export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
   const q = quote({
     unit: o.unit, weightG: o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents, packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents,
-    decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, recipe, settings: s,
+    decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe, settings: s,
   });
   const own = o.packaging_cost_cents + (q.decorCostCents ?? 0);
   if (o.sale_kind === 'slices') {
@@ -392,6 +394,7 @@ export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null;
     if (o.unit === 'kg' && !shared) {
       real = c.realWeightG ?? null;
       if (!Number.isSafeInteger(real) || (real as number) <= 0) throw new DomainError('weight', 'Вкажіть реальну вагу', 400, 'realWeight');
+      if ((real as number) > MAX_ORDER_WEIGHT_G) throw new DomainError('weight', 'Завелика вага — не більше 1000 кг', 400, 'realWeight');
     }
     const s = ctx.settings ?? getSettings(db);
     const q = orderQuote(db, o, s, real ? { weightG: real } : {});

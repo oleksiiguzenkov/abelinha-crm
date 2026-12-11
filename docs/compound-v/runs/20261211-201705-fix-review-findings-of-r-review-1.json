@@ -1,0 +1,47 @@
+{
+  "snapshot": "b5c625ad70c8876b2e01b6616512f797daaac766",
+  "summary": "This meets the request. F1: migration 9 flags open orders (new, prepaid, in_work, ready, issued) and their 3834 quote keeps the 34-cent «Духовка» surcharge. Closed and cancelled orders and new orders get 0, and editing a flagged order keeps the flag. F2: a huge or non-numeric weight now gets «Перевірте вагу». F3: a no-JS «Порахувати» button on the new and edit forms recalculates (73,00 €) and writes nothing. The chat placeholder fits at 390, 375, 360, 320 and 430 px, including after a resize from 1280 px. Grid rows stay aligned with no horizontal scroll at 430, 390, 360 and 320 px across 9 pages, including the slices form in its error state, and the wrapped «до · необовʼязково» label (38 px at 430 px) no longer moves its input. Two low notes remain.",
+  "coverage": [
+    "0 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261211-195534 review 1",
+    "F1",
+    "F2",
+    "F3",
+    "placeholder",
+    "alignment"
+  ],
+  "findings": [
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "The F2 fix added a new 1000 kg upper limit on order and real weight that the request did not ask for",
+      "evidence": "src/domain/orders.ts:16,75,397: MAX_ORDER_WEIGHT_G = 1_000_000. A weight of 1000,001 or 1001 kg now gets 400 «Завелика вага — не більше 1000 кг». In the previous build 1000000 kg was accepted (previous probe1.out: weight \"1000000\" 303). The request asked only for a clearer message. The limit is harmless for cakes, but per R4 it is a restriction the builder chose and it is not marked as one. It also applies to closeOrder realWeight.",
+      "reproduce": "cd /tmp/tmp.KKUvl0gg5d/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/r3.test.ts 2>&1 | grep '^W '",
+      "file": "src/domain/orders.ts",
+      "line_start": 75,
+      "line_end": 75,
+      "confidence": 0.8,
+      "recommendation": "Keep the limit only as a recorded builder decision (note it in the plan or spec), or replace it with a message-only fix for non-safe-integer input."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "No-JS «Порахувати» with an invalid weight shows the empty quote panel and no field error",
+      "evidence": "src/web/routes/orders.ts:174: with op=preview and weight 'abc', the response is 200 with «Ціна зʼявиться тут. Оберіть торт і вагу…» and no «Перевірте вагу» message (.review-probes/r3.out). The user only learns about the error when they save.",
+      "reproduce": "cd /tmp/tmp.KKUvl0gg5d/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/r3.test.ts 2>&1 | grep '^F3'",
+      "file": "src/web/routes/orders.ts",
+      "line_start": 174,
+      "line_end": 174,
+      "confidence": 0.8,
+      "recommendation": "In the preview branch, return the fieldErrors from the failed quote (the same way the save path does) instead of swallowing them in tryQuote."
+    }
+  ]
+}

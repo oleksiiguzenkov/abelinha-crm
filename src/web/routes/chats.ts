@@ -113,7 +113,7 @@ ${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`
 <div class="write"><button type="button" class="iconbtn mic" data-action="record" aria-label="Записати голос українською" aria-pressed="false" hidden>${icon('mic', 20)}</button>
 <label class="iconbtn attach" for="f-voice" title="Додати аудіо (голосом українською)" data-voice-file>${icon('clip', 20)}<span class="sr-only">Додати аудіо (голосом українською)</span></label>
 <input class="vh" id="f-voice" type="file" name="audio" accept="audio/*" capture required form="voice-form">
-<label class="sr-only" for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="1" maxlength="4000" placeholder="Напишіть відповідь або попросіть ШІ" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea>
+<label class="sr-only" for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="1" maxlength="4000" placeholder="Напишіть відповідь або попросіть ШІ" data-ph-short="Відповідь або запит до ШІ|Відповідь" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea>
 <button class="iconbtn send" type="submit" aria-label="Надіслати" title="Надіслати" ${canSend ? '' : raw('disabled aria-disabled="true"')}>${icon('send', 20)}</button></div>
 <span class="rec-status" data-rec-status role="status" hidden></span>
 ${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'form="voice-form"', cls: 'voice-go', sm: true })}

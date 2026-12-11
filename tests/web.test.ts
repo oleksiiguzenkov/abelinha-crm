@@ -562,7 +562,8 @@ test('new_order_form_fields', async () => {
   for (const u of ['/orders/new', `/orders/new?cake=${cake}`, `/orders/${o}/edit`, `/proposals/${pid}`]) {
     const r = await w.get(u);
     assert.equal(r.status, 200, u);
-    assert.ok(!r.body.includes('Порахувати'), `${u}: no Порахувати`);
+    assert.ok(!r.body.replace(/<noscript>[\s\S]*?<\/noscript>/g, '').includes('Порахувати'), `${u}: no Порахувати with JS`);
+    assert.match(r.body, /<noscript><button[^>]*name="op" value="preview"[^>]*>Порахувати<\/button><\/noscript>/, `${u}: Порахувати only without JS`);
     assert.ok(!/name="oven"|Духовка, хв/.test(r.body), `${u}: no oven field`);
     assert.ok(!/name="recipient"|Хто забере/.test(r.body), `${u}: no recipient field`);
     assert.ok(!/name="pack"/.test(r.body), `${u}: no packaging presets`);
@@ -629,4 +630,14 @@ test('chat_orders_empty_state', async () => {
   const off = await w.get(`/chats/${chat}`);
   assert.match(off.body, /ШІ для цього чату вимкнено — створіть замовлення кнопкою «Замовлення» вгорі\./);
   assert.ok(!off.body.includes('ШІ сам запропонує'));
+});
+
+test('no_js_recalculate', async () => {
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const r = await w.post('/orders', { ...orderForm(cake, { weight: '2', packaging: '3' }), op: 'preview', form_token: TOK(9) });
+  assert.equal(r.status, 200);
+  assert.match(r.body, /73,00/); assert.match(r.body, /name="form_token" value="00000009-/, 'same form token kept');
+  assert.equal(orderCount(w), 0, 'recalculating stores nothing');
+  const big = await w.post('/orders', { ...orderForm(cake, { weight: '1000,001' }), form_token: TOK(10) });
+  assert.equal(big.status, 400); assert.match(big.body, /Завелика вага/);
 });

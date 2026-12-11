@@ -96,3 +96,64 @@ test('screenshots', async ({ page }) => {
     await page.screenshot({ path: `${OUT}/${tag}-new-order-error.png`, fullPage: true });
   }
 });
+
+test('recalculate without JS', async ({ browser }) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false, storageState: '.tmp/e2e-state.json', baseURL: 'http://localhost:3999' });
+  const page = await ctx.newPage();
+  await page.goto('/orders/new');
+  await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
+  await page.getByLabel('Вага, кг').fill('2');
+  await page.getByLabel('Упаковка, €').fill('3');
+  await page.getByRole('button', { name: 'Порахувати' }).click();
+  await expect(page.locator('.sumcol .quote')).toContainText('73,00');
+  await expect(page.getByLabel('Вага, кг')).toHaveValue('2');
+  await ctx.close();
+});
+
+test('field rows keep their inputs aligned', async ({ page }) => {
+  const misaligned: string[] = [];
+  for (const w of [430, 390, 360]) {
+    await page.setViewportSize({ width: w, height: 844 });
+    for (const url of ['/bakes/new', '/orders/new', '/more/settings', '/orders?view=calendar']) {
+      await page.goto(url);
+      const bad = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const g of document.querySelectorAll('.grid2, .grid3')) {
+          const rows = new Map<number, { name: string; top: number }[]>();
+          for (const f of g.querySelectorAll(':scope > .field')) {
+            const el = f as HTMLElement; if (el.offsetParent === null) continue;
+            const ctl = el.querySelector(':scope > :is(input, select, textarea, .stepper)') as HTMLElement | null; if (!ctl) continue;
+            const key = Math.round(el.getBoundingClientRect().top);
+            rows.set(key, [...(rows.get(key) ?? []), { name: ctl.getAttribute('name') ?? ctl.className, top: ctl.getBoundingClientRect().top }]);
+          }
+          for (const r of rows.values()) if (r.length > 1 && Math.max(...r.map((x) => x.top)) - Math.min(...r.map((x) => x.top)) > 1) out.push(r.map((x) => `${x.name}@${Math.round(x.top)}`).join(' '));
+        }
+        return out;
+      });
+      misaligned.push(...bad.map((b) => `${w} ${url}: ${b}`));
+    }
+  }
+  expect(misaligned).toEqual([]);
+});
+
+test('chat reply placeholder fits on a phone', async ({ page }) => {
+  await page.goto('/chats');
+  const href = await page.locator('a.chatrow').first().getAttribute('href');
+  for (const w of [390, 360, 1280, 1440]) {
+    await page.setViewportSize({ width: w, height: 844 });
+    await page.goto(href!);
+    const r = await page.locator('#f-text').evaluate(async (el: HTMLTextAreaElement) => {
+      await document.fonts.ready;
+      const cs = getComputedStyle(el); const c = document.createElement('canvas').getContext('2d')!;
+      c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      return { text: el.placeholder, need: c.measureText(el.placeholder).width, room: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+    });
+    expect(r.need, `${w}: «${r.text}» fits`).toBeLessThanOrEqual(r.room);
+    if (w === 1440) expect(r.text).toBe('Напишіть відповідь або попросіть ШІ');
+    if (w === 1280) expect(r.text).toBe('Відповідь або запит до ШІ');
+    if (w === 390) await page.screenshot({ path: `${OUT}/phone-chat-placeholder.png` });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/bakes/new');
+  await page.screenshot({ path: `${OUT}/phone-slices-row.png`, fullPage: true });
+});

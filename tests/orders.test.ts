@@ -8,6 +8,7 @@ import { updateProduct, DomainError } from '../src/domain/catalog.ts';
 import { getSettings } from '../src/domain/settings.ts';
 import { createClient } from '../src/domain/clients.ts';
 import { freshDb, cakeId, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
+import { MIGRATIONS } from '../src/db/migrations.ts';
 
 const ctx = { now: NOW, today: TODAY };
 const base = (db: any, extra: object = {}) => ({ cakeId: cakeId(db, 'kyivskiy'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', ...extra });
@@ -201,4 +202,41 @@ test('update_refuses_past_date_when_changed', () => {
   assert.throws(() => updateOrder(db, id, { dueDate: '2026-12-10' }, o1.version, ctx), (e: DomainError) => e.code === 'date_past' && e.message === 'Дата видачі вже минула');
   assert.equal(getOrder(db, id)!.due_date, '2026-12-05', 'nothing saved');
   assert.equal(updateOrder(db, id, { dueDate: TODAY }, o1.version, ctx).due_date, TODAY, 'today is allowed');
+});
+
+test('open_order_keeps_old_surcharge', () => {
+  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
+  const mk = () => createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00', ovenMinutes: 90 }, ctx).id;
+  const old = mk(); const fresh = mk(); const closed = mk(); const cancelled = mk();
+  closeOrder(db, closed, { realWeightG: 2000, method: 'cash' }, 1, ctx);
+  cancelOrder(db, cancelled, { kind: 'keep' }, 1, ctx);
+  // migration 9 marks the orders still open at the cut-over
+  db.prepare('UPDATE orders SET oven_surcharge = 0').run();
+  db.exec(MIGRATIONS[8].split('\n').filter((l) => l.startsWith('UPDATE')).join('\n'));
+  const flag = (id: number) => getOrder(db, id)!.oven_surcharge;
+  assert.deepEqual([flag(old), flag(closed), flag(cancelled)], [1, 0, 0]);
+  db.prepare('UPDATE orders SET oven_surcharge = 0 WHERE id = ?').run(fresh); // created after the change
+  const qOld = orderQuote(db, getOrder(db, old)!); const qNew = orderQuote(db, getOrder(db, fresh)!);
+  assert.ok(qOld.ovenClientCents > 0, 'the old open order keeps «Духовка»');
+  assert.equal(qOld.priceCents, qNew.priceCents + qOld.ovenClientCents);
+  assert.equal(qNew.ovenClientCents, 0);
+  assert.equal(qOld.costCents, qNew.costCents, 'oven electricity in neither cost');
+  // a new order is created without the surcharge; the old one keeps it through edit and close
+  assert.equal(getOrder(db, createOrder(db, base(db), ctx).id)!.oven_surcharge, 0);
+  updateOrder(db, old, { weightG: 2500 }, getOrder(db, old)!.version, ctx);
+  assert.ok(orderQuote(db, getOrder(db, old)!).ovenClientCents > 0);
+  const c = closeOrder(db, old, { realWeightG: 2500, method: 'cash' }, getOrder(db, old)!.version, ctx);
+  assert.ok(JSON.parse(c.snapshot!).quote.ovenClientCents > 0, 'closing freezes the price that was quoted');
+});
+
+test('weight_cap_and_messages', () => {
+  const db = freshDb();
+  const msg = (g: number) => { try { createOrder(db, base(db, { weightG: g }), ctx); return 'ok'; } catch (e) { return (e as DomainError).message; } };
+  assert.match(msg(1000001), /Завелика вага/);
+  assert.match(msg(2 ** 60), /Перевірте вагу/);
+  assert.match(msg(NaN), /Перевірте вагу/);
+  assert.match(msg(199), /Вага від 200 г/);
+  assert.equal(msg(1000000), 'ok');
+  const id = createOrder(db, base(db), ctx).id;
+  assert.throws(() => closeOrder(db, id, { realWeightG: 1000001, method: 'cash' }, 1, ctx), (e: unknown) => /Завелика вага/.test((e as Error).message));
 });

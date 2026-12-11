@@ -585,15 +585,17 @@ label.iconbtn { cursor: pointer; }
 @media (max-width: 640px) { .grid2 > .field.wide-m { grid-column: 1 / -1; } }
 /* paired fields: labels, inputs and hints line up across the two columns even when one label wraps */
 @supports (grid-template-rows: subgrid) {
-  .grid2 { row-gap: 0; column-gap: 10px; }
-  .grid2 > .field { min-width: 0; grid-row: span 4; display: grid; grid-template-rows: subgrid; gap: 6px; align-content: start; margin-bottom: 8px; }
-  .grid2 > .field > label { align-self: end; }
+  /* every multi-column field row: a long or wrapped label never pushes its control below the others */
+  .grid2, .grid3 { row-gap: 0; column-gap: 10px; }
+  :is(.grid2, .grid3) > .field { min-width: 0; grid-row: span 4; display: grid; grid-template-rows: subgrid; gap: 6px; align-content: start; margin-bottom: 8px; }
+  :is(.grid2, .grid3) > .field > :is(label, .lbl, legend) { align-self: end; }
 }
 .stepper input { flex: 1; min-width: 0; }
 ul.list, ol.list { list-style: none; margin: 0; }
 @media (min-width: 768px) { .sumcol { position: sticky; top: 24px; } }
 .sticky-actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: calc(var(--tab) + 8px); margin: 4px -8px 0; padding: 8px; border-radius: 18px; background: var(--card); box-shadow: 0 -1px 0 var(--line-soft), 0 10px 24px rgba(46,30,26,.08); z-index: 3; }
 .sticky-actions .btn { flex: 1 1 auto; }
+.sticky-actions noscript { display: contents; }
 @media (min-width: 768px) { .sticky-actions { bottom: 16px; } }
 
 /* ---- merge */
