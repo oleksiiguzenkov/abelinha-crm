@@ -15,7 +15,7 @@ import {
   draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, listStores, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
 } from '../../domain/receipts.ts';
 import { periodRange, shoppingList, setMark } from '../../domain/shopping.ts';
-import { sendToLidl, lidlItemsFor, lastSend, sendMessage } from '../../domain/lidlSend.ts';
+import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
 import { sniff, IMAGE_OR_PDF, MIME } from '../security.ts';
 import { fmtNeed } from '../views/orders.ts';
@@ -302,7 +302,7 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
 <div class="seg" role="group" aria-label="Період">${[['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
 <form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to })}${button('Показати', { sm: true })}</form>
 <p class="muted small">${ukDayShort(r.from)} – ${ukDayShort(r.to)} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
-${lidlItemsFor(l).length ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
+${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
 ${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}

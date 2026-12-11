@@ -1,0 +1,58 @@
+{
+  "snapshot": "4996fa1fe41f31aa09d7531bd4b8ea84167ea883",
+  "summary": "The fix run meets the request. F1, F2 and F3 are fixed, and each has a regression test in the tree. The stale-item removal deletes only mapped CRM items that are not ticked. It never touched the owner's own items, including one with the same title as a CRM item and one she had ticked. A delete that was lost before it arrived, landed with its answer lost, lost its read-back, or was dropped by the server always kept or correctly reconciled the mapping, and the next send finished the job. Two low edge cases remain. Typecheck and the full suite are green.",
+  "coverage": [
+    "0 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261211-181347 review 1",
+    "F1",
+    "F2",
+    "F3",
+    "removal"
+  ],
+  "findings": [
+    {
+      "id": "N1",
+      "severity": "low",
+      "title": "A CRM-created item the owner renamed or re-quantified in the app is deleted once the CRM no longer needs it",
+      "evidence": "src/domain/lidlSend.ts:124-131 treats every mapped, unticked item as stale without comparing it with what the CRM last sent (row.title/quantity). Probe R3: after a send, the owner renamed the eggs item to 'Ovos grandes (Olena)' with quantity 3, then eggs were marked bought; the next send removed it (removed=1). The F2 fix treats such edits as hers, but here they are discarded. The request only forbids her own and ticked items, so this is a judgment call.",
+      "reproduce": "cd /tmp/tmp.BXV4pLe6wP/tree && bash scripts/n22.sh node --import tsx --test .review-probes/probe.test.ts | grep R3_owner_edited_stale",
+      "file": "src/domain/lidlSend.ts",
+      "line_start": 124,
+      "line_end": 131,
+      "confidence": 0.6,
+      "recommendation": "Before removing a stale item, skip it (and forget the mapping) when the server's title or quantity differs from the mapping row's, or ask the owner to decide."
+    },
+    {
+      "id": "N2",
+      "severity": "low",
+      "title": "An item ticked in the app between the send's read and its delete PATCH is still deleted",
+      "evidence": "src/domain/lidlSend.ts:128 decides from the first read (current). The delete PATCH (:141) carries only itemId and lastUpdate. Probe R9 ticked the item just before the delete arrived, and the fake removed it (removed=1). The window is about one paced request (1 s), and the real server may resolve this by lastUpdate, so this is not proven against Lidl Plus.",
+      "reproduce": "cd /tmp/tmp.BXV4pLe6wP/tree && bash scripts/n22.sh node --import tsx --test .review-probes/probe.test.ts | grep R9_tick_race",
+      "file": "src/domain/lidlSend.ts",
+      "line_start": 128,
+      "line_end": 141,
+      "confidence": 0.4,
+      "recommendation": "Accept the window, or send the item's own lastUpdate from the read so that a server which honours it rejects the delete of a newer (ticked) item."
+    },
+    {
+      "id": "N3",
+      "severity": "low",
+      "title": "Deleting a product from the catalogue cascades away its mapping, so its CRM item stays in Lidl Plus for good",
+      "evidence": "src/db/migrations.ts:181 lidl_list_items.product_id REFERENCES products(id) ON DELETE CASCADE. src/domain/catalog.ts:129 deletes a product that is not in a recipe, and the mapping row goes with it. The removal pass (lidlSend.ts:124) only iterates over mapping rows, so the item is never removed. Inferred from code, not reproduced: my raw delete was blocked by recipe_items.",
+      "reproduce": "cd /tmp/tmp.BXV4pLe6wP/tree && grep -n 'lidl_list_items' src/db/migrations.ts && sed -n 124,129p src/domain/catalog.ts",
+      "file": "src/db/migrations.ts",
+      "line_start": 181,
+      "line_end": 181,
+      "confidence": 0.5,
+      "recommendation": "Drop the FK cascade (keep orphan rows so the next send removes them), or remove the Lidl item at product deletion."
+    }
+  ]
+}

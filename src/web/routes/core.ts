@@ -251,7 +251,7 @@ ${button('Змінити пароль', { kind: 'primary' })}<span class="small 
     const selected = input.listId ?? cfg.listId ?? cache?.lists[0]?.id ?? '';
     return html`<div class="card pad stack" id="lidl-list">
 <div class="between"><strong>Список покупок Lidl Plus</strong>${cfg.listId ? chip(cfg.listTitle ?? 'вибрано', 'ok') : chip('не вибрано')}</div>
-<p class="small muted" style="margin:0">Кнопка «Відправити в Lidl Plus» на сторінці «Закупи» додає в цей список товари Lidl, які ще треба купити. CRM нічого не видаляє і не змінює те, що ви відмітили в застосунку.</p>
+<p class="small muted" style="margin:0">Кнопка «Відправити в Lidl Plus» на сторінці «Закупи» додає в цей список товари Lidl, які ще треба купити, і прибирає додані нею, коли вони вже не потрібні. Ваші власні товари й те, що ви відмітили в застосунку, CRM не чіпає.</p>
 ${hasToken ? html`<form method="post" action="/more/connections/lidl/lists" class="inline" id="f-lists">${button(cache ? 'Оновити списки з Lidl Plus' : 'Завантажити списки з Lidl Plus', { sm: true })}</form>${loadErr ? html`<span class="err" id="e-lists">${loadErr.message}</span>` : ''}`
       : html`<p class="small muted" style="margin:0">Спершу збережіть refresh token вище.</p>`}
 ${cache ? html`<form method="post" action="/more/connections/lidl/shopping" class="stack">

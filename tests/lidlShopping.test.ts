@@ -163,3 +163,38 @@ test('product_delete_cascades_mapping', () => {
   deleteProduct(db, p);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM lidl_list_items').get() as { n: number }).n, 0);
 });
+
+test('receipts_sync_paced_and_timed', async () => {
+  // F3: the worker's receipts client goes through the same 1 req/s slot and timeout as the shopping list
+  const db = freshDb();
+  secretSet(db, KEY, 'lidl_refresh_token', 'r1', NOW);
+  const t = { now: NOW }; const slept: number[] = [];
+  const seen: (AbortSignal | null | undefined)[] = [];
+  const f = (async (u: string | URL | Request, init?: RequestInit) => {
+    seen.push(init?.signal);
+    const url = String(u);
+    if (url === LIDL_TOKEN_URL) return new Response(JSON.stringify({ access_token: 'T', expires_in: 3600 }), { status: 200 });
+    if (url.includes('/tickets?')) return new Response(JSON.stringify({ items: [{ id: 't1', date: '2026-12-10T10:00:00' }] }), { status: 200 });
+    return new Response(JSON.stringify({ date: '2026-12-10T10:00:00', itemsLine: [] }), { status: 200 });
+  }) as typeof fetch;
+  await new LidlPlusHttp(db, KEY, f, clockAt(t, slept)).tickets();
+  assert.equal(seen.length, 3, 'token, list, one ticket');
+  assert.deepEqual(slept, [1000, 2000], 'one per second through the shared slot');
+  assert.ok(seen.every((s) => s instanceof AbortSignal), 'every request has a timeout signal');
+  assert.equal(JSON.parse((db.prepare("SELECT value FROM kv WHERE key = 'lidl_plus_slot'").get() as { value: string }).value), NOW + 2000);
+  // the shopping client continues from the same slot
+  const s2: number[] = [];
+  const fake = fakeLidlShopping();
+  await new LidlShoppingApi(db, KEY, { fetchFn: fake.fetch, clock: clockAt(t, s2) }).lists().catch(() => {});
+  assert.equal(s2[0], 3000);
+  // a hung request is cut off by the timeout and reported as a failed sync, not a hang
+  const db2 = freshDb(); secretSet(db2, KEY, 'lidl_refresh_token', 'r1', NOW);
+  const hang = (async (_u: string | URL | Request, init?: RequestInit) => new Promise<Response>((_r, rej) => {
+    const keep = setInterval(() => {}, 1000);
+    init?.signal?.addEventListener('abort', () => { clearInterval(keep); rej(init.signal!.reason); });
+  })) as typeof fetch;
+  const started = Date.now();
+  const r = await syncLidl(db2, new LidlPlusHttp(db2, KEY, hang, clockAt({ now: NOW }), 30), NOW);
+  assert.equal(r.error, 'error');
+  assert.ok(Date.now() - started < 2000);
+});

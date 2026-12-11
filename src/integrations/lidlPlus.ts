@@ -4,8 +4,25 @@ import { createDraft, type DraftLine } from '../domain/receipts.ts';
 import { kvSet, secretGet, secretSet } from '../domain/kv.ts';
 import { notify } from '../domain/notify.ts';
 import { log, errCode } from '../lib/log.ts';
+import { claimSlot, realClock, type Clock } from './lidlSite.ts';
 
 export class LidlAuthError extends Error { name = 'LidlAuthError'; }
+/** A request to Lidl Plus that never got an answer (network failure or timeout). */
+export class LidlNetworkError extends Error { name = 'LidlNetworkError'; }
+
+export const LIDL_TIMEOUT_MS = 10_000;
+export const LIDL_PLUS_SLOT = 'lidl_plus_slot';
+/**
+ * The one transport for every Lidl Plus request (token, receipts, shopping list), in the web and the worker:
+ * at most one request per second through the shared SQLite slot, and a timeout (spec §5, review F3).
+ */
+export function pacedFetch(db: DB, fetchFn: typeof fetch = fetch, clock: Clock = realClock, timeoutMs = LIDL_TIMEOUT_MS): typeof fetch {
+  return (async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    await claimSlot(db, LIDL_PLUS_SLOT, clock);
+    try { return await fetchFn(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) }); }
+    catch (e) { throw new LidlNetworkError(`lidl_network:${(e as Error).name}`); }
+  }) as typeof fetch;
+}
 
 export interface LidlTicket { id: string; date: string; lines: { name: string; priceCents: number; packQty: number | null; baseUnit: 'g' | 'ml' | 'pcs' | null; photoUrl: string | null }[]; totalCents: number | null }
 export interface LidlSource { tickets(): Promise<LidlTicket[]> }
@@ -65,14 +82,17 @@ export function dropAccessToken(db: DB, key: Buffer): void { secretSet(db, key, 
 
 /** HTTP client modelled on the community lidl-plus client; endpoints unverified (O2). */
 export class LidlPlusHttp implements LidlSource {
-  constructor(private db: DB, private key: Buffer, private fetchFn: typeof fetch = fetch) {}
+  private fetchFn: typeof fetch;
+  constructor(private db: DB, private key: Buffer, fetchFn: typeof fetch = fetch, private clock: Clock = realClock, timeoutMs = LIDL_TIMEOUT_MS) {
+    this.fetchFn = pacedFetch(db, fetchFn, clock, timeoutMs);
+  }
   async tickets(): Promise<LidlTicket[]> {
     const url = 'https://tickets.lidlplus.com/api/v2/PT/tickets?pageNumber=1&onlyFavorite=false';
-    let h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn)}` };
+    let h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn, this.clock.now())}` };
     let list = await this.fetchFn(url, { headers: h });
     if (list.status === 401) { // a cached token the server no longer takes: refresh once
       dropAccessToken(this.db, this.key);
-      h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn)}` };
+      h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn, this.clock.now())}` };
       list = await this.fetchFn(url, { headers: h });
     }
     if (list.status === 401) throw new LidlAuthError('expired');

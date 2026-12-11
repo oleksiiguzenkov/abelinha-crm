@@ -1,5 +1,6 @@
 // «Відправити в Lidl Plus» (spec 2026-12-11-lidl-plus-shopping-list): the still-needed Lidl items of the shopping list
-// go into the owner's Lidl Plus list. Items come from shoppingList() only; nothing is deleted; checked and foreign items are never touched.
+// go into the owner's Lidl Plus list. Items come from shoppingList() only. Items the CRM created and no longer needs are removed
+// (owner decision O4); items she added herself and items she ticked in the app are never touched.
 import { randomUUID } from 'node:crypto';
 import type { DB } from '../db/index.ts';
 import { shoppingList, type ShopList } from './shopping.ts';
@@ -15,12 +16,14 @@ export const STORE_ID_MAX = 16;
 export interface LidlConfig { listId: string | null; listTitle: string | null; storeId: string | null }
 export interface LidlListsCache { lists: LidlList[]; favoriteStore: string | null; at: number }
 export type SendError = 'no_token' | 'expired' | 'network' | 'api' | 'not_found' | 'not_saved' | 'no_lists' | 'no_store' | 'busy' | 'nothing';
-export interface SendResult { at: number; added: number; updated: number; unchanged: number; checked: number; listTitle: string | null; error?: SendError }
+export interface SendResult { at: number; added: number; updated: number; unchanged: number; checked: number; removed?: number; listTitle: string | null; error?: SendError }
 export interface WantItem { productId: number; title: string; quantity: number }
 
 export function lidlConfig(db: DB): LidlConfig { return kvGet<LidlConfig>(db, 'lidl_shopping', { listId: null, listTitle: null, storeId: null }); }
 export function saveLidlConfig(db: DB, c: LidlConfig, now: number): void { kvSet(db, 'lidl_shopping', c, now); }
 export function lidlListsCache(db: DB): LidlListsCache | null { return kvGet<LidlListsCache | null>(db, 'lidl_lists', null); }
+/** Whether the CRM has items in a Lidl Plus list (a send may then remove the ones no longer needed). */
+export function hasLidlItems(db: DB): boolean { return !!db.prepare('SELECT 1 FROM lidl_list_items LIMIT 1').get(); }
 export function lastSend(db: DB): SendResult | null { return kvGet<SendResult | null>(db, 'lidl_shopping_last', null); }
 
 /** A Lidl store key: digits only get the country prefix (api.py:426-427); otherwise two letters and 1–14 letters or digits. */
@@ -64,7 +67,7 @@ function releaseLock(db: DB, now: number): void {
 
 export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi, o: { from: string; to: string; now: number }): Promise<SendResult> {
   const { now } = o;
-  const counts = { added: 0, updated: 0, unchanged: 0, checked: 0 };
+  const counts = { added: 0, updated: 0, unchanged: 0, checked: 0, removed: 0 };
   let listTitle: string | null = null;
   const finish = (error?: SendError): SendResult => {
     const r: SendResult = { at: now, ...counts, listTitle, ...(error ? { error } : {}) };
@@ -75,7 +78,8 @@ export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi
   if (!takeLock(db, now)) return finish('busy');
   try {
     const want = lidlItemsFor(shoppingList(db, o.from, o.to));
-    if (!want.length) return finish('nothing');
+    // nothing to add and nothing the CRM put in Lidl Plus that could now be stale
+    if (!want.length && !db.prepare('SELECT 1 FROM lidl_list_items LIMIT 1').get()) return finish('nothing');
     const cfg = lidlConfig(db);
     let listId = cfg.listId; listTitle = cfg.listTitle;
     if (!listId) {
@@ -90,36 +94,62 @@ export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi
     }
     const current = await api.sync(listId, storeId, [], []);
     const onServer = new Map(current.items.map((i) => [i.id, i]));
-    const mapped = new Map((db.prepare('SELECT product_id, item_id FROM lidl_list_items WHERE list_id = ?').all(listId) as { product_id: number; item_id: string }[]).map((r) => [r.product_id, r.item_id]));
+    type Row = { product_id: number; item_id: string; title: string; quantity: number; pending: number };
+    const mapped = new Map((db.prepare('SELECT product_id, item_id, title, quantity, pending FROM lidl_list_items WHERE list_id = ?').all(listId) as Row[]).map((r) => [r.product_id, r]));
+    const up = db.prepare('INSERT INTO lidl_list_items(list_id, product_id, item_id, quantity, title, sent_at, pending) VALUES (?,?,?,?,?,?,?) ON CONFLICT(list_id, product_id) DO UPDATE SET item_id = excluded.item_id, quantity = excluded.quantity, title = excluded.title, sent_at = excluded.sent_at, pending = excluded.pending');
+    const confirm = db.prepare('UPDATE lidl_list_items SET pending = 0 WHERE list_id = ? AND product_id = ?');
     const stamp = lidlStamp(now);
-    const changes: LidlItem[] = []; const newIds: string[] = []; const record: { productId: number; itemId: string; quantity: number; title: string }[] = [];
+    type Rec = { productId: number; itemId: string; quantity: number; title: string; isNew: boolean };
+    const changes: LidlItem[] = []; const newIds: string[] = []; const record: Rec[] = [];
     for (const w of want) {
-      const known = mapped.get(w.productId);
-      const srv = known ? onServer.get(known) : undefined;
-      if (srv) {
+      const row = mapped.get(w.productId);
+      const srv = row ? onServer.get(row.item_id) : undefined;
+      if (row && srv) {
+        if (row.pending) confirm.run(listId, w.productId); // an earlier write landed though its answer was lost (F1)
         if (srv.isChecked) { counts.checked++; continue; }
-        if (srv.title === w.title && srv.quantity === w.quantity) { counts.unchanged++; continue; }
+        // compared with what the CRM last sent, not with the app: the owner's own edits stay until the need changes (F2)
+        if (row.title === w.title && row.quantity === w.quantity) { counts.unchanged++; continue; }
         changes.push({ ...srv, title: w.title, quantity: w.quantity, lastUpdate: stamp });
-        record.push({ productId: w.productId, itemId: srv.id, quantity: w.quantity, title: w.title });
+        record.push({ productId: w.productId, itemId: srv.id, quantity: w.quantity, title: w.title, isNew: false });
         counts.updated++;
-      } else { // never sent, or deleted in the app and still needed: a new item
-        const id = randomUUID();
+      } else {
+        // never sent, or deleted in the app and still needed: a new item; a pending write that never landed reuses its id
+        const id = row?.pending ? row.item_id : randomUUID();
         changes.push({ id, type: 'FreeText', title: w.title, quantity: w.quantity, isChecked: false, lastUpdate: stamp });
         newIds.push(id);
-        record.push({ productId: w.productId, itemId: id, quantity: w.quantity, title: w.title });
+        record.push({ productId: w.productId, itemId: id, quantity: w.quantity, title: w.title, isNew: true });
         counts.added++;
       }
     }
-    if (!changes.length) return finish();
-    const order = [...current.itemIds, ...newIds];
-    await api.sync(listId, storeId, changes, order);
+    // owner decision O4: an item the CRM created that is no longer needed (bought, «Є вдома», out of the period) is removed;
+    // only mapped (CRM-created) items, never the owner's own, and never one she ticked in the app
+    const wanted = new Set(want.map((w) => w.productId));
+    const stale: { productId: number; itemId: string }[] = []; const gone: number[] = [];
+    for (const [pid, row] of mapped) {
+      if (wanted.has(pid)) continue;
+      const srv = onServer.get(row.item_id);
+      if (!srv) gone.push(pid); // already deleted in the app, or a pending write that never landed
+      else if (!srv.isChecked) stale.push({ productId: pid, itemId: row.item_id });
+    }
+    const forget = db.prepare('DELETE FROM lidl_list_items WHERE list_id = ? AND product_id = ?');
+    if (gone.length) db.transaction(() => { for (const pid of gone) forget.run(listId, pid); })();
+    if (!changes.length && !stale.length) return finish(want.length ? undefined : 'nothing');
+    // new ids are stored (pending) before the write, so a write whose answer is lost is recognised next time (F1)
+    db.transaction(() => { for (const r of record) if (r.isNew) up.run(listId, r.productId, r.itemId, r.quantity, r.title, now, 1); })();
+    const staleIds = new Set(stale.map((s) => s.itemId));
+    const order = [...current.itemIds.filter((id) => !staleIds.has(id)), ...newIds];
+    await api.sync(listId, storeId, changes, order, stale.map((s) => ({ itemId: s.itemId, lastUpdate: stamp })));
     // the write's answer echoes what was sent even when dropped: read the list back (coordinator.py:351-379)
     const back = new Map((await api.sync(listId, storeId, [], order)).items.map((i) => [i.id, i]));
-    const kept = (r: { itemId: string; quantity: number; title: string }) => { const g = back.get(r.itemId); return !!g && g.title === r.title && g.quantity === r.quantity; };
-    const up = db.prepare('INSERT INTO lidl_list_items(list_id, product_id, item_id, quantity, title, sent_at) VALUES (?,?,?,?,?,?) ON CONFLICT(list_id, product_id) DO UPDATE SET item_id = excluded.item_id, quantity = excluded.quantity, title = excluded.title, sent_at = excluded.sent_at');
+    const kept = (r: Rec) => { const g = back.get(r.itemId); return !!g && g.title === r.title && g.quantity === r.quantity; };
     const ok = record.filter(kept);
-    db.transaction(() => { for (const r of ok) if (db.prepare('SELECT 1 FROM products WHERE id = ?').get(r.productId)) up.run(listId, r.productId, r.itemId, r.quantity, r.title, now); })();
-    if (ok.length < record.length) return finish('not_saved');
+    const removed = stale.filter((s) => !back.has(s.itemId));
+    counts.removed = removed.length;
+    db.transaction(() => {
+      for (const r of ok) if (db.prepare('SELECT 1 FROM products WHERE id = ?').get(r.productId)) up.run(listId, r.productId, r.itemId, r.quantity, r.title, now, 0);
+      for (const s of removed) forget.run(listId, s.productId);
+    })();
+    if (ok.length < record.length || removed.length < stale.length) return finish('not_saved');
     kvSet(db, 'lidl', { ...kvGet<Record<string, unknown>>(db, 'lidl', {}), status: 'ok' }, now);
     return finish();
   } catch (e) {
@@ -153,6 +183,7 @@ export function sendMessage(r: SendResult): SendMessage {
     default: {
       const parts = [`нових ${r.added}`, `оновлено ${r.updated}`];
       if (r.unchanged) parts.push(`без змін ${r.unchanged}`);
+      if (r.removed) parts.push(`прибрано непотрібних ${r.removed}`);
       if (r.checked) parts.push(`уже відмічено в Lidl Plus ${r.checked}`);
       return { kind: 'ok', text: `Надіслано в Lidl Plus${r.listTitle ? ` («${r.listTitle}»)` : ''}: ${parts.join(', ')}` };
     }

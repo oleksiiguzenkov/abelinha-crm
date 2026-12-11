@@ -26,7 +26,8 @@ function scene(o: { token?: boolean } = {}) {
   const api = new LidlShoppingApi(db, KEY, { fetchFn: fake.fetch, clock: { now: () => t.now, sleep: async () => {} } });
   const send = (now = t.now) => sendToLidl(db, KEY, api, { ...PERIOD, now });
   const list = (id = 'list-main') => fake.state.lists.find((l) => l.id === id)!;
-  const mapping = () => db.prepare('SELECT product_id, item_id, quantity, title FROM lidl_list_items ORDER BY product_id').all() as { product_id: number; item_id: string; quantity: number; title: string }[];
+  // confirmed mapping rows (read back from Lidl Plus); pending rows (stored before a write, F1) are checked separately
+  const mapping = () => db.prepare('SELECT product_id, item_id, quantity, title FROM lidl_list_items WHERE pending = 0 ORDER BY product_id').all() as { product_id: number; item_id: string; quantity: number; title: string }[];
   const writes = () => fake.state.requests.filter((r) => r.method === 'PATCH' && ((r.body as { items: unknown[] }).items.length > 0));
   return { db, ...ids, order, fake, api, send, list, mapping, writes, t };
 }
@@ -190,7 +191,14 @@ test('readback_missing_item_is_error', async () => {
   assert.equal(r.error, 'not_saved');
   assert.equal(sendMessage(r).text, 'Lidl Plus не зберіг список — спробуйте ще раз');
   assert.equal(s.mapping().length, 0);
+  assert.equal((s.db.prepare('SELECT COUNT(*) AS n FROM lidl_list_items WHERE pending = 1').get() as { n: number }).n, 2, 'only pending rows, reused next time');
   assert.deepEqual(s.list().items.map((i) => i.id), ['own-1']);
+  // the next send (server keeps writes again) adds them once, with the pending ids
+  s.fake.state.dropWrites = false;
+  const r2 = await s.send(NOW + 5000);
+  assert.equal(r2.added, 2);
+  assert.equal(s.list().items.length, 3);
+  assert.equal(s.mapping().length, 2);
 });
 
 test('mapping_is_per_list', async () => {
@@ -283,4 +291,108 @@ test('title_length_and_control_chars', () => {
   assert.equal(normalizeStoreId('PT' + '1'.repeat(14)), 'PT' + '1'.repeat(14));
   assert.equal(normalizeStoreId('PT' + '1'.repeat(15)), null);
   assert.equal(normalizeStoreId('<script>'), null);
+});
+
+// ---------- review round 1 (F1, F2) and owner decision O4
+
+/** The fake behind a switch that loses the next answer: 'read' = the read-back after a write fails, 'write' = the write never arrives. */
+function lossy(s: ReturnType<typeof scene>) {
+  const ctl = { lose: null as null | 'read' | 'write', wrote: false };
+  const f = (async (u: string | URL | Request, init?: RequestInit) => {
+    const isPatch = (init?.method ?? 'GET') === 'PATCH';
+    const items = isPatch ? (JSON.parse(String(init?.body)) as { items: unknown[] }).items : [];
+    if (isPatch && items.length && ctl.lose === 'write') { ctl.lose = null; throw new TypeError('fetch failed'); }
+    if (isPatch && items.length) ctl.wrote = true;
+    if (isPatch && !items.length && ctl.wrote && ctl.lose === 'read') { ctl.lose = null; ctl.wrote = false; throw new TypeError('fetch failed'); }
+    return s.fake.fetch(u, init);
+  }) as typeof fetch;
+  const api = new LidlShoppingApi(s.db, KEY, { fetchFn: f, clock: { now: () => NOW, sleep: async () => {} } });
+  return { ctl, send: (now: number) => sendToLidl(s.db, KEY, api, { ...PERIOD, now }) };
+}
+const pending = (s: ReturnType<typeof scene>) => (s.db.prepare('SELECT COUNT(*) AS n FROM lidl_list_items WHERE pending = 1').get() as { n: number }).n;
+
+test('lost_readback_answer_never_duplicates', async () => {
+  const s = scene(); const l = lossy(s);
+  l.ctl.lose = 'read';
+  const r1 = await l.send(NOW);
+  assert.equal(r1.error, 'network');
+  assert.equal(s.list().items.length, 3, 'the write landed');
+  assert.equal(pending(s), 2, 'its ids are stored as pending');
+  const r2 = await l.send(NOW + 5000);
+  assert.equal(r2.error, undefined);
+  assert.deepEqual(s.list().items.map((i) => i.title), ['Pão', 'MANTEIGA S/SAL 250G ×2', 'Яйця L ×1'], 'no duplicates');
+  assert.equal(pending(s), 0, 'reconciled');
+  assert.equal(r2.unchanged, 2);
+  // a write that never arrived: the next send re-adds it with the same ids, once
+  const t = scene(); const lt = lossy(t);
+  lt.ctl.lose = 'write';
+  assert.equal((await lt.send(NOW)).error, 'network');
+  const ids = (t.db.prepare('SELECT item_id FROM lidl_list_items ORDER BY product_id').all() as { item_id: string }[]).map((x) => x.item_id);
+  assert.equal(ids.length, 2); assert.equal(t.list().items.length, 1);
+  assert.equal((await lt.send(NOW + 5000)).added, 2);
+  assert.deepEqual(t.list().items.slice(1).map((i) => i.id), ids, 'same ids reused');
+  assert.equal(pending(t), 0);
+});
+
+test('owner_edit_kept_until_need_changes', async () => {
+  const s = scene();
+  await s.send();
+  const id = s.mapping().find((m) => m.product_id === s.butter)!.item_id;
+  const it = s.list().items.find((i) => i.id === id)!;
+  it.title = 'Owner edited'; it.quantity = 7; // she changed it in the app
+  const writes = s.writes().length;
+  const r = await s.send(NOW + 5000);
+  assert.equal(r.updated, 0); assert.equal(r.unchanged, 2);
+  assert.equal(s.writes().length, writes, 'nothing written');
+  assert.deepEqual([s.list().items.find((i) => i.id === id)!.title, s.list().items.find((i) => i.id === id)!.quantity], ['Owner edited', 7]);
+  s.order(1500, '2026-12-13'); // the CRM need changes → the CRM's value wins again
+  await s.send(NOW + 10_000);
+  assert.deepEqual([s.list().items.find((i) => i.id === id)!.title, s.list().items.find((i) => i.id === id)!.quantity], ['MANTEIGA S/SAL 250G ×3', 3]);
+});
+
+test('stale_crm_item_removed', async () => {
+  const s = scene();
+  await s.send();
+  const eggsId = s.mapping().find((m) => m.product_id === s.eggs)!.item_id;
+  setMark(s.db, s.eggs, `${PERIOD.from}_${PERIOD.to}`, 'bought', true);
+  const r = await s.send(NOW + 5000);
+  assert.equal(r.error, undefined); assert.equal(r.removed, 1);
+  assert.ok(!s.list().items.some((i) => i.id === eggsId), 'removed from Lidl Plus');
+  assert.equal(s.mapping().some((m) => m.product_id === s.eggs), false, 'mapping dropped');
+  const del = s.fake.state.requests.filter((q) => ((q.body as { list?: { deletedItems?: { itemId: string }[] } })?.list?.deletedItems ?? []).length);
+  assert.equal(del.length, 1);
+  assert.deepEqual((del[0].body as { list: { deletedItems: { itemId: string }[] } }).list.deletedItems.map((d) => d.itemId), [eggsId]);
+  assert.match(sendMessage(r).text, /прибрано непотрібних 1/);
+  // everything bought: the button's send still removes the rest
+  setMark(s.db, s.butter, `${PERIOD.from}_${PERIOD.to}`, 'at_home', true);
+  const r2 = await s.send(NOW + 10_000);
+  assert.equal(r2.removed, 1);
+  assert.deepEqual(s.list().items.map((i) => i.title), ['Pão']);
+  assert.equal(s.mapping().length, 0);
+});
+
+test('owner_item_untouched_on_remove', async () => {
+  const s = scene();
+  await s.send();
+  s.list().items.push({ id: 'own-2', type: 'FreeText', title: 'Leite', quantity: 6, isChecked: false, lastUpdate: '2026-12-09T08:00:00.000' });
+  const own = structuredClone(s.list().items.filter((i) => i.id.startsWith('own-')));
+  setMark(s.db, s.eggs, `${PERIOD.from}_${PERIOD.to}`, 'bought', true);
+  setMark(s.db, s.butter, `${PERIOD.from}_${PERIOD.to}`, 'bought', true);
+  const r = await s.send(NOW + 5000);
+  assert.equal(r.removed, 2);
+  assert.deepEqual(s.list().items, own, 'only her own items remain, unchanged');
+  for (const q of s.fake.state.requests) for (const d of ((q.body as { list?: { deletedItems?: { itemId: string }[] } })?.list?.deletedItems ?? [])) assert.ok(!d.itemId.startsWith('own-'));
+});
+
+test('ticked_crm_item_stays', async () => {
+  const s = scene();
+  await s.send();
+  const id = s.mapping().find((m) => m.product_id === s.butter)!.item_id;
+  s.list().items.find((i) => i.id === id)!.isChecked = true; // she ticked it in the app
+  const before = structuredClone(s.list().items.find((i) => i.id === id));
+  setMark(s.db, s.butter, `${PERIOD.from}_${PERIOD.to}`, 'bought', true);
+  const r = await s.send(NOW + 5000);
+  assert.equal(r.removed, 0);
+  assert.deepEqual(s.list().items.find((i) => i.id === id), before);
+  for (const q of s.fake.state.requests) assert.deepEqual((q.body as { list?: { deletedItems?: unknown[] } })?.list?.deletedItems ?? [], []);
 });

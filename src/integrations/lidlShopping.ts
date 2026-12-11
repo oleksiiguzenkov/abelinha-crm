@@ -2,15 +2,14 @@
 // PR Przemko92/home-assistant-lidlplus#5 at f7638e5 (api.py, todo.py, coordinator.py, extras.py).
 // Every request: the shared access token (lidlPlus.ts), at most one per second across processes, 10 s timeout.
 import type { DB } from '../db/index.ts';
-import { lidlAccessToken, dropAccessToken, LidlAuthError } from './lidlPlus.ts';
-import { claimSlot, realClock, type Clock } from './lidlSite.ts';
+import { lidlAccessToken, dropAccessToken, pacedFetch, LidlAuthError, LidlNetworkError, LIDL_TIMEOUT_MS, LIDL_PLUS_SLOT } from './lidlPlus.ts';
+import { realClock, type Clock } from './lidlSite.ts';
 import { wallOf, pad } from '../lib/time.ts';
 
+export { LIDL_TIMEOUT_MS, LIDL_PLUS_SLOT };
 export const SHOPPING_BASE = 'https://shopping-list.lidlplus.com/api';
 export const STORES_BASE = 'https://stores.lidlplus.com/api';
 export const COUNTRY = 'PT';
-export const LIDL_TIMEOUT_MS = 10_000;
-export const LIDL_PLUS_SLOT = 'lidl_plus_slot';
 /** The app's own headers (api.py:242-250, const.py:21-28). */
 export const APP_HEADERS: Record<string, string> = {
   'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
@@ -50,16 +49,16 @@ export function parseListState(v: unknown): LidlListState {
 export interface LidlShoppingOpts { fetchFn?: typeof fetch; clock?: Clock; timeoutMs?: number }
 
 export class LidlShoppingApi {
-  private fetchFn: typeof fetch; private clock: Clock; private timeoutMs: number;
+  private clock: Clock; private transport: typeof fetch;
   constructor(private db: DB, private key: Buffer, o: LidlShoppingOpts = {}) {
-    this.fetchFn = o.fetchFn ?? fetch; this.clock = o.clock ?? realClock; this.timeoutMs = o.timeoutMs ?? LIDL_TIMEOUT_MS;
+    this.clock = o.clock ?? realClock;
+    this.transport = pacedFetch(db, o.fetchFn ?? fetch, this.clock, o.timeoutMs ?? LIDL_TIMEOUT_MS);
   }
 
-  /** Paced and time-limited; a network failure or timeout is a 'network' error. */
+  /** The shared paced, time-limited transport (lidlPlus.ts); a network failure or timeout is a 'network' error. */
   private paced = (async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    await claimSlot(this.db, LIDL_PLUS_SLOT, this.clock);
-    try { return await this.fetchFn(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs) }); }
-    catch (e) { throw new LidlShoppingError('network', `lidl_network:${(e as Error).name}`); }
+    try { return await this.transport(url, init); }
+    catch (e) { if (e instanceof LidlNetworkError) throw new LidlShoppingError('network', e.message); throw e; }
   }) as typeof fetch;
 
   private async token(): Promise<string> {
@@ -109,11 +108,12 @@ export class LidlShoppingApi {
 
   /**
    * PATCH /v5/lists/{id} (api.py:481-508): `items` are the changed items, `itemIds` the list's full order after the change.
-   * Empty items downloads the list. Never sends deletions (spec §4).
+   * Empty items downloads the list. `deleted` removes items (todo.py:186-196); the caller passes only items the CRM
+   * created and that are not ticked in the app (owner decision O4).
    */
-  async sync(listId: string, storeId: string, items: LidlItem[], itemIds: string[]): Promise<LidlListState> {
+  async sync(listId: string, storeId: string, items: LidlItem[], itemIds: string[], deleted: { itemId: string; lastUpdate: string }[] = []): Promise<LidlListState> {
     const r = await this.call('PATCH', `${SHOPPING_BASE}/v5/lists/${encodeURIComponent(listId)}`, { 'Store-Id': storeId },
-      { items, list: { itemIds, deletedItems: [] } });
+      { items, list: { itemIds, deletedItems: deleted } });
     return parseListState(r);
   }
 
@@ -123,8 +123,6 @@ export class LidlShoppingApi {
    */
   async removeOwnTestItem(listId: string, storeId: string, itemId: string, lastUpdate: string): Promise<LidlListState> {
     const current = await this.sync(listId, storeId, [], []);
-    const r = await this.call('PATCH', `${SHOPPING_BASE}/v5/lists/${encodeURIComponent(listId)}`, { 'Store-Id': storeId },
-      { items: [], list: { itemIds: current.itemIds.filter((id) => id !== itemId), deletedItems: [{ itemId, lastUpdate }] } });
-    return parseListState(r);
+    return this.sync(listId, storeId, [], current.itemIds.filter((id) => id !== itemId), [{ itemId, lastUpdate }]);
   }
 }

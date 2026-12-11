@@ -181,4 +181,7 @@ ALTER TABLE products ADD COLUMN lidl_checked_at INTEGER;
 CREATE TABLE lidl_list_items(list_id TEXT NOT NULL, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   item_id TEXT NOT NULL, quantity INTEGER NOT NULL, title TEXT NOT NULL, sent_at INTEGER NOT NULL, PRIMARY KEY(list_id, product_id));
 `,
+  /* 8: an item id is stored before its write (pending until the read-back confirms), so a lost answer never duplicates */ `
+ALTER TABLE lidl_list_items ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+`,
 ];
