@@ -1,0 +1,78 @@
+# Operator guide
+
+## 1. Deploy on the Hetzner VPS
+
+The VPS already runs Caddy on ports 80/443. This app does **not** publish 80/443: the web container listens on `127.0.0.1:3010` and Caddy proxies to it.
+
+1. Copy the repository to the server, create `.env` from the table in README.md (real random secrets: `openssl rand -base64 36`).
+2. Off-site backups: put an SSH key for the Storage Box in `./secrets/ssh/` (`id_ed25519`, `known_hosts`), set `BACKUP_TARGET=uXXXX@uXXXX.your-storagebox.de:abelinha`.
+3. `docker compose build && docker compose up -d`
+4. `docker compose run --rm web npm run setup-account` — set the password, write the 10 recovery codes down offline.
+5. Add `deploy/Caddyfile.snippet` to the Caddyfile and `caddy reload`. DNS: `crm.abelinhafeliz.pt` → the VPS.
+6. Open the site, log in, then **Ще → Підключення**: Telegram (QR code or phone code), WhatsApp (QR in Linked devices), Instagram (paste the long-lived token of the professional account; set the webhook URL `https://crm.abelinhafeliz.pt/webhooks/instagram` and the verify token in the Meta app).
+7. **Ще → Налаштування → Увімкнути сповіщення** on each phone (on iPhone: first "Add to Home Screen").
+
+Caddy snippet (also in `deploy/Caddyfile.snippet`):
+
+```
+crm.abelinhafeliz.pt {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy 127.0.0.1:3010
+}
+```
+
+Health: `curl -s https://crm.abelinhafeliz.pt/healthz` → `{"ok":true,"db":"ok","worker":"ok",...}`. `worker: stale` means the worker has not written a heartbeat for 3 minutes: `docker compose logs worker`.
+
+## 2. Backups and restore
+
+- Once a day (the first worker pass after midnight, Lisbon time) the worker writes an encrypted copy (AES-256-GCM, key derived from `APP_SECRET_KEY`) of the database and media to `/data/backups`, keeps 30 days locally and uploads it with the erasure ledger to `BACKUP_TARGET`; copies older than 30 days are removed there too.
+- Restore: `docker compose stop web worker`, then `docker compose run --rm web npm run restore -- /data/backups/backup-YYYY-MM-DD.abk`, then `docker compose up -d`. The restore re-applies every erasure recorded since (`/data/erasures.jsonl`) before the app serves anything.
+- Keep `APP_SECRET_KEY` in a password manager: without it the backups cannot be decrypted.
+
+## 3. Record of processing (GDPR art. 30)
+
+| | |
+|---|---|
+| Controller | Abelinha Feliz (sole trader), Portugal — contact: the owner's e-mail on abelinhafeliz.pt |
+| Purpose | Taking and fulfilling cake orders agreed in chats; costing and pricing; bookkeeping of the owner's own business |
+| Lawful basis | Contract (art. 6(1)(b)) for clients' order data; legitimate interest (art. 6(1)(f)) for keeping the conversation history that documents an order |
+| Data subjects | Clients and people who write to the business; the owner's personal contacts whose chats sync from her own Telegram/WhatsApp (shown only to her; the owner can hide or turn off any chat) |
+| Data | Name, phone or messenger handle, chat messages and media, clients' voice notes as received; the owner's own voice replies are transcribed and the recording is not stored, orders (cake, weight, date, price, payments) |
+| Recipients / processors | Anthropic (AI reading of chats, drafts, receipts — only chats not hidden or turned off; no training on API data), Groq (speech-to-text of the owner's own voice replies), Meta (Instagram messages, official API), Telegram and WhatsApp (the messengers themselves), Hetzner (hosting and Storage Box, EU) |
+| Transfers outside the EU | Anthropic and Groq (USA) under their Data Processing Addenda with Standard Contractual Clauses |
+| Retention | Chat messages not linked to an order: 24 months, then deleted. Orders and the messages linked to them: kept for bookkeeping (anonymised on erasure). AI usage records: 12 months. Login failures: 2 days. Sessions: 30 days idle / 180 days maximum. Backups: 30 days rolling. Application logs: no message text or phone numbers, only ids. |
+| Security | Single owner account: argon2id password + device code sent to her Telegram; recovery codes; HTTPS only; CSRF and rate limits; encrypted backups; data volume private to the containers |
+| Rights | Access/export: **Клієнт → Експорт** (JSON). Erasure: **Клієнт → Стерти** or **Чат → Стерти** — removes messages and media, anonymises orders, records the erasure so a restored backup is erased again; backups age out in 30 days |
+
+## 4. Privacy notice for clients (send or pin in chats; also on the website)
+
+**Português**
+
+> **Privacidade — Abelinha Feliz.** Para preparar a sua encomenda guardamos o seu nome, o contacto da conversa (Telegram, WhatsApp ou Instagram), as mensagens sobre o bolo e os dados da encomenda. Usamos um assistente de IA (Anthropic) para ler as mensagens e preparar respostas; nada é enviado para publicidade. As mensagens sem encomenda são apagadas após 24 meses; os dados das encomendas ficam para a contabilidade. Pode pedir uma cópia dos seus dados ou que os apaguemos a qualquer momento, por mensagem. Pode também reclamar junto da CNPD (www.cnpd.pt).
+
+**English**
+
+> **Privacy — Abelinha Feliz.** To prepare your order we keep your name, the chat contact (Telegram, WhatsApp or Instagram), the messages about the cake and the order details. An AI assistant (Anthropic) reads the messages and drafts replies; nothing is used for advertising. Messages without an order are deleted after 24 months; order records are kept for bookkeeping. You can ask for a copy of your data or for it to be erased at any time, just send us a message. You may also complain to the CNPD (www.cnpd.pt).
+
+## 5. Privacy policy text for the Meta app (Instagram API)
+
+Paste at a public URL (for example `https://abelinhafeliz.pt/privacidade`) and enter that URL in the Meta app settings → Basic → Privacy Policy URL.
+
+> **Privacy Policy — Abelinha Feliz CRM**
+>
+> Abelinha Feliz is a small cake kitchen in Portugal. Our private CRM connects to our own Instagram professional account through the Instagram API to receive and answer direct messages sent to us.
+>
+> **What we receive:** the Instagram-scoped user id, username/name, and the messages and attachments you send to our account, and our replies.
+> **Why:** to answer you and to take and deliver your cake order. We do not use the data for advertising and do not sell or share it with third parties, except the processors that run the service: Hetzner (hosting, EU) and Anthropic (AI reading of messages to draft replies and order summaries, under a Data Processing Addendum).
+> **How long:** messages without an order are deleted after 24 months; order records are kept for bookkeeping; backups are kept 30 days.
+> **Your rights:** you can ask for a copy of your data or for its deletion by sending us a direct message or writing to the e-mail on abelinhafeliz.pt. Data deletion requests are carried out within 30 days, including backups as they rotate. You may complain to the Portuguese data protection authority, CNPD (www.cnpd.pt).
+> **Contact:** the e-mail address on abelinhafeliz.pt.
+
+## 6. Routine
+
+- Monthly: glance at **Ще → Підключення** (channel status) and `/healthz`.
+- Telegram or WhatsApp logged out (new phone, long offline): reconnect from **Підключення**; messages missed while disconnected are fetched on reconnect where the messenger allows.
+- Instagram token: long-lived tokens last 60 days. Before it expires (or when the connection shows an error), generate a new one in the Meta app and paste it in **Підключення**.

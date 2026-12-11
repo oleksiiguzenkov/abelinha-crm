@@ -1,0 +1,161 @@
+// Versioned migrations; each runs once inside a transaction (A103).
+export const MIGRATIONS: string[] = [
+  /* 1 */ `
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE account(id INTEGER PRIMARY KEY CHECK(id = 1), password_hash TEXT NOT NULL, created_at INTEGER NOT NULL, password_changed_at INTEGER NOT NULL);
+CREATE TABLE recovery_codes(id INTEGER PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, used_at INTEGER);
+CREATE TABLE devices(id_hash TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '', trusted_at INTEGER, created_at INTEGER NOT NULL, revoked_at INTEGER);
+CREATE TABLE sessions(
+  id_hash TEXT PRIMARY KEY, device_hash TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL,
+  revoked_at INTEGER, user_agent TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 0,
+  code_hash TEXT, code_expires INTEGER, code_attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE login_failures(id INTEGER PRIMARY KEY, net TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX login_failures_net ON login_failures(net, at);
+CREATE TABLE form_tokens(token TEXT PRIMARY KEY, created_at INTEGER NOT NULL, used_at INTEGER, result TEXT);
+
+CREATE TABLE channels(id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'disconnected', session_enc TEXT, last_error TEXT,
+  connected_at INTEGER, lost_at INTEGER, backfill_from TEXT, self_id TEXT);
+
+CREATE TABLE clients(id INTEGER PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', lang TEXT,
+  erased_at INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE chats(
+  id INTEGER PRIMARY KEY, channel TEXT NOT NULL REFERENCES channels(id), external_id TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '', is_group INTEGER NOT NULL DEFAULT 0, phone TEXT, handle TEXT,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL, hidden INTEGER NOT NULL DEFAULT 0,
+  erased INTEGER NOT NULL DEFAULT 0, prefilter_hit INTEGER NOT NULL DEFAULT 0,
+  last_message_at INTEGER, last_inbound_at INTEGER, unread INTEGER NOT NULL DEFAULT 0,
+  ai_checked_upto INTEGER NOT NULL DEFAULT 0, lang TEXT,
+  UNIQUE(channel, external_id));
+CREATE TABLE messages(
+  id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE, external_id TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK(direction IN ('in','out')), sender TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '',
+  media_kind TEXT, media_path TEXT, transcript TEXT, sent_at INTEGER NOT NULL, edited_at INTEGER, deleted_at INTEGER,
+  order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL, backfill INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(chat_id, external_id));
+CREATE INDEX messages_chat ON messages(chat_id, sent_at);
+
+CREATE TABLE cakes(
+  id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, name_pt TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '', photo_url TEXT, unit TEXT NOT NULL CHECK(unit IN ('kg','piece')),
+  price_cents INTEGER NOT NULL CHECK(price_cents >= 0), archived INTEGER NOT NULL DEFAULT 0, site_url TEXT,
+  created_at INTEGER NOT NULL);
+CREATE TABLE products(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, base_unit TEXT NOT NULL CHECK(base_unit IN ('g','ml','pcs')),
+  pack_qty REAL NOT NULL CHECK(pack_qty > 0), store TEXT NOT NULL DEFAULT 'Lidl', price_cents INTEGER,
+  price_date TEXT, photo_url TEXT, group_name TEXT NOT NULL DEFAULT 'Інше', not_bought INTEGER NOT NULL DEFAULT 0,
+  aliases TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL);
+CREATE TABLE price_history(
+  id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  price_cents INTEGER NOT NULL, pack_qty REAL NOT NULL, store TEXT NOT NULL, purchased_at TEXT NOT NULL,
+  receipt_id INTEGER, created_at INTEGER NOT NULL);
+CREATE TABLE recipes(
+  cake_id INTEGER PRIMARY KEY REFERENCES cakes(id) ON DELETE CASCADE, summary TEXT NOT NULL DEFAULT '',
+  bake_min_per_unit REAL, assembly_min_per_unit REAL NOT NULL DEFAULT 0, steps TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL DEFAULT '', manual INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+CREATE TABLE recipe_items(
+  id INTEGER PRIMARY KEY, cake_id INTEGER NOT NULL REFERENCES recipes(cake_id) ON DELETE CASCADE,
+  product_id INTEGER REFERENCES products(id), raw_name TEXT NOT NULL DEFAULT '', qty REAL NOT NULL CHECK(qty > 0),
+  manual INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE orders(
+  id INTEGER PRIMARY KEY, client_id INTEGER REFERENCES clients(id), chat_id INTEGER REFERENCES chats(id) ON DELETE SET NULL,
+  channel TEXT, cake_id INTEGER REFERENCES cakes(id), cake_name TEXT NOT NULL, cake_photo TEXT,
+  unit TEXT NOT NULL CHECK(unit IN ('kg','piece')), weight_g INTEGER, qty INTEGER, real_weight_g INTEGER,
+  unit_price_cents INTEGER NOT NULL, packaging_label TEXT NOT NULL DEFAULT '', packaging_cents INTEGER NOT NULL DEFAULT 0,
+  packaging_cost_cents INTEGER NOT NULL DEFAULT 0, decor_label TEXT NOT NULL DEFAULT '', decor_cents INTEGER NOT NULL DEFAULT 0,
+  decor_cost_cents INTEGER NOT NULL DEFAULT 0, oven_minutes REAL, due_date TEXT NOT NULL, due_time TEXT NOT NULL,
+  recipient TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK(status IN ('new','prepaid','in_work','ready','issued','closed','cancelled')),
+  prepaid_cents INTEGER NOT NULL DEFAULT 0, prepaid_at INTEGER, balance_paid_cents INTEGER, balance_method TEXT,
+  final_price_cents INTEGER, final_cost_cents INTEGER, cost_incomplete INTEGER NOT NULL DEFAULT 0, snapshot TEXT,
+  cancel_kind TEXT, refund_cents INTEGER, cancelled_at INTEGER, cancel_month TEXT, spent_cents INTEGER NOT NULL DEFAULT 0,
+  closed_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL DEFAULT 'manual', form_token TEXT UNIQUE, proposal_id INTEGER, reference_media TEXT NOT NULL DEFAULT '[]',
+  anonymized INTEGER NOT NULL DEFAULT 0, weight_asks INTEGER NOT NULL DEFAULT 0, message_flag TEXT);
+CREATE INDEX orders_due ON orders(due_date);
+CREATE TABLE order_events(id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', before_json TEXT, after_json TEXT);
+
+CREATE TABLE proposals(
+  id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('new','change','maybe_existing','paid')), order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+  payload TEXT NOT NULL, quote TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','snoozed','rejected','accepted','dismissed')),
+  anchor_message_id INTEGER, snoozed_upto INTEGER, fingerprint TEXT NOT NULL, another INTEGER NOT NULL DEFAULT 0,
+  quote_text TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, decided_at INTEGER);
+CREATE TABLE negative_examples(id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, excerpt TEXT NOT NULL, created_at INTEGER NOT NULL);
+
+CREATE TABLE receipts(
+  id INTEGER PRIMARY KEY, source TEXT NOT NULL DEFAULT 'upload', external_id TEXT UNIQUE, store TEXT NOT NULL DEFAULT '',
+  purchased_at TEXT, file_path TEXT, status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','applied','cancelled')),
+  total_cents INTEGER, created_at INTEGER NOT NULL, applied_at INTEGER);
+CREATE TABLE receipt_lines(
+  id INTEGER PRIMARY KEY, receipt_id INTEGER NOT NULL REFERENCES receipts(id) ON DELETE CASCADE, raw TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '', product_id INTEGER REFERENCES products(id), price_cents INTEGER NOT NULL,
+  pack_qty REAL, base_unit TEXT, skipped INTEGER NOT NULL DEFAULT 0, add_new INTEGER NOT NULL DEFAULT 0, photo_url TEXT);
+
+CREATE TABLE shopping_marks(product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE, period TEXT NOT NULL,
+  bought INTEGER NOT NULL DEFAULT 0, at_home INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(product_id, period));
+CREATE TABLE extra_shopping(id INTEGER PRIMARY KEY, name TEXT NOT NULL, store TEXT NOT NULL DEFAULT 'Інше', price_cents INTEGER, period TEXT NOT NULL, bought INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE push_subscriptions(endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE notifications(id INTEGER PRIMARY KEY, dedupe TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT '/', channel TEXT, created_at INTEGER NOT NULL, read_at INTEGER, pushed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE ai_usage(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, month TEXT NOT NULL, task TEXT NOT NULL, model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, cost_microeur INTEGER NOT NULL, one_off INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE heartbeats(name TEXT PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE secrets(key TEXT PRIMARY KEY, value_enc TEXT NOT NULL, updated_at INTEGER NOT NULL);
+`,
+  /* 2 */ `
+CREATE TABLE outbox(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('chat','self')), channel TEXT NOT NULL, chat_id INTEGER REFERENCES chats(id) ON DELETE CASCADE,
+  text TEXT NOT NULL, tag TEXT, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sending','sent','failed')),
+  error TEXT, created_at INTEGER NOT NULL, sent_at INTEGER, message_id INTEGER);
+CREATE TABLE channel_login(channel TEXT PRIMARY KEY, step TEXT NOT NULL, phone_enc TEXT, code_enc TEXT, password_enc TEXT, qr TEXT, error TEXT, updated_at INTEGER NOT NULL);
+`,
+  /* 3 */ `
+CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+`,
+  /* 4 */ `
+CREATE TABLE bakes(
+  id INTEGER PRIMARY KEY, cake_id INTEGER REFERENCES cakes(id), cake_name TEXT NOT NULL, unit TEXT NOT NULL CHECK(unit IN ('kg','piece')),
+  mode TEXT NOT NULL DEFAULT 'single' CHECK(mode IN ('single','shared','slices')),
+  weight_g INTEGER, qty INTEGER, real_weight_g INTEGER, due_date TEXT NOT NULL, due_time TEXT NOT NULL, due_time_end TEXT,
+  slice_g INTEGER NOT NULL DEFAULT 200, slice_price_cents INTEGER NOT NULL DEFAULT 0, reserve_slices INTEGER NOT NULL DEFAULT 0,
+  oven_minutes REAL, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed','cancelled')),
+  final_cost_cents INTEGER, snapshot TEXT, closed_at INTEGER, weight_asks INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX bakes_due ON bakes(due_date);
+CREATE TABLE bake_events(id INTEGER PRIMARY KEY, bake_id INTEGER NOT NULL REFERENCES bakes(id) ON DELETE CASCADE, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '');
+ALTER TABLE orders ADD COLUMN bake_id INTEGER REFERENCES bakes(id);
+ALTER TABLE orders ADD COLUMN sale_kind TEXT NOT NULL DEFAULT 'whole' CHECK(sale_kind IN ('whole','weight','slices'));
+ALTER TABLE orders ADD COLUMN slices INTEGER;
+CREATE INDEX orders_bake ON orders(bake_id);
+INSERT INTO bakes(id, cake_id, cake_name, unit, mode, weight_g, qty, real_weight_g, due_date, due_time, oven_minutes, status, created_at, updated_at)
+  SELECT id, cake_id, cake_name, unit, 'single', weight_g, qty, real_weight_g, due_date, due_time, oven_minutes,
+    CASE status WHEN 'closed' THEN 'closed' WHEN 'cancelled' THEN 'cancelled' ELSE 'open' END, created_at, updated_at FROM orders;
+UPDATE orders SET bake_id = id;
+CREATE TABLE proposals_v4(
+  id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('new','change','maybe_existing','paid','slice')), order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+  payload TEXT NOT NULL, quote TEXT, status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','snoozed','rejected','accepted','dismissed')),
+  anchor_message_id INTEGER, snoozed_upto INTEGER, fingerprint TEXT NOT NULL, another INTEGER NOT NULL DEFAULT 0,
+  quote_text TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, decided_at INTEGER, bake_id INTEGER REFERENCES bakes(id) ON DELETE CASCADE);
+INSERT INTO proposals_v4(id, chat_id, kind, order_id, payload, quote, status, anchor_message_id, snoozed_upto, fingerprint, another, quote_text, created_at, decided_at)
+  SELECT id, chat_id, kind, order_id, payload, quote, status, anchor_message_id, snoozed_upto, fingerprint, another, quote_text, created_at, decided_at FROM proposals;
+DROP TABLE proposals;
+ALTER TABLE proposals_v4 RENAME TO proposals;
+`,
+  /* 5 */ `
+CREATE TABLE stores(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, online INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+INSERT INTO stores(name, online, created_at) VALUES ('Lidl',0,0),('Continente',0,0),('Pingo Doce',0,0),('Mercadona',0,0),('Auchan',0,0);
+INSERT OR IGNORE INTO stores(name, online, created_at) SELECT DISTINCT store, 0, 0 FROM products WHERE store NOT IN ('', 'Інше');
+INSERT OR IGNORE INTO stores(name, online, created_at) SELECT DISTINCT store, 0, 0 FROM price_history WHERE store NOT IN ('', 'Інше');
+CREATE TABLE product_names(product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE, store TEXT NOT NULL COLLATE NOCASE, pt_name TEXT NOT NULL COLLATE NOCASE,
+  last_seen TEXT, PRIMARY KEY(product_id, store, pt_name));
+CREATE INDEX product_names_lookup ON product_names(store, pt_name);
+INSERT OR IGNORE INTO product_names(product_id, store, pt_name, last_seen) SELECT p.id, p.store, j.value, p.price_date FROM products p, json_each(p.aliases) j WHERE j.value != '';
+ALTER TABLE price_history ADD COLUMN pt_name TEXT;
+ALTER TABLE receipts ADD COLUMN online INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE receipts ADD COLUMN fees_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE receipt_lines ADD COLUMN is_fee INTEGER NOT NULL DEFAULT 0;
+`,
+];

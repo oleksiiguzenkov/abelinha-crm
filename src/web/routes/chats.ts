@@ -1,0 +1,218 @@
+// Chats (list with channel filters, conversation, proposals, reply drafts, voice, send, hide, erase) and clients.
+import type { FastifyInstance } from 'fastify';
+import { type Ctx, body, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
+import { html, raw, type Raw } from '../../lib/html.ts';
+import { shell, fieldErrors } from '../views/common.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, type FieldErr } from '../ui.ts';
+import { chatById, chatMessages, setHidden, otherChats, type Chat } from '../../domain/sync.ts';
+import { openProposals, getProposal, type Proposal } from '../../domain/proposals.ts';
+import { draftReply, voiceReply, clientLang, LANGS } from '../../domain/reply.ts';
+import { queueSend } from '../../domain/outbox.ts';
+import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
+import { getSettings } from '../../domain/settings.ts';
+import { getClient, updateClient, mergeClients, clientForChat } from '../../domain/clients.ts';
+import { eraseClient, eraseChat, exportClient } from '../../domain/privacy.ts';
+import { DomainError } from '../../domain/catalog.ts';
+import { sniff, AUDIO, MIME } from '../security.ts';
+import { orderRow } from '../views/orders.ts';
+import type { Order } from '../../domain/orders.ts';
+import type { AgreementT } from '../../ai/client.ts';
+import { localDate, localTime, ukDayShort } from '../../lib/time.ts';
+import { eur } from '../../lib/money.ts';
+import { log, errCode } from '../../lib/log.ts';
+
+interface Draft { text: string; uk: string; lang: string; transcript?: string }
+
+export function registerChats(app: FastifyInstance, ctx: Ctx) {
+  const { db } = ctx;
+  const privacy = { mediaDir: ctx.paths.mediaDir, ledger: ctx.paths.ledger };
+  const when = (ms: number | null) => (ms ? (localDate(ms) === localDate(ctx.now()) ? localTime(ms) : ukDayShort(localDate(ms))) : '');
+
+  app.get('/chats', async (req, reply) => {
+    const qs = q(req);
+    const ch = channels().some((c) => c.id === qs.channel) ? qs.channel : '';
+    const term = (qs.q ?? '').trim().slice(0, 60);
+    const hidden = qs.hidden === '1';
+    const rows = db.prepare(`SELECT c.*, (SELECT text FROM messages m WHERE m.chat_id = c.id AND m.deleted_at IS NULL ORDER BY sent_at DESC, id DESC LIMIT 1) AS last_text,
+      (SELECT COUNT(*) FROM orders o WHERE o.chat_id = c.id AND o.status NOT IN ('closed','cancelled')) AS open_orders,
+      (SELECT COUNT(*) FROM proposals p WHERE p.chat_id = c.id AND p.status = 'open') AS props
+      FROM chats c WHERE c.erased = 0 AND c.hidden = ? ${ch ? 'AND c.channel = ?' : ''} ${term ? 'AND c.title LIKE ?' : ''} ORDER BY c.last_message_at DESC LIMIT 200`)
+      .all(hidden ? 1 : 0, ...(ch ? [ch] : []), ...(term ? [`%${term}%`] : [])) as (Chat & { last_text: string | null; open_orders: number; props: number })[];
+    const body = html`${topbar('Чати', { right: button('Клієнти', { href: '/clients', sm: true }) })}
+<form method="get" action="/chats" class="hstack" role="search"><label class="sr-only" for="cq">Пошук</label><input id="cq" name="q" value="${term}" placeholder="Пошук за імʼям">${ch ? html`<input type="hidden" name="channel" value="${ch}">` : ''}${button('Знайти', { sm: true })}</form>
+<div class="seg wrap" role="group" aria-label="Канал"><a href="/chats" class="${!ch && !hidden ? 'on' : ''}">Усі</a>${channels().map((c) => html`<a href="/chats?channel=${c.id}" class="${ch === c.id ? 'on' : ''}" data-channel="${c.id}"><span class="chan" aria-hidden="true"><i style="background:${c.color}"></i></span>${c.label}</a>`)}<a href="/chats?hidden=1" class="${hidden ? 'on' : ''}">Приховані</a></div>
+${rows.length ? html`<div class="list">${rows.map((c) => html`<a class="chatrow row" href="/chats/${c.id}"><span class="avatar" data-channel="${c.channel}">${initials(c.title)}</span>
+<span class="grow"><span class="between"><strong>${c.title}</strong><span class="small muted">${when(c.last_message_at)}</span></span>
+<span class="sub">${(c.last_text ?? '').slice(0, 90)}</span><span class="hstack">${channelTag(c.channel)}${c.props ? chip('ШІ: пропозиція', 'warn') : ''}${c.open_orders ? chip(`${c.open_orders} зам.`, 'ok') : ''}</span></span>
+${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочитаних">${c.unread}</span>` : ''}</a>`)}</div>` : empty(hidden ? 'Прихованих чатів немає' : 'Чатів поки немає', hidden ? 'Приховані чати ніколи не йдуть у ШІ.' : 'Підключіть Telegram, WhatsApp або Instagram у «Ще → Підключення».', hidden ? undefined : button('Підключення', { href: '/more/connections', kind: 'primary' }))}`;
+    return sendHtml(reply, shell(db, { title: 'Чати', active: 'chats', body, toast: qs.t }));
+  });
+
+  const propCard = (p: Proposal) => {
+    const a = JSON.parse(p.payload) as AgreementT;
+    const label = p.kind === 'change' ? 'Клієнт хоче змінити замовлення' : p.kind === 'paid' ? 'Клієнт пише, що оплатив(ла)' : p.kind === 'slice' ? `Запит: ${a.slices} шм. до розпродажу` : p.kind === 'maybe_existing' ? 'Можливо, це вже замовлення' : 'ШІ знайшов домовленість';
+    const primary = p.kind === 'slice' && p.bake_id ? button('Додати до розпродажу', { href: `/bakes/${p.bake_id}`, kind: 'primary', sm: true })
+      : p.kind === 'paid' && p.order_id ? button('Записати оплату', { href: `/orders/${p.order_id}`, kind: 'primary', sm: true })
+      : button(p.kind === 'change' ? 'Переглянути зміну' : 'Створити замовлення', { href: `/proposals/${p.id}`, kind: 'primary', sm: true });
+    return html`<div class="card pad ai stack" role="region" aria-label="${label}"><span class="label">${icon('spark', 16)} ${label}</span>
+<strong>${a.cakeName}${a.weightKg ? ` · ${String(a.weightKg).replace('.', ',')} кг` : ''}${a.dueDate ? ` · ${ukDayShort(a.dueDate)}` : ''}</strong>
+${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>` : ''}
+<div class="hstack">${primary}${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не замовлення', { sm: true, kind: 'ghost' })}</div></div>`;
+  };
+
+  const chatPage = (req: Req, reply: Rep, id: number, o: { draft?: Draft; errors?: FieldErr[]; status?: number; text?: string } = {}) => {
+    const c = chatById(db, id);
+    if (!c || c.erased) throw new DomainError('chat_missing', 'Чат не знайдено', 404);
+    const s = getSettings(db); const now = ctx.now();
+    const msgs = chatMessages(db, id, 200);
+    const props = openProposals(db, id);
+    const orders = db.prepare('SELECT * FROM orders WHERE chat_id = ? ORDER BY id DESC LIMIT 10').all(id) as Order[];
+    const pol = policyFor(c.channel, c, now, s);
+    const others = otherChats(db, id);
+    const st = db.prepare('SELECT status FROM channels WHERE id = ?').get(c.channel) as { status: string } | undefined;
+    const lang = o.draft?.lang ?? clientLang(db, id);
+    const errors = o.errors ?? [];
+    const igBanner = c.channel === 'instagram'
+      ? !pol.allowed ? banner('alert', html`${pol.reason ?? 'Вікно Instagram закрите.'} ${others.length ? 'Напишіть в інший канал:' : 'Інших каналів для цього клієнта немає.'}`, others[0] ? { href: `/chats/${others[0].id}`, label: `${channelInfo(others[0].channel).label}: ${others[0].title}` } : undefined)
+        : pol.remainingMs !== undefined ? banner(pol.tag ? 'warn' : 'ig', `Instagram: можна відповісти ще ${fmtLeft(pol.remainingMs)}${pol.tag ? ' (позначка HUMAN_AGENT)' : ''}.`) : ''
+      : '';
+    const body = html`${topbar(c.title, { back: '/chats', sub: html`${channelTag(c.channel)}${c.client_id ? html` · <a href="/clients/${c.client_id}">клієнт</a>` : ''}`, right: html`<div class="hstack">${button('Замовлення', { href: `/orders/new?chat=${c.id}`, sm: true })}${postButton(`/chats/${c.id}/hide`, c.hidden ? 'Показати' : 'Приховати', { sm: true, kind: 'ghost', fields: { hidden: c.hidden ? 0 : 1 } })}</div>` })}
+${st?.status !== 'connected' ? banner('warn', `${channelInfo(c.channel).label} не підключено — повідомлення не надсилаються.`, { href: '/more/connections', label: 'Підключити' }) : ''}
+${igBanner}${c.hidden ? banner('ok', 'Чат прихований: він ніколи не йде в ШІ.') : ''}
+<div class="cols"><div class="stack">
+${props.map(propCard)}
+<ol class="msgs" aria-label="Повідомлення">${msgs.map((m) => html`<li class="msg ${m.direction}" ${m.deleted_at ? raw('data-deleted') : ''}>
+${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}
+${m.media_kind === 'voice' ? html`<span class="small">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}
+${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}
+<span class="small muted">${when(m.sent_at)}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення</a>` : ''}</span></li>`)}</ol>
+${!msgs.length ? html`<p class="muted small">Повідомлень ще немає.</p>` : ''}
+<form method="post" action="/chats/${c.id}/send" class="composer stack" id="composer">${errorSummary(errors)}
+<div class="field"><label for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="3" maxlength="4000" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea></div>
+${o.draft ? html`<div class="draftuk small" lang="uk"><span class="label">Переклад українською</span><p>${o.draft.uk}</p>${o.draft.transcript ? html`<p class="muted">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
+<div class="hstack wrap">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal' })}
+${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'warmer', sm: true, kind: 'ghost' })}${button('Коротше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'shorter', sm: true, kind: 'ghost' })}` : ''}
+<label class="sr-only" for="f-lang">Мова відповіді</label><select id="f-lang" name="lang">${Object.entries(LANGS).map(([k, l]) => html`<option value="${k}" ${k === lang ? raw('selected') : ''}>${l}</option>`)}</select>
+${button('Надіслати', { kind: 'primary', attrs: pol.allowed && st?.status === 'connected' ? '' : 'disabled aria-disabled="true"' })}</div>
+<input type="hidden" name="variant" value="${Number(q(req).v ?? 0) + 1}"></form>
+<form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" class="hstack small" data-voice>
+<label for="f-voice">${icon('mic', 16)} Голосом українською</label><input id="f-voice" type="file" name="audio" accept="audio/*" capture>
+<input type="hidden" name="lang" value="${lang}">${button('Перекласти', { sm: true })}</form>
+</div><aside class="stack">
+${orders.length ? section('Замовлення з цього чату', html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>`) : ''}
+${others.length ? section('Інші канали клієнта', html`<div class="list">${others.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>`) : ''}
+${postButton(`/chats/${c.id}/read`, 'Позначити прочитаним', { sm: true, kind: 'ghost' })}
+${postButton(`/chats/${c.id}/erase`, 'Стерти чат', { sm: true, kind: 'danger', confirm: 'Стерти всі повідомлення й медіа цього чату? Відновити не можна.' })}
+</aside></div>`;
+    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
+  };
+
+  app.get('/chats/:id', async (req, reply) => chatPage(req, reply, idParam(req)));
+  app.post('/chats/:id/read', async (req, reply) => {
+    db.prepare('UPDATE chats SET unread = 0 WHERE id = ?').run(idParam(req));
+    return see(reply, `/chats/${idParam(req)}`);
+  });
+  app.post('/chats/:id/hide', async (req, reply) => {
+    const id = idParam(req); const hide = body(req).hidden === '1';
+    setHidden(db, id, hide);
+    return see(reply, hide ? '/chats?t=hidden' : `/chats/${id}?t=shown`);
+  });
+  app.post('/chats/:id/draft', async (req, reply) => {
+    const id = idParam(req); const b = body(req);
+    const tone = b.tone === 'warmer' || b.tone === 'shorter' ? b.tone : 'normal';
+    try {
+      const d = await draftReply(db, ctx.ai, id, { lang: b.lang, tone, variant: Number(b.variant) || 1, intent: tone === 'normal' && b.text?.trim() ? b.text : undefined });
+      return chatPage(req, reply, id, { draft: d });
+    } catch (e) {
+      if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text }); }
+      log('reply_draft_failed', { err: errCode(e) });
+      return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'ШІ зараз недоступний — напишіть відповідь самі або спробуйте ще раз.' }], status: 503, text: b.text });
+    }
+  });
+  app.post('/chats/:id/voice', async (req, reply) => {
+    const id = idParam(req);
+    const part = await req.file();
+    const buf = part ? await part.toBuffer() : Buffer.alloc(0);
+    const kind = sniff(buf);
+    if (!part || !kind || !AUDIO.includes(kind)) return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'Запишіть або оберіть аудіо (webm, ogg, m4a, wav)' }], status: 415 });
+    const lang = (part.fields.lang as { value?: string } | undefined)?.value;
+    try {
+      const r = await voiceReply(db, ctx.ai, id, buf, MIME[kind], lang);
+      return chatPage(req, reply, id, { draft: { text: r.text, uk: r.uk, lang: r.lang, transcript: r.transcript } });
+    } catch (e) {
+      if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status }); }
+      log('voice_failed', { err: errCode(e) });
+      return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'Не вдалося розпізнати голос — спробуйте ще раз.' }], status: 503 });
+    }
+  });
+  app.post('/chats/:id/send', async (req, reply) => {
+    const id = idParam(req); const b = body(req);
+    try {
+      queueSend(db, id, b.text ?? '', ctx.now(), getSettings(db));
+      ctx.onQueued?.();
+      return see(reply, `/chats/${id}?t=queued`);
+    } catch (e) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text }); }
+  });
+  app.post('/chats/:id/erase', async (req, reply) => {
+    eraseChat(db, idParam(req), privacy, ctx.now());
+    return see(reply, '/chats?t=erased');
+  });
+
+  // ---------- Clients
+  app.get('/clients', async (req, reply) => {
+    const term = (q(req).q ?? '').trim().slice(0, 60);
+    const rows = db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.id) AS n, (SELECT MAX(due_date) FROM orders o WHERE o.client_id = c.id) AS last
+      FROM clients c WHERE c.erased_at IS NULL ${term ? 'AND c.name LIKE ?' : ''} ORDER BY last DESC, c.name LIMIT 300`).all(...(term ? [`%${term}%`] : [])) as { id: number; name: string; n: number; last: string | null }[];
+    const body = html`${topbar('Клієнти', { back: '/chats' })}
+<form method="get" action="/clients" class="hstack" role="search"><label class="sr-only" for="clq">Пошук</label><input id="clq" name="q" value="${term}" placeholder="Імʼя">${button('Знайти', { sm: true })}</form>
+${rows.length ? html`<div class="list">${rows.map((c) => html`<a class="row" href="/clients/${c.id}"><span class="avatar">${initials(c.name)}</span><span class="grow"><strong>${c.name}</strong><span class="sub">${c.n} зам.${c.last ? ` · останнє ${ukDayShort(c.last)}` : ''}</span></span>${icon('chev', 18)}</a>`)}</div>` : empty('Клієнтів немає', 'Клієнт зʼявляється з першим замовленням або чатом.')}`;
+    return sendHtml(reply, shell(db, { title: 'Клієнти', active: 'chats', body, toast: q(req).t }));
+  });
+  const clientPage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200) => {
+    const c = getClient(db, id);
+    if (!c || c.erased_at) throw new DomainError('not_found', 'Клієнта не знайдено', 404);
+    const orders = db.prepare('SELECT * FROM orders WHERE client_id = ? ORDER BY due_date DESC LIMIT 50').all(id) as Order[];
+    const chats = db.prepare('SELECT * FROM chats WHERE client_id = ? AND erased = 0').all(id) as Chat[];
+    const spent = orders.filter((o) => o.status === 'closed').reduce((t, o) => t + (o.final_price_cents ?? 0), 0);
+    const others = db.prepare('SELECT id, name FROM clients WHERE id != ? AND erased_at IS NULL ORDER BY name COLLATE NOCASE LIMIT 500').all(id) as { id: number; name: string }[];
+    const body = html`${topbar(c.name, { back: '/clients' })}${errorSummary(errors)}
+<div class="cols"><div class="stack">
+<div class="grid3"><div class="stat"><span class="label">Замовлень</span><strong>${orders.length}</strong></div><div class="stat"><span class="label">Сплачено</span><strong>${eur(spent)}</strong></div><div class="stat"><span class="label">Мова</span><strong>${c.lang ?? '—'}</strong></div></div>
+${section('Чати', chats.length ? html`<div class="list">${chats.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>` : html`<p class="small muted">Чатів немає.</p>`)}
+${section('Замовлення', orders.length ? html`<div class="stack">${orders.map((o) => orderRow(db, o, { showDate: true }))}</div>` : html`<p class="small muted">Замовлень немає.</p>`)}
+</div><div class="stack">
+<form method="post" action="/clients/${id}" class="card pad stack">${field({ name: 'name', label: 'Імʼя', value: c.name, errors })}<div class="field"><label for="f-notes">Нотатки</label><textarea id="f-notes" name="notes" rows="3" maxlength="2000">${c.notes}</textarea></div>${button('Зберегти')}</form>
+${others.length ? html`<form method="post" action="/clients/${id}/merge" class="card pad stack" data-confirm="Обʼєднати клієнтів? Замовлення й чати перейдуть сюди."><div class="field"><label for="f-merge">Це та сама людина, що й</label><select id="f-merge" name="mergeId">${others.map((x) => html`<option value="${x.id}">${x.name}</option>`)}</select></div>${button('Обʼєднати')}</form>` : ''}
+<div class="card pad stack"><h2 class="serif">Дані клієнта (RGPD)</h2>${button('Завантажити дані (JSON)', { href: `/clients/${id}/export` })}
+${postButton(`/clients/${id}/erase`, 'Стерти клієнта', { kind: 'danger', confirm: 'Стерти імʼя, чати, повідомлення й медіа клієнта? Суми в замовленнях залишаться анонімно.' })}</div>
+</div></div>`;
+    return sendHtml(reply, shell(db, { title: c.name, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), status);
+  };
+  app.get('/clients/:id', async (req, reply) => clientPage(req, reply, idParam(req)));
+  app.post('/clients/:id', async (req, reply) => {
+    const id = idParam(req); const b = body(req);
+    try { updateClient(db, id, { name: b.name, notes: b.notes }); return see(reply, `/clients/${id}?t=saved`); }
+    catch (e) { const f = fieldErrors(e, 'name'); return clientPage(req, reply, id, f.errors, f.status); }
+  });
+  app.post('/clients/:id/merge', async (req, reply) => {
+    const id = idParam(req); mergeClients(db, id, Number(body(req).mergeId));
+    return see(reply, `/clients/${id}?t=merged`);
+  });
+  app.get('/clients/:id/export', async (req, reply) => {
+    const id = idParam(req);
+    const data = exportClient(db, id);
+    return reply.header('content-disposition', `attachment; filename="client-${id}.json"`).type('application/json; charset=utf-8').send(JSON.stringify(data, null, 2));
+  });
+  app.post('/clients/:id/erase', async (req, reply) => {
+    eraseClient(db, idParam(req), privacy, ctx.now());
+    return see(reply, '/clients?t=erased');
+  });
+  void clientForChat; void getProposal; void statusChip;
+}
+
+function fmtLeft(ms: number): string {
+  const h = Math.floor(ms / 3600_000);
+  if (h >= 48) return `${Math.floor(h / 24)} дн.`;
+  if (h >= 1) return `${h} год`;
+  return `${Math.max(1, Math.floor(ms / 60_000))} хв`;
+}

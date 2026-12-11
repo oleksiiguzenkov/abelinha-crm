@@ -1,0 +1,66 @@
+{
+  "snapshot": "22348b9fa87f5225c7316a45d96a08aa5e5fb17e",
+  "summary": "Mostly ship. The 143 tests pass. Boundary, method/byte, CSRF, rate-limit, session, erasure and unauthenticated-route probes produced no 500s, no state change through GET/HEAD/OPTIONS, no session that outlives logout, password change, idle or absolute expiry, and no personal data left after a client erasure. The main remaining risk is the request's Lidl Plus price and image source: its endpoints are unverified and every test uses a fake. Three low parity gaps remain. Probe 0 was a light pass (selected negative tests and the spec's Lidl item), not a full requirement mapping.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9 single-account app: no second user or role exists; ran an unauthenticated walk of all 100 routes (0 leaks) and extra/odd-field posts instead"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Inference: Lidl Plus prices and photos (a request item) rest on unverified, unofficial endpoints, and only a fake source is tested",
+      "evidence": "src/integrations/lidlPlus.ts:1 and :15 say 'unofficial API; open owner fact O2' and 'endpoints unverified (O2)'; docs/compound-v/plans/2026-12-11-abelinha-crm.md:29 says the same. receipts.test.ts › lidl_sync_uses_apply uses a fake LidlSource. Also, a product photo is taken from Lidl only when a new product is created (src/domain/receipts.ts:158), so existing products never get the Lidl image the request asks for.",
+      "reproduce": "grep -n 'unverified\\|O2' src/integrations/lidlPlus.ts docs/compound-v/plans/2026-12-11-abelinha-crm.md",
+      "file": "src/integrations/lidlPlus.ts",
+      "line_start": 15,
+      "line_end": 30,
+      "confidence": 0.5,
+      "recommendation": "Run the adapter once against a real Lidl Plus account (or record a real response as a fixture) before calling the Lidl requirement met. In applyReceipt, also set photo_url on existing products when it is empty."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Editing an open order accepts a due date in the past, while creating one refuses it",
+      "evidence": "src/domain/orders.ts:80 checks date_past only when ctx.creating. The probe edited an open order to 2026-12-01 (today is 2026-12-11) and got 303 with due_date stored; create with 2026-12-10 gets 400.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts | grep 'edit open order to past date'",
+      "file": "src/domain/orders.ts",
+      "line_start": 80,
+      "line_end": 80,
+      "confidence": 0.6,
+      "recommendation": "On update, refuse a due date earlier than today when the date field changes (keep the old date allowed if it is unchanged)."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Inference: POST /orders without form_token is accepted, so double-submit protection depends on the client sending the token",
+      "evidence": "Probe 'no form_token create' got 303 (order created) with no form_token field. D3 asks for a one-time token per rendered form. A missing token falls back to non-idempotent create (two identical posts were not run).",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts | grep 'no form_token create'",
+      "file": "src/domain/orders.ts",
+      "line_start": 158,
+      "line_end": 160,
+      "confidence": 0.5,
+      "recommendation": "Refuse an order create (manual and proposal confirm) that has no form_token, with 400 and the form re-rendered with a fresh token."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "canonicalPhone turns national numbers with a leading 0 into an invalid '+0…' value",
+      "evidence": "src/lib/phone.ts: '0501234567' becomes '+0501234567' and '07700900123' becomes '+07700900123' (no E.164 country code starts with 0). These then never match the same person's '+380…'/'+44…' chat. Today the only input is messenger data (src/domain/sync.ts:39), which is usually international, hence low.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts | grep '^phone'",
+      "file": "src/lib/phone.ts",
+      "line_start": 1,
+      "line_end": 12,
+      "confidence": 0.7,
+      "recommendation": "Return null (store the raw value apart) for a number that would become '+0…', instead of prefixing '+'."
+    }
+  ]
+}

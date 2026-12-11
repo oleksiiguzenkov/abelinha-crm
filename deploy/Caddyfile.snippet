@@ -1,0 +1,22 @@
+# Add to the existing Caddyfile on the VPS, then: caddy reload
+crm.abelinhafeliz.pt {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy 127.0.0.1:3010 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	log {
+		output file /var/log/caddy/crm.log
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					delete code
+				}
+				request>headers>Cookie delete
+			}
+		}
+	}
+}

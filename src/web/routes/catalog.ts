@@ -1,0 +1,294 @@
+// Recipes and cakes, product prices (PT receipt names, history), receipts (any shop, online orders), shopping list, ChatGPT import.
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
+import { html, raw, type Raw } from '../../lib/html.ts';
+import { shell, fieldErrors } from '../views/common.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, empty, moneyLine, cakeThumb, type FieldErr } from '../ui.ts';
+import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, deleteProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
+import { loadRecipe, quote } from '../../domain/pricing.ts';
+import { getSettings } from '../../domain/settings.ts';
+import {
+  draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, listStores, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
+} from '../../domain/receipts.ts';
+import { periodRange, shoppingList, setMark } from '../../domain/shopping.ts';
+import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
+import { sniff, IMAGE_OR_PDF, MIME } from '../security.ts';
+import { fmtNeed } from '../views/orders.ts';
+import { eur, parseEur, num } from '../../lib/money.ts';
+import { localDate, ukDayShort, isValidDate } from '../../lib/time.ts';
+import { log, errCode } from '../../lib/log.ts';
+
+export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
+  const { db } = ctx;
+  const today = () => localDate(ctx.now());
+
+  // ---------- Recipes
+  app.get('/recipes', async (req, reply) => {
+    const qs = q(req); const arch = qs.archived === '1';
+    const cakes = listCakes(db, { includeArchived: true }).filter((c) => !!c.archived === arch);
+    const s = getSettings(db);
+    const missing = new Set(missingRecipes(db).map((m) => m.id));
+    const body = html`${topbar('Рецепти', { back: '/more', right: button('Імпорт з ChatGPT', { href: '/more/import', sm: true }) })}
+<div class="seg"><a href="/recipes" class="${arch ? '' : 'on'}">Активні</a><a href="/recipes?archived=1" class="${arch ? 'on' : ''}">Архів</a></div>
+${cakes.length ? html`<div class="grid-cards">${cakes.map((c) => {
+      const r = loadRecipe(db, c.id);
+      const cost = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, ovenMinutes: null, recipe: r, settings: s }) : null;
+      return html`<a class="card" href="/recipes/${c.id}">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><strong class="serif">${c.name}</strong>
+<span class="small muted">${eur(c.price_cents)} ${c.unit === 'kg' ? '/кг' : '/шт'}${cost ? ` · собівартість ${eur(cost.costCents)}` : ''}</span>
+${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costIncomplete ? chip('Неповні ціни', 'warn') : ''}</div></a>`;
+    })}</div>` : empty('Тортів немає', arch ? 'Архів порожній.' : 'Каталог завантажується з сайту при першому запуску.')}`;
+    return sendHtml(reply, shell(db, { title: 'Рецепти', active: 'more', body, toast: qs.t }));
+  });
+
+  const recipePage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, edit = false) => {
+    const c = getCake(db, id); if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
+    const row = getRecipeRow(db, id); const r = loadRecipe(db, id); const s = getSettings(db);
+    const products = listProducts(db);
+    const items = db.prepare('SELECT * FROM recipe_items WHERE cake_id = ? ORDER BY position, id').all(id) as { product_id: number | null; raw_name: string; qty: number }[];
+    const qt = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, ovenMinutes: null, recipe: r, settings: s }) : null;
+    const steps = row ? (JSON.parse(row.steps) as string[]) : [];
+    const view = html`<div class="cols"><div class="stack">
+<div class="card">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><span class="small muted" lang="pt">${c.name_pt}</span>${row?.summary ? html`<p>${row.summary}</p>` : ''}
+${row?.manual ? chip('Змінено вручну — імпорт не перезапише') : row?.source ? chip(`З ChatGPT: ${row.source}`) : ''}</div></div>
+${section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`)}
+${steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) => html`<li>${x}</li>`)}</ol>`) : ''}
+</div><div class="stack">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток без духовки', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
+${button('Змінити рецепт', { href: `/recipes/${id}/edit`, kind: 'primary' })}${button('Нове замовлення', { href: `/orders/new?cake=${id}` })}
+${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з архіву' : 'В архів', { fields: { archived: c.archived ? 0 : 1 }, kind: 'ghost', sm: true })}</div></div>`;
+    const b = req.method === 'POST' ? body(req) : {};
+    const rows = Array.from({ length: Math.max(items.length + 3, 6) }, (_, i) => items[i] ?? { product_id: null, raw_name: '', qty: 0 });
+    const editForm = html`<form method="post" action="/recipes/${id}" class="card pad stack">${errorSummary(errors)}
+<div class="grid2">${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors })}${field({ name: 'price', label: `Ціна, € ${c.unit === 'kg' ? 'за кг' : 'за шт'}`, value: b.price ?? num(c.price_cents / 100), inputmode: 'decimal', errors })}
+${field({ name: 'bakeMin', label: 'Випікання, хв на 1 кг', value: b.bakeMin ?? (row?.bake_min_per_unit ?? ''), inputmode: 'numeric', errors, optional: true })}${field({ name: 'assemblyMin', label: 'Збирання, хв на 1 кг', value: b.assemblyMin ?? (row?.assembly_min_per_unit ?? 0), inputmode: 'numeric', errors })}</div>
+<div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500">${b.summary ?? row?.summary ?? ''}</textarea></div>
+<fieldset class="field" id="f-items"><legend>Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}</legend><div class="stack">${rows.map((it, i) => html`<div class="hstack">
+<label class="sr-only" for="p-${i}">Продукт ${i + 1}</label><select id="p-${i}" name="product"><option value="">—</option>${products.map((p) => html`<option value="${p.id}" ${it.product_id === p.id ? raw('selected') : ''}>${p.name} (${p.base_unit})</option>`)}</select>
+<label class="sr-only" for="q-${i}">Кількість ${i + 1}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${it.qty ? num(it.qty, it.qty % 1 ? 2 : 0) : ''}" placeholder="к-сть" size="6"></div>`)}</div></fieldset>
+<div class="field"><label for="f-steps">Кроки (кожен з нового рядка)</label><textarea id="f-steps" name="steps" rows="5" maxlength="5000">${b.steps ?? steps.join('\n')}</textarea></div>
+${button('Зберегти рецепт', { kind: 'primary' })}</form>`;
+    const body2 = html`${topbar(c.name, { back: edit ? `/recipes/${id}` : '/recipes' })}${edit ? editForm : view}`;
+    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.name, active: 'more', body: body2, toast: q(req).t, error: errors.length > 0 }), status);
+  };
+  app.get('/recipes/:id', async (req, reply) => recipePage(req, reply, idParam(req)));
+  app.get('/recipes/:id/edit', async (req, reply) => recipePage(req, reply, idParam(req), [], 200, true));
+  app.post('/recipes/:id', async (req, reply) => {
+    const id = idParam(req); const b = body(req); const c = getCake(db, id);
+    if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
+    try {
+      const price = parseEur(b.price);
+      if (price === null || price <= 0) throw new DomainError('price', 'Вкажіть ціну', 400, 'price');
+      const prods = bodyAll(req, 'product'); const qtys = bodyAll(req, 'qty');
+      const items: { productId: number | null; rawName: string; qty: number }[] = [];
+      prods.forEach((p, i) => {
+        if (!p) return;
+        const qv = Number((qtys[i] ?? '').replace(',', '.'));
+        if (!(qv > 0) || qv > 100000) throw new DomainError('qty', `Вкажіть кількість для рядка ${i + 1}`, 400, 'items');
+        if (!getProduct(db, Number(p))) throw new DomainError('product', 'Продукт не знайдено', 400, 'items');
+        items.push({ productId: Number(p), rawName: '', qty: qv });
+      });
+      const bake = b.bakeMin?.trim() ? Number(b.bakeMin) : null; const asm = Number(b.assemblyMin || 0);
+      if ((bake !== null && !(bake >= 0 && bake < 2000)) || !(asm >= 0 && asm < 2000)) throw new DomainError('minutes', 'Хвилини від 0 до 2000', 400, 'bakeMin');
+      saveCake(db, { id, name: b.name || c.name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
+      saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), bakeMinPerUnit: bake, assemblyMinPerUnit: asm, steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());
+      return see(reply, `/recipes/${id}?t=saved`);
+    } catch (e) { const f = fieldErrors(e, 'items'); return recipePage(req, reply, id, f.errors, f.status, true); }
+  });
+  app.post('/recipes/:id/archive', async (req, reply) => {
+    const id = idParam(req); setCakeArchived(db, id, body(req).archived === '1');
+    return see(reply, `/recipes/${id}?t=saved`);
+  });
+
+  // ---------- Prices
+  app.get('/prices', async (req, reply) => {
+    const qs = q(req); const s = getSettings(db);
+    const groups = [...MAIN_STORES, OTHER_STORES];
+    const store = groups.includes(qs.store) ? qs.store : '';
+    const stale = qs.stale === '1'; const term = (qs.q ?? '').trim().toLowerCase().slice(0, 60);
+    const list = listProducts(db).filter((p) => (!store || storeGroup(db, p.store) === store) && (!stale || isStale(p.price_date, today(), s.staleDays))
+      && (!term || p.name.toLowerCase().includes(term) || ptNames(db, p.id).some((n) => n.pt_name.toLowerCase().includes(term))));
+    const lidl = db.prepare("SELECT value FROM kv WHERE key = 'lidl'").get() as { value: string } | undefined;
+    const lidlExpired = lidl ? (JSON.parse(lidl.value) as { status?: string }).status === 'expired' : false;
+    const body2 = html`${topbar('Ціни продуктів', { back: '/more', right: html`<div class="hstack">${button('Завантажити чек', { href: '/receipts/new', kind: 'primary', sm: true })}${button('Додати продукт', { href: '/prices/new', sm: true })}</div>` })}
+${lidlExpired ? banner('alert', 'Lidl Plus: увійдіть знову, щоб ціни оновлювались.', { href: '/more/connections#lidl', label: 'Підключити' }) : ''}
+<form method="get" action="/prices" class="hstack" role="search"><label class="sr-only" for="pq">Пошук</label><input id="pq" name="q" value="${qs.q ?? ''}" placeholder="Назва українською або з чека">${store ? html`<input type="hidden" name="store" value="${store}">` : ''}${button('Знайти', { sm: true })}</form>
+<div class="seg wrap" role="group" aria-label="Магазин"><a href="/prices" class="${!store && !stale ? 'on' : ''}">Усі</a>${groups.map((g) => html`<a href="/prices?store=${encodeURIComponent(g)}" class="${store === g ? 'on' : ''}">${g}</a>`)}<a href="/prices?stale=1" class="${stale ? 'on' : ''}">Давно не оновлювались</a></div>
+${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<a class="row" href="/prices/${p.id}">${p.photo_url ? html`<img class="thumb sm" src="${p.photo_url}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm" aria-hidden="true"></span>`}
+<span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
+<span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a>`; })}</div>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new', kind: 'primary' }))}`;
+    return sendHtml(reply, shell(db, { title: 'Ціни продуктів', active: 'more', body: body2, toast: qs.t }));
+  });
+  const productForm = (reply: Rep, p: Product | null, errors: FieldErr[], status = 200, v: Record<string, string> = {}) => {
+    const stores = listStores(db);
+    const hist = p ? priceHistory(db, p.id) : [];
+    const names = p ? ptNames(db, p.id) : [];
+    const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
+<form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors })}
+<div class="grid2">${p ? '' : html`<div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}">${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select></div>`}
+${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
+${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
+<div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${v.store ?? p?.store ?? 'Lidl'}"><datalist id="stores">${stores.map((s) => html`<option value="${s.name}"></option>`)}</datalist></div></div>
+${button('Зберегти', { kind: 'primary' })}</form>
+${p ? html`<div class="stack">${section('Назви в чеках', names.length ? html`<ul class="list small">${names.map((n) => html`<li class="row"><span class="grow" lang="pt"><strong>${n.pt_name}</strong></span><span class="muted">${n.store}</span></li>`)}</ul>` : html`<p class="small muted">Зʼявляться після першого чека з цим продуктом.</p>`)}
+${section('Історія цін', hist.length ? html`<ul class="list small">${hist.map((h) => html`<li class="row"><span class="grow">${ukDayShort(h.purchased_at)} · ${h.store}${h.pt_name ? html` · <span lang="pt" class="muted">${h.pt_name}</span>` : ''}</span><span class="num">${eur(h.price_cents)}</span></li>`)}</ul>` : html`<p class="small muted">Історії ще немає.</p>`)}
+${postButton(`/prices/${p.id}/delete`, 'Видалити продукт', { kind: 'danger', sm: true, confirm: 'Видалити продукт?' })}</div>` : ''}</div>`;
+    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + (p ? p.name : 'Новий продукт'), active: 'more', body: body2, error: errors.length > 0 }), status);
+  };
+  app.get('/prices/new', async (_req, reply) => productForm(reply, null, []));
+  app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return productForm(reply, p, []); });
+  const pv = (b: Record<string, string>) => {
+    const pack = Number((b.pack ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
+    if (!(pack > 0 && pack <= 100000)) throw new DomainError('pack', 'Вкажіть розмір упаковки', 400, 'pack');
+    const price = b.price?.trim() ? parseEur(b.price) : null;
+    if (b.price?.trim() && (price === null || price < 0)) throw new DomainError('price', 'Перевірте ціну', 400, 'price');
+    if (!b.name?.trim()) throw new DomainError('name', 'Вкажіть назву', 400, 'name');
+    return { pack, price, store: (b.store ?? '').trim().slice(0, 40) || 'Інше' };
+  };
+  app.post('/prices', async (req, reply) => {
+    const b = body(req);
+    try {
+      const x = pv(b); const unit = (['g', 'ml', 'pcs'].includes(b.unit) ? b.unit : 'g') as 'g';
+      const id = createProduct(db, { name: b.name.trim().slice(0, 80), base_unit: unit, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
+      return see(reply, `/prices/${id}?t=added`);
+    } catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, null, f.errors, f.status, b); }
+  });
+  app.post('/prices/:id', async (req, reply) => {
+    const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
+    const b = body(req);
+    try { const x = pv(b); updateProduct(db, p.id, { name: b.name.trim().slice(0, 80), pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
+    catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
+  });
+  app.post('/prices/:id/delete', async (req, reply) => { deleteProduct(db, idParam(req)); return see(reply, '/prices?t=deleted'); });
+
+  // ---------- Receipts
+  app.get('/receipts', async (req, reply) => {
+    const rows = db.prepare('SELECT * FROM receipts ORDER BY id DESC LIMIT 100').all() as { id: number; store: string; purchased_at: string | null; status: string; total_cents: number | null; online: number; fees_cents: number; source: string }[];
+    const body2 = html`${topbar('Чеки', { back: '/more', right: button('Завантажити чек', { href: '/receipts/new', kind: 'primary', sm: true }) })}
+${rows.length ? html`<div class="list">${rows.map((r) => html`<a class="row" href="/receipts/${r.id}"><span class="ico ${r.status === 'draft' ? 'warn' : 'ok'}">${icon('receipt', 18)}</span><span class="grow"><strong>${r.store || 'Магазин?'}</strong>${r.online ? html` ${chip('онлайн')}` : ''}<span class="sub">${r.purchased_at ? ukDayShort(r.purchased_at) : 'без дати'} · ${r.source === 'lidl' ? 'Lidl Plus' : 'завантажено'}${r.fees_cents ? ` · доставка й збори ${eur(r.fees_cents)}` : ''}</span></span>
+${r.status === 'draft' ? chip('перевірити', 'warn') : r.status === 'applied' ? chip('застосовано', 'ok') : chip('скасовано')}<span class="num">${r.total_cents === null ? '' : eur(r.total_cents)}</span></a>`)}</div>` : empty('Чеків ще немає', 'Сфотографуйте чек з будь-якого магазину або завантажте PDF чи скриншот онлайн-замовлення.', button('Завантажити чек', { href: '/receipts/new', kind: 'primary' }))}`;
+    return sendHtml(reply, shell(db, { title: 'Чеки', active: 'more', body: body2, toast: q(req).t }));
+  });
+  const uploadPage = (reply: Rep, errors: FieldErr[], status = 200) => sendHtml(reply, shell(db, {
+    title: (errors.length ? 'Помилка: ' : '') + 'Завантажити чек', active: 'more', error: errors.length > 0, body: html`${topbar('Завантажити чек', { back: '/receipts' })}
+<form method="post" action="/receipts" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(errors)}
+<p class="small muted">Будь-який магазин або онлайн-замовлення: фото, скан, PDF, скриншот чи лист-підтвердження. Доставка й сервісний збір записуються окремою витратою.</p>
+<div class="field" id="f-file"><label for="rf">Файл чека</label><input id="rf" type="file" name="file" accept="image/*,application/pdf,.eml,.txt" capture="environment"></div>
+${button('Розпізнати', { kind: 'primary', block: true })}</form>` }), status);
+  app.get('/receipts/new', async (_req, reply) => uploadPage(reply, []));
+  app.post('/receipts', async (req, reply) => {
+    const part = await req.file();
+    const buf = part ? await part.toBuffer() : Buffer.alloc(0);
+    if (!part || !buf.length) return uploadPage(reply, [{ field: 'file', message: 'Оберіть файл чека' }], 400);
+    const kind = sniff(buf);
+    const isText = !kind && /\.(eml|txt)$/i.test(part.filename ?? '') && !buf.subarray(0, 2048).includes(0);
+    if (!isText && (!kind || !IMAGE_OR_PDF.includes(kind))) return uploadPage(reply, [{ field: 'file', message: 'Підходять фото (JPG, PNG, WebP, HEIC), PDF або лист (.eml, .txt)' }], 415);
+    const ext = isText ? 'txt' : kind === 'jpeg' ? 'jpg' : kind!;
+    const rel = path.join('receipts', `${randomUUID()}.${ext}`);
+    fs.mkdirSync(path.join(ctx.paths.mediaDir, 'receipts'), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(ctx.paths.mediaDir, rel), buf, { mode: 0o600 });
+    try {
+      const id = await draftFromUpload(db, ctx.ai, buf, isText ? 'text/plain' : MIME[kind!], rel, ctx.now());
+      return see(reply, `/receipts/${id}?t=draft`);
+    } catch (e) {
+      log('receipt_parse_failed', { err: errCode(e) });
+      return uploadPage(reply, [{ field: 'file', message: 'Не вдалося прочитати чек — спробуйте чіткіше фото або PDF.' }], 503);
+    }
+  });
+  const receiptPage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200) => {
+    const { r, lines } = getReceipt(db, id);
+    const products = listProducts(db);
+    const draft = r.status === 'draft';
+    const fees = lines.filter((l) => l.is_fee);
+    const used = lines.filter((l) => !l.is_fee && !l.skipped);
+    const skipped = lines.filter((l) => !l.is_fee && l.skipped);
+    const lineRow = (l: typeof lines[number]) => html`<div class="row"><span class="grow"><strong lang="pt">${l.raw}</strong><span class="sub">${l.name}${l.pack_qty ? ` · ${fmtNeed(l.pack_qty, l.base_unit ?? 'pcs')}` : ''}</span>
+${draft ? html`<label class="sr-only" for="lp-${l.id}">Продукт для ${l.raw}</label><select id="lp-${l.id}" name="p_${l.id}"><option value="">${l.skipped ? '—' : 'Новий продукт'}</option>${products.map((p) => html`<option value="${p.id}" ${l.product_id === p.id ? raw('selected') : ''}>${p.name}</option>`)}</select>
+${!l.skipped && !l.product_id ? html`<label class="small"><input type="checkbox" name="new_${l.id}" value="1" ${l.add_new ? raw('checked') : ''}> додати як новий продукт</label>` : ''}` : l.product_id ? html`<span class="small">→ ${getProduct(db, l.product_id)?.name ?? ''}</span>` : ''}</span>
+<span class="num">${eur(l.price_cents)}</span>${draft ? (l.skipped ? button('Це інгредієнт', { sm: true, name: 'unskip', value: String(l.id), kind: 'ghost' }) : button('Пропустити', { sm: true, name: 'skip', value: String(l.id), kind: 'ghost' })) : ''}</div>`;
+    const body2 = html`${topbar(r.store || 'Чек', { back: '/receipts', sub: r.status === 'draft' ? 'Перевірте й застосуйте' : r.status === 'applied' ? 'Застосовано' : 'Скасовано' })}
+<form method="post" action="/receipts/${id}" class="stack">${errorSummary(errors)}
+<div class="card pad grid3"><div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${r.store}" ${draft ? '' : raw('disabled')}><datalist id="stores">${listStores(db).map((s) => html`<option value="${s.name}"></option>`)}</datalist></div>
+${field({ name: 'date', label: 'Дата', type: 'date', value: r.purchased_at ?? '', errors, attrs: draft ? '' : 'disabled' })}
+<div class="stat"><span class="label">Сума</span><strong>${r.total_cents === null ? '—' : eur(r.total_cents)}</strong>${r.online ? chip('онлайн-замовлення') : ''}</div></div>
+${section(`Продукти (${used.length})`, html`<div class="list">${used.map(lineRow)}</div>`)}
+${fees.length ? section('Доставка і збори — окрема витрата', html`<div class="list">${fees.map((l) => html`<div class="row"><span class="grow" lang="pt">${l.raw}</span><span class="num">${eur(l.price_cents)}</span></div>`)}</div><p class="small muted">Не входить у ціни продуктів. Видно в аналітиці як «Доставка і збори».</p>`) : ''}
+${skipped.length ? html`<details><summary>Пропущено (${skipped.length})</summary><div class="list">${skipped.map(lineRow)}</div></details>` : ''}
+${draft ? html`<div class="hstack">${button('Зберегти зміни', { name: 'op', value: 'save' })}${button('Оновити ціни', { kind: 'primary', name: 'op', value: 'apply' })}</div>` : ''}</form>`;
+    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + 'Чек', active: 'more', body: body2, toast: q(req).t, error: errors.length > 0 }), status);
+  };
+  app.get('/receipts/:id', async (req, reply) => receiptPage(req, reply, idParam(req)));
+  app.post('/receipts/:id', async (req, reply) => {
+    const id = idParam(req); const b = body(req);
+    try {
+      const { lines } = getReceipt(db, id);
+      const edits = lines.filter((l) => !l.is_fee).map((l) => {
+        const e: { id: number; productId?: number | null; skipped?: boolean; addNew?: boolean } = { id: l.id };
+        if (`p_${l.id}` in b) e.productId = b[`p_${l.id}`] ? Number(b[`p_${l.id}`]) : null;
+        if (b.skip === String(l.id)) e.skipped = true;
+        if (b.unskip === String(l.id)) e.skipped = false;
+        if (!l.skipped && b.skip !== String(l.id)) e.addNew = b[`new_${l.id}`] === '1';
+        return e;
+      });
+      editDraft(db, id, { store: b.store, date: b.date || undefined, lines: edits });
+      if (b.op === 'apply') { const r = applyReceipt(db, id, ctx.now()); return see(reply, `/receipts/${id}?t=applied&u=${r.updated}`); }
+      return see(reply, `/receipts/${id}?t=saved`);
+    } catch (e) { const f = fieldErrors(e, 'date'); return receiptPage(req, reply, id, f.errors, f.status); }
+  });
+
+  // ---------- Shopping
+  app.get('/shopping', async (req, reply) => {
+    const qs = q(req); const kind = ['sunday', 'week', 'custom'].includes(qs.period) ? qs.period : 'sunday';
+    const r = periodRange(kind, today(), qs.from, qs.to);
+    const l = shoppingList(db, r.from, r.to);
+    const body2 = html`${topbar('Закупи', { right: button('Завантажити чек', { href: '/receipts/new', sm: true }) })}
+<div class="seg" role="group" aria-label="Період">${[['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
+<form method="get" action="/shopping" class="hstack small"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to })}${button('Показати', { sm: true })}</form>
+<p class="muted small">${ukDayShort(r.from)} – ${ukDayShort(r.to)} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
+${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
+${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="back" value="${kind}">
+<button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
+${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm" aria-hidden="true"></span>`}
+<span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.packs ? ` · ${i.packs} уп.` : ''}</span></span>
+<span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
+${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є вдома', { sm: true, kind: 'ghost', fields: { product: i.productId, period: l.period, field: 'at_home', value: i.atHome ? 0 : 1, back: kind } }) : ''}</li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
+    return sendHtml(reply, shell(db, { title: 'Закупи', active: 'shop', body: body2, toast: qs.t }));
+  });
+  app.post('/shopping/mark', async (req, reply) => {
+    const b = body(req);
+    const field2 = b.field === 'at_home' ? 'at_home' : 'bought';
+    if (!getProduct(db, Number(b.product))) throw new DomainError('product', 'Продукт не знайдено', 404);
+    try { setMark(db, Number(b.product), b.period ?? '', field2, b.value === '1'); } catch { throw new DomainError('period', 'Невірний період', 400); }
+    const [from, to] = (b.period ?? '').split('_');
+    return see(reply, b.back === 'custom' && isValidDate(from) ? `/shopping?period=custom&from=${from}&to=${to}` : `/shopping?period=${b.back === 'week' ? 'week' : 'sunday'}`);
+  });
+
+  // ---------- ChatGPT import
+  const importPage = (reply: Rep, o: { errors?: FieldErr[]; status?: number; result?: Raw } = {}) => {
+    const miss = missingRecipes(db);
+    return sendHtml(reply, shell(db, { title: (o.errors?.length ? 'Помилка: ' : '') + 'Імпорт рецептів', active: 'more', error: !!o.errors?.length, body: html`${topbar('Імпорт рецептів з ChatGPT', { back: '/more' })}
+${o.result ?? ''}<form method="post" action="/more/import" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(o.errors ?? [])}
+<p class="small muted">ChatGPT → Налаштування → Керування даними → Експорт. З архіву оберіть <code>conversations.json</code> (до ${MAX_IMPORT_BYTES / 1024 / 1024} МБ). Змінені вручну рецепти не перезаписуються.</p>
+<div class="field" id="f-file"><label for="imf">conversations.json</label><input id="imf" type="file" name="file" accept="application/json,.json"></div>${button('Імпортувати', { kind: 'primary', block: true })}</form>
+${miss.length ? section(`Без рецепта (${miss.length})`, html`<ul class="list small">${miss.map((m) => html`<li class="row"><a class="grow" href="/recipes/${m.id}/edit">${m.name}</a><span class="muted">${m.reason}</span></li>`)}</ul>`) : ''}` }), o.status ?? 200);
+  };
+  app.get('/more/import', async (_req, reply) => importPage(reply));
+  app.post('/more/import', async (req, reply) => {
+    const part = await req.file({ limits: { fileSize: MAX_IMPORT_BYTES } });
+    const buf = part ? await part.toBuffer() : Buffer.alloc(0);
+    if (!part || !buf.length) return importPage(reply, { errors: [{ field: 'file', message: 'Оберіть conversations.json' }], status: 400 });
+    if (part.file.truncated || buf.length > MAX_IMPORT_BYTES) return importPage(reply, { errors: [{ field: 'file', message: 'Файл завеликий' }], status: 413 });
+    if (sniff(buf) !== 'json') return importPage(reply, { errors: [{ field: 'file', message: 'Потрібен файл conversations.json з експорту ChatGPT' }], status: 415 });
+    try {
+      const r = await importChatgpt(db, ctx.ai, buf, ctx.now());
+      return importPage(reply, { result: banner('ok', `Переглянуто ${r.scanned} розмов, імпортовано ${r.imported} рецептів.${r.keptManual.length ? ` Не змінено (правлені вручну): ${r.keptManual.join(', ')}.` : ''}${r.unmatched.length ? ` Не знайдено в каталозі: ${r.unmatched.join(', ')}.` : ''}`) });
+    } catch (e) {
+      if (e instanceof DomainError) { const f = fieldErrors(e, 'file'); return importPage(reply, { errors: f.errors, status: f.status }); }
+      log('import_failed', { err: errCode(e) });
+      return importPage(reply, { errors: [{ field: 'file', message: 'Не вдалося прочитати файл — перевірте, що це conversations.json.' }], status: 400 });
+    }
+  });
+  void cakePhoto;
+}

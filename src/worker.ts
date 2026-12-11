@@ -1,0 +1,89 @@
+// Worker process: owns channel sessions, the outbox, the AI pipeline, reminders and push, retention, backups and the Lidl Plus sync.
+import { loadConfig, ConfigError } from './config.ts';
+import { openDb } from './db/index.ts';
+import { ensureChannels, setAdapter, unregisterChannel } from './channels/registry.ts';
+import { startTelegram, startWhatsApp, type LiveCtx } from './channels/live.ts';
+import { InstagramAdapter } from './channels/adapters.ts';
+import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
+import { secretGet, kvGet, kvSet } from './domain/kv.ts';
+import { ClaudeAi } from './ai/client.ts';
+import { webPushSender } from './jobs/push.ts';
+import { retention, createBackup, pruneBackups, uploadBackup } from './jobs/maintenance.ts';
+import { syncLidl, LidlPlusHttp } from './integrations/lidlPlus.ts';
+import { pass } from './pipeline.ts';
+import { pathsFor } from './paths.ts';
+import { deriveKey } from './lib/crypto.ts';
+import { localDate } from './lib/time.ts';
+import { log, errCode } from './lib/log.ts';
+
+async function main() {
+  let cfg;
+  try { cfg = loadConfig(); } catch (e) {
+    if (e instanceof ConfigError) { console.error(`Config error: ${e.message}`); process.exit(1); }
+    throw e;
+  }
+  if (cfg.fakes) { console.error('The worker never runs with fakes; the test web process runs its own loop.'); process.exit(1); }
+  const p = pathsFor(cfg.dataDir);
+  const db = openDb(p.dbFile);
+  const now = () => Date.now();
+  const key = deriveKey(cfg.appSecret, 'secrets');
+  const backupKey = deriveKey(cfg.appSecret, 'backup');
+  ensureChannels(db);
+  const ai = new ClaudeAi(db, cfg, now);
+  const push = await webPushSender({ publicKey: cfg.vapidPublic, privateKey: cfg.vapidPrivate, subject: cfg.vapidSubject });
+  const live: LiveCtx = {
+    db, config: cfg, key, now,
+    ingest: (channel, m, backfill) => { ingest(db, channel, m, { now: now(), backfill, mediaDir: p.mediaDir }); },
+    lost: (channel, err) => markChannelLost(db, channel, now(), err),
+    connected: (channel) => markChannelConnected(db, channel, now()),
+  };
+
+  // channel sessions: started from the web UI («Підключити») through channel_login rows
+  const running = new Set<string>();
+  async function channelsLoop() {
+    const rows = db.prepare('SELECT channel, step FROM channel_login').all() as { channel: string; step: string }[];
+    for (const r of rows) {
+      if (r.step === 'stop' && running.has(r.channel)) { running.delete(r.channel); unregisterChannel(r.channel); markChannelLost(db, r.channel, now(), 'stopped'); continue; }
+      if ((r.step === 'start' || r.step === 'connected') && !running.has(r.channel) && (r.channel === 'telegram' || r.channel === 'whatsapp')) {
+        running.add(r.channel);
+        const start = r.channel === 'telegram' ? startTelegram : startWhatsApp;
+        start(live).then((a) => { if (a) setAdapter(a); else running.delete(r.channel); })
+          .catch((e) => { running.delete(r.channel); markChannelLost(db, r.channel, now(), errCode(e)); log('channel_start_failed', { channel: r.channel, err: errCode(e) }); });
+      }
+    }
+    if (secretGet(db, key, 'instagram_token') && !running.has('instagram')) {
+      running.add('instagram');
+      setAdapter(new InstagramAdapter(() => secretGet(db, key, 'instagram_token')));
+      markChannelConnected(db, 'instagram', now());
+    } else if (!secretGet(db, key, 'instagram_token') && running.has('instagram')) running.delete('instagram');
+  }
+
+  // daily: retention, backup, prune, off-server copy, Lidl Plus
+  async function daily() {
+    const today = localDate(now());
+    if (kvGet<string>(db, 'daily_done', '') === today) return;
+    try {
+      retention(db, p.mediaDir, now());
+      const file = await createBackup(db, p.dataDir, backupKey, now());
+      pruneBackups(p.dataDir, now());
+      if (cfg!.backupTarget) await uploadBackup(cfg!.backupTarget, file, p.ledger, now());
+      if (secretGet(db, key, 'lidl_refresh_token')) await syncLidl(db, new LidlPlusHttp(db, key), now());
+      kvSet(db, 'daily_done', today, now());
+      log('daily_done', {});
+    } catch (e) { log('daily_failed', { err: errCode(e) }); }
+  }
+
+  const loop = async () => {
+    await channelsLoop().catch((e) => log('channels_loop_failed', { err: errCode(e) }));
+    await pass(db, ai, now, { mediaDir: p.mediaDir, push });
+    db.prepare("INSERT INTO heartbeats(name, at) VALUES ('worker', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at").run(now());
+  };
+  setInterval(() => { void loop(); }, 5000);
+  setInterval(() => { void daily(); }, 15 * 60_000);
+  void loop(); void daily();
+  log('worker_started', {});
+  const stop = () => { db.close(); process.exit(0); };
+  process.on('SIGTERM', stop); process.on('SIGINT', stop);
+}
+
+main().catch((e) => { log('worker_crashed', { err: errCode(e) }); console.error(e); process.exit(1); });

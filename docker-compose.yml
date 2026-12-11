@@ -1,0 +1,45 @@
+# Web and worker share one data volume. No host ports 80/443: the existing Caddy on the VPS proxies to 127.0.0.1:3010.
+name: abelinha
+services:
+  web:
+    build: .
+    image: abelinha-crm:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # host Caddy reaches the container through the bridge gateway of the fixed network below
+      TRUSTED_PROXIES: 172.30.10.1
+    networks: [app]
+    ports:
+      - "127.0.0.1:3010:3000"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+  worker:
+    image: abelinha-crm:latest
+    depends_on: [web]
+    restart: unless-stopped
+    env_file: .env
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    networks: [app]
+    volumes:
+      - data:/data
+      - ./secrets/ssh:/home/node/.ssh:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+          gateway: 172.30.10.1
+volumes:
+  data:

@@ -1,0 +1,192 @@
+// Live sessions (worker process only): Telegram user account via MTProto (teleproto, the maintained
+// GramJS fork) and WhatsApp as a linked device via Baileys. Read-only except sends drained from the outbox.
+import type { DB } from '../db/index.ts';
+import type { Config } from '../config.ts';
+import type { ChannelAdapter, IncomingMessage } from './types.ts';
+import { BUILTIN } from './registry.ts';
+import { humanSend } from './adapters.ts';
+import { encrypt, decrypt } from '../lib/crypto.ts';
+import { getSettings } from '../domain/settings.ts';
+import { log, errCode } from '../lib/log.ts';
+
+export interface LiveCtx {
+  db: DB;
+  config: Config;
+  key: Buffer;
+  now: () => number;
+  ingest: (channel: string, m: IncomingMessage, backfill: boolean) => void;
+  lost: (channel: string, err: string) => void;
+  connected: (channel: string) => { backfillFrom: number };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function loginRow(db: DB, channel: string) {
+  return db.prepare('SELECT * FROM channel_login WHERE channel = ?').get(channel) as
+    { step: string; phone_enc: string | null; code_enc: string | null; password_enc: string | null } | undefined;
+}
+function setLogin(db: DB, channel: string, step: string, now: number, extra: { qr?: string | null; error?: string | null } = {}) {
+  db.prepare(`INSERT INTO channel_login(channel, step, qr, error, updated_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(channel) DO UPDATE SET step = excluded.step, qr = excluded.qr, error = excluded.error, updated_at = excluded.updated_at`)
+    .run(channel, step, extra.qr ?? null, extra.error ?? null, now);
+}
+/** Waits until the web UI stores the requested login field (phone / code / password). */
+async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password'): Promise<string> {
+  setLogin(ctx.db, channel, `need_${field}`, ctx.now());
+  for (let i = 0; i < 600; i++) {
+    const r = loginRow(ctx.db, channel);
+    const v = r?.[`${field}_enc` as const];
+    if (v) {
+      ctx.db.prepare(`UPDATE channel_login SET ${field}_enc = NULL WHERE channel = ?`).run(channel);
+      return decrypt(v, ctx.key);
+    }
+    await sleep(1000);
+  }
+  throw new Error('login_timeout');
+}
+
+// ---------------- Telegram
+export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null> {
+  const { TelegramClient } = await import('teleproto');
+  const { StringSession } = await import('teleproto/sessions');
+  const { NewMessage } = await import('teleproto/events');
+  const row = ctx.db.prepare("SELECT session_enc FROM channels WHERE id = 'telegram'").get() as { session_enc: string | null };
+  const wantLogin = loginRow(ctx.db, 'telegram')?.step === 'start';
+  if (!row.session_enc && !wantLogin) return null;
+  const session = new StringSession(row.session_enc ? decrypt(row.session_enc, ctx.key) : '');
+  const client = new TelegramClient(session, ctx.config.telegramApiId, ctx.config.telegramApiHash, { connectionRetries: 5 });
+  await client.start({
+    phoneNumber: () => waitField(ctx, 'telegram', 'phone'),
+    phoneCode: () => waitField(ctx, 'telegram', 'code'),
+    password: () => waitField(ctx, 'telegram', 'password'),
+    onError: async (e: Error) => { setLogin(ctx.db, 'telegram', 'error', ctx.now(), { error: errCode(e) }); return true; },
+  } as any);
+  ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'telegram'").run(encrypt(String((client.session as any).save()), ctx.key));
+  setLogin(ctx.db, 'telegram', 'done', ctx.now());
+  const me: any = await client.getMe();
+  const selfId = String(me?.id ?? '');
+
+  const map = async (msg: any, title: string): Promise<IncomingMessage | null> => {
+    if (!msg || msg.className !== 'Message') return null;
+    const chatId = String(msg.chatId ?? msg.peerId?.userId ?? '');
+    if (!chatId || chatId === selfId) return null; // Saved Messages are ours, never ingested
+    let media: IncomingMessage['media'] = null; let kind: IncomingMessage['mediaKind'] = null;
+    if (msg.voice) { kind = 'voice'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
+    else if (msg.photo) { kind = 'photo'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'jpg' }; } catch { /* ignore */ } }
+    return {
+      chatExternalId: chatId, chatTitle: title, isGroup: !!msg.isGroup, externalId: String(msg.id), direction: msg.out ? 'out' : 'in',
+      sender: msg.out ? 'Ви' : '', text: String(msg.message ?? ''), sentAt: Number(msg.date) * 1000, mediaKind: kind, media,
+      editedAt: msg.editDate ? Number(msg.editDate) * 1000 : null, phone: msg.sender?.phone ?? null, handle: msg.sender?.username ?? null,
+    };
+  };
+  const titleOf = async (msg: any) => { try { const c: any = await msg.getChat(); return String(c?.title ?? [c?.firstName, c?.lastName].filter(Boolean).join(' ') ?? ''); } catch { return ''; } };
+
+  client.addEventHandler(async (ev: any) => {
+    try { const m = await map(ev.message, await titleOf(ev.message)); if (m) ctx.ingest('telegram', m, false); } catch (e) { log('tg_event_error', { err: errCode(e) }); }
+  }, new NewMessage({}));
+
+  const { backfillFrom } = ctx.connected('telegram');
+  void (async () => {
+    try {
+      const dialogs: any[] = await (client as any).getDialogs({ limit: 300 });
+      for (const d of dialogs) {
+        const msgs: any[] = await client.getMessages(d.entity, { limit: 300 } as any);
+        for (const msg of msgs) {
+          if (Number(msg.date) * 1000 < backfillFrom) break;
+          const m = await map(msg, String(d.title ?? '')); if (m) ctx.ingest('telegram', m, true);
+        }
+        await sleep(300);
+      }
+    } catch (e) { log('tg_backfill_error', { err: errCode(e) }); }
+  })();
+
+  const info = BUILTIN.find((b) => b.id === 'telegram')!;
+  return {
+    info,
+    sendPolicy: () => ({ allowed: true }),
+    async send(chat, text) { const r: any = await client.sendMessage(chat as any, { message: text }); return { externalId: String(r?.id ?? Date.now()), sentAt: Date.now() }; },
+    async sendToSelf(text) { await client.sendMessage('me', { message: text }); },
+  };
+}
+
+// ---------------- WhatsApp
+export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null> {
+  const baileys: any = await import('baileys');
+  const makeWASocket = baileys.default ?? baileys.makeWASocket;
+  const { initAuthCreds, BufferJSON, DisconnectReason, Browsers, downloadMediaMessage } = baileys;
+  const row = ctx.db.prepare("SELECT session_enc FROM channels WHERE id = 'whatsapp'").get() as { session_enc: string | null };
+  const wantLogin = loginRow(ctx.db, 'whatsapp')?.step === 'start';
+  if (!row.session_enc && !wantLogin) return null;
+
+  // Auth state stored encrypted in the DB (spec §3.21), not in plain files.
+  const state: { creds: any; keys: Record<string, Record<string, any>> } = row.session_enc
+    ? JSON.parse(decrypt(row.session_enc, ctx.key), BufferJSON.reviver) : { creds: initAuthCreds(), keys: {} };
+  const save = () => ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'whatsapp'").run(encrypt(JSON.stringify(state, BufferJSON.replacer), ctx.key));
+  const keys = {
+    get: async (type: string, ids: string[]) => Object.fromEntries(ids.map((id) => [id, state.keys[type]?.[id]]).filter(([, v]) => v !== undefined)),
+    set: async (data: Record<string, Record<string, any>>) => {
+      for (const [type, entries] of Object.entries(data)) {
+        state.keys[type] ??= {};
+        for (const [id, v] of Object.entries(entries)) { if (v === null) delete state.keys[type][id]; else state.keys[type][id] = v; }
+      }
+      save();
+    },
+  };
+  let sock: any;
+  const titles = new Map<string, string>();
+  const map = async (m: any, backfill: boolean): Promise<IncomingMessage | null> => {
+    const jid: string = m.key?.remoteJid ?? '';
+    if (!jid || jid === 'status@broadcast') return null;
+    const msg = m.message ?? {};
+    const text = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? '';
+    let kind: IncomingMessage['mediaKind'] = null; let media: IncomingMessage['media'] = null;
+    if (msg.audioMessage) kind = 'voice'; else if (msg.imageMessage) kind = 'photo';
+    if (kind && !backfill) { try { media = { data: await downloadMediaMessage(m, 'buffer', {}), ext: kind === 'voice' ? 'ogg' : 'jpg' }; } catch { /* keep text */ } }
+    if (m.pushName && !m.key.fromMe) titles.set(jid, m.pushName);
+    return {
+      chatExternalId: jid, chatTitle: titles.get(jid) ?? '', isGroup: jid.endsWith('@g.us'), externalId: String(m.key.id),
+      direction: m.key.fromMe ? 'out' : 'in', sender: m.key.fromMe ? 'Ви' : m.pushName ?? '', text, sentAt: Number(m.messageTimestamp) * 1000,
+      mediaKind: kind, media, phone: jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0] : null,
+    };
+  };
+  let backfillFrom = 0;
+  const connect = () => {
+    sock = makeWASocket({ auth: { creds: state.creds, keys }, browser: Browsers.ubuntu('Abelinha CRM'), markOnlineOnConnect: false, syncFullHistory: false, printQRInTerminal: false });
+    sock.ev.on('creds.update', (c: any) => { Object.assign(state.creds, c); save(); });
+    sock.ev.on('connection.update', (u: any) => {
+      if (u.qr) setLogin(ctx.db, 'whatsapp', 'qr', ctx.now(), { qr: u.qr });
+      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; }
+      if (u.connection === 'close') {
+        const code = u.lastDisconnect?.error?.output?.statusCode;
+        if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); }
+        else setTimeout(connect, 5000);
+      }
+    });
+    sock.ev.on('messages.upsert', async (ev: any) => {
+      for (const m of ev.messages ?? []) {
+        try {
+          const proto = m.message?.protocolMessage;
+          if (proto?.type === 0 && proto.key?.id) { ctx.ingest('whatsapp', { chatExternalId: m.key.remoteJid, chatTitle: '', externalId: String(proto.key.id), direction: 'in', text: '', sentAt: Date.now(), deleted: true }, false); continue; }
+          if (proto?.editedMessage && proto.key?.id) {
+            const t = proto.editedMessage.conversation ?? proto.editedMessage.extendedTextMessage?.text ?? '';
+            ctx.ingest('whatsapp', { chatExternalId: m.key.remoteJid, chatTitle: '', externalId: String(proto.key.id), direction: 'in', text: t, sentAt: Date.now(), editedAt: Date.now() }, false); continue;
+          }
+          const im = await map(m, ev.type !== 'notify'); if (im) ctx.ingest('whatsapp', im, ev.type !== 'notify');
+        } catch (e) { log('wa_event_error', { err: errCode(e) }); }
+      }
+    });
+    sock.ev.on('messaging-history.set', async (h: any) => {
+      for (const m of h.messages ?? []) {
+        if (Number(m.messageTimestamp) * 1000 < backfillFrom) continue;
+        const im = await map(m, true); if (im) ctx.ingest('whatsapp', im, true);
+      }
+    });
+  };
+  connect();
+  const info = BUILTIN.find((b) => b.id === 'whatsapp')!;
+  return {
+    info,
+    sendPolicy: () => ({ allowed: true }),
+    async send(chat, text) { const r = await humanSend(sock, chat, text, getSettings(ctx.db)); return { externalId: r.externalId, sentAt: r.sentAt }; },
+  };
+}

@@ -1,0 +1,342 @@
+// Login, health, webhooks, notifications, "Ще", settings, devices, connections, push, media, PWA files.
+import fs from 'node:fs';
+import path from 'node:path';
+import QRCode from 'qrcode';
+import type { FastifyInstance } from 'fastify';
+import { type Ctx, body, q, sendHtml, see, wantsJson, PUBLIC_DIR, type Req, type Rep } from '../app.ts';
+import { html, raw, type Raw } from '../../lib/html.ts';
+import { shell, fieldErrors, errorPage } from '../views/common.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, type FieldErr } from '../ui.ts';
+import { passwordLogin, verifyDeviceCode, useRecoveryCode, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
+import { safeNext } from '../security.ts';
+import { getSettings, saveSettings, DEFAULTS, type Settings } from '../../domain/settings.ts';
+import { channels, channelInfo } from '../../channels/registry.ts';
+import { verifyInstagramSignature, parseInstagramWebhook } from '../../channels/adapters.ts';
+import { ingest } from '../../domain/sync.ts';
+import { secretSet, secretGet, kvGet } from '../../domain/kv.ts';
+import { encrypt, sha256 } from '../../lib/crypto.ts';
+import { saveSubscription } from '../../jobs/push.ts';
+import { budgetState } from '../../ai/budget.ts';
+import { eur } from '../../lib/money.ts';
+import { ukDayShort, localTime, localDate } from '../../lib/time.ts';
+import { log } from '../../lib/log.ts';
+
+const COOKIE = { httpOnly: true, sameSite: 'lax' as const, path: '/' };
+
+function loginPage(o: { title: string; body: Raw; error?: string; status?: number }): string {
+  return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title><meta name="theme-color" content="#FBF6EC">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>
+<body><main id="main" class="login"><img class="login-logo" src="/static/logo-160.png" alt="Abelinha Feliz" width="140" height="105">
+<div class="sheet">${o.error ? html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка</h2><p style="margin:4px 0 0">${o.error}</p></div>` : ''}${o.body}</div></main></body></html>`.s;
+}
+
+export function registerCore(app: FastifyInstance, ctx: Ctx) {
+  const { db } = ctx;
+  const setSession = (reply: Rep, tok: string) => reply.setCookie('abs', tok, { ...COOKIE, secure: ctx.https, maxAge: 180 * 86400 });
+
+  // ---------- login (A72–A74)
+  const passwordForm = (next: string) => html`<form method="post" action="/login" class="stack"><h1>Вхід</h1>
+<input type="hidden" name="next" value="${next}">
+<div class="field"><label for="f-password">Пароль</label><input id="f-password" name="password" type="password" autocomplete="current-password" required autofocus></div>
+${button('Увійти', { kind: 'primary', block: true })}</form>`;
+  app.get('/login', async (req, reply) => {
+    if (req.session) return see(reply, '/');
+    if (!hasAccount(db)) return sendHtml(reply, loginPage({ title: 'Налаштування', body: html`<h1>Обліковий запис ще не створено</h1><p class="muted">Запустіть <code>npm run setup-account</code> на сервері (див. OPERATOR.md).</p>` }), 503);
+    return sendHtml(reply, loginPage({ title: 'Вхід', body: passwordForm(safeNext(q(req).next)) }));
+  });
+  app.post('/login', async (req, reply) => {
+    const b = body(req);
+    const next = safeNext(b.next);
+    try {
+      const r = await passwordLogin(db, { password: b.password ?? '', ip: req.realIp, deviceToken: req.cookies.abd, userAgent: String(req.headers['user-agent'] ?? ''), secret: ctx.cfg.sessionSecret, now: ctx.now() });
+      reply.setCookie('abd', r.deviceToken, { ...COOKIE, secure: ctx.https, maxAge: 400 * 86400 });
+      setSession(reply, r.sessionToken);
+      if (r.confirmed) return see(reply, next);
+      return see(reply, `/login/code?next=${encodeURIComponent(next)}${r.codeSent ? '' : '&tg=off'}`);
+    } catch (e) {
+      if (!(e instanceof AuthError)) throw e;
+      return sendHtml(reply, loginPage({ title: 'Вхід', error: e.message, body: passwordForm(next) }), e.status);
+    }
+  });
+  const codeForms = (next: string, tgOff: boolean) => html`<div class="stack"><h1>Новий пристрій</h1>
+${tgOff ? banner('warn', 'Telegram не підключено — код не надіслано. Використайте код відновлення.') : html`<p class="muted" style="margin:0">Ми надіслали 6-значний код у ваш Telegram («Збережені»). Він діє 10 хвилин.</p>`}
+<form method="post" action="/login/code" class="stack"><input type="hidden" name="next" value="${next}">
+<div class="field"><label for="f-code">Код з Telegram</label><input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" ${tgOff ? '' : raw('autofocus')}></div>
+${button('Підтвердити', { kind: 'primary', block: true })}</form>
+<details ${tgOff ? raw('open') : ''}><summary>Немає доступу до Telegram?</summary>
+<form method="post" action="/login/recovery" class="stack" style="margin-top:12px"><input type="hidden" name="next" value="${next}">
+<div class="field"><label for="f-recovery">Код відновлення</label><input id="f-recovery" name="recovery" autocomplete="off" placeholder="0000-0000-0000"></div>
+${button('Увійти з кодом відновлення', { block: true })}</form></details>
+<a href="/login" class="small muted">Ввести пароль ще раз</a></div>`;
+  app.get('/login/code', async (req, reply) => sendHtml(reply, loginPage({ title: 'Код входу', body: codeForms(safeNext(q(req).next), q(req).tg === 'off') })));
+  app.post('/login/code', async (req, reply) => {
+    const b = body(req); const next = safeNext(b.next);
+    try { setSession(reply, verifyDeviceCode(db, req.cookies.abs ?? '', b.code ?? '', ctx.cfg.sessionSecret, ctx.now())); return see(reply, next); }
+    catch (e) { if (!(e instanceof AuthError)) throw e; return sendHtml(reply, loginPage({ title: 'Код входу', error: e.message, body: codeForms(next, false) }), e.status); }
+  });
+  app.post('/login/recovery', async (req, reply) => {
+    const b = body(req); const next = safeNext(b.next);
+    try { setSession(reply, useRecoveryCode(db, req.cookies.abs ?? '', b.recovery ?? '', ctx.now())); return see(reply, next); }
+    catch (e) { if (!(e instanceof AuthError)) throw e; return sendHtml(reply, loginPage({ title: 'Код входу', error: e.message, body: codeForms(next, true) }), e.status); }
+  });
+  app.post('/logout', async (req, reply) => {
+    logout(db, req.sessionToken, ctx.now());
+    reply.clearCookie('abs', { path: '/' });
+    return see(reply, '/login');
+  });
+
+  // ---------- health (A100): no personal data
+  app.get('/healthz', async (_req, reply) => {
+    let dbOk = true;
+    try { db.prepare('SELECT 1').get(); } catch { dbOk = false; }
+    const hb = db.prepare("SELECT at FROM heartbeats WHERE name = 'worker'").get() as { at: number } | undefined;
+    const age = hb ? Math.round((ctx.now() - hb.at) / 1000) : null;
+    const chans = Object.fromEntries((db.prepare('SELECT id, status FROM channels').all() as { id: string; status: string }[]).map((c) => [c.id, c.status]));
+    return reply.code(dbOk ? 200 : 503).send({ ok: dbOk, db: dbOk ? 'ok' : 'error', worker: age === null ? 'never' : age < 180 ? 'ok' : 'stale', workerAgeS: age, channels: chans });
+  });
+
+  // ---------- Instagram webhook (A81)
+  app.get('/webhooks/instagram', async (req, reply) => {
+    const p = q(req);
+    if (p['hub.mode'] === 'subscribe' && ctx.cfg.instagramVerifyToken && p['hub.verify_token'] === ctx.cfg.instagramVerifyToken) return reply.type('text/plain').send(p['hub.challenge'] ?? '');
+    return reply.code(403).send({ error: 'forbidden' });
+  });
+  app.post('/webhooks/instagram', async (req, reply) => {
+    const secret = ctx.cfg.instagramAppSecret;
+    if (!secret || !req.rawBody || !verifyInstagramSignature(req.rawBody, req.headers['x-hub-signature-256'] as string | undefined, secret)) {
+      log('ig_webhook_bad_signature', {});
+      return reply.code(401).send({ error: 'bad signature' });
+    }
+    const own = (db.prepare("SELECT self_id FROM channels WHERE id = 'instagram'").get() as { self_id: string | null } | undefined)?.self_id ?? null;
+    let n = 0;
+    for (const m of parseInstagramWebhook(req.body, own)) { ingest(db, 'instagram', m, { now: ctx.now(), mediaDir: ctx.paths.mediaDir }); n++; }
+    log('ig_webhook', { count: n });
+    return reply.send({ ok: true });
+  });
+
+  // ---------- notifications
+  app.get('/notifications', async (req, reply) => {
+    const rows = db.prepare('SELECT * FROM notifications ORDER BY id DESC LIMIT 100').all() as { id: number; title: string; body: string; link: string; channel: string | null; created_at: number; read_at: number | null }[];
+    const body = html`${topbar('Сповіщення', { back: '/', right: rows.some((r) => !r.read_at) ? postButton('/notifications/read-all', 'Прочитати всі', { sm: true }) : undefined })}
+${rows.length ? html`<div class="list">${rows.map((r) => html`<form method="post" action="/notifications/${r.id}/open" class="row" style="${r.read_at ? 'opacity:.7' : ''}">
+<span class="ico ${r.read_at ? '' : 'warn'}">${icon('bell', 18)}</span><span class="grow"><strong>${r.title}</strong><span class="sub">${r.body}</span>
+<span class="sub">${r.channel ? channelTag(r.channel) : ''} ${ukDayShort(localDate(r.created_at))}, ${localTime(r.created_at)}</span></span>
+${button('Відкрити', { sm: true })}</form>`)}</div>` : empty('Сповіщень немає', 'Тут зʼявляться пропозиції ШІ, питання про вагу й нагадування.')}`;
+    return sendHtml(reply, shell(db, { title: 'Сповіщення', active: 'today', body, toast: q(req).t }));
+  });
+  app.post('/notifications/read-all', async (_req, reply) => {
+    db.prepare('UPDATE notifications SET read_at = ? WHERE read_at IS NULL').run(ctx.now());
+    return see(reply, '/notifications?t=read');
+  });
+  app.post('/notifications/:id/open', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const n = db.prepare('SELECT link FROM notifications WHERE id = ?').get(id) as { link: string } | undefined;
+    db.prepare('UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ?').run(ctx.now(), id);
+    return see(reply, safeNext(n?.link ?? '/'));
+  });
+
+  // ---------- "Ще"
+  app.get('/more', async (req, reply) => {
+    const item = (href: string, ic: string, label: string, sub: string) => html`<a class="row" href="${href}"><span class="ico ok">${icon(ic, 18)}</span><span class="grow"><strong>${label}</strong><span class="sub">${sub}</span></span>${icon('chev', 18)}</a>`;
+    const b = budgetState(db, ctx.now());
+    const body = html`${topbar('Ще', { logo: true })}
+${section('Робота', html`<div class="list">${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
+${item('/receipts', 'receipt', 'Чеки', 'Завантажити чек, Lidl Plus')}${item('/clients', 'people', 'Клієнти', 'Нотатки, обʼєднання, експорт і стирання')}${item('/analytics', 'chart', 'Аналітика', 'Прибуток, торти, місяці')}</div>`)}
+${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus')}
+${item('/more/import', 'book', 'Імпорт рецептів з ChatGPT', 'conversations.json з експорту')}${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}
+<div class="card hstack between" id="ai"><span><span class="label">ШІ цього місяця</span><br><strong class="num">${eur(b.spentCents)}</strong> <span class="muted">з ${eur(b.budgetCents)}</span></span>
+${b.level === 'over100' ? chip(`перевищено на ${eur(b.overCents)}`, 'alert') : b.level === 'warn80' ? chip('80% бюджету', 'warn') : chip('у межах', 'ok')}</div>
+${postButton('/logout', 'Вийти', { block: true })}`;
+    return sendHtml(reply, shell(db, { title: 'Ще', active: 'more', body, toast: q(req).t }));
+  });
+
+  // ---------- settings (A104)
+  const settingsForm = (s: Settings, errors: FieldErr[] = []) => {
+    const b = budgetState(db, ctx.now());
+    const f = (name: keyof Settings, label: string, v: unknown, extra: Partial<Parameters<typeof field>[0]> = {}) => field({ name, label, value: String(v), errors, inputmode: 'decimal', ...extra });
+    return html`${topbar('Налаштування', { back: '/more' })}${errorSummary(errors)}
+<form method="post" action="/more/settings" class="stack">
+${section('Ціни', html`<div class="card pad stack">
+${s.packaging.map((p, i) => html`<div class="grid2">${field({ name: `pack_label_${i}`, label: `Упаковка ${i + 1}: назва`, value: p.label, errors })}${field({ name: `pack_price_${i}`, label: 'Ціна для клієнта, €', value: (p.priceCents / 100).toFixed(2).replace('.', ','), errors, inputmode: 'decimal' })}</div>`)}
+<div class="grid2">${f('decorMinCents', 'Декор від, €', (s.decorMinCents / 100).toFixed(2).replace('.', ','))}${f('decorCostPct', 'Матеріали декору, % від ціни', s.decorCostPct)}</div>
+${f('prepayPct', 'Передоплата, %', s.prepayPct)}</div>`)}
+${section('Духовка', html`<div class="card pad stack"><div class="grid2">${f('ovenPreheatKwh', 'Розігрів, кВт·год', String(s.ovenPreheatKwh).replace('.', ','))}${f('ovenKwhPerHour', 'Випікання, кВт·год за годину', String(s.ovenKwhPerHour).replace('.', ','))}</div>
+<div class="grid2">${f('tariffEurPerKwh', 'Тариф, € за кВт·год', String(s.tariffEurPerKwh).replace('.', ','))}${f('ovenClientMultiplier', 'Робота духовки для клієнта, × собівартості', String(s.ovenClientMultiplier).replace('.', ','))}</div></div>`)}
+${section('Нагадування', html`<div class="card pad stack"><div class="grid2">${f('weightPushTime', 'Питати вагу о', s.weightPushTime, { type: 'time', inputmode: undefined })}${f('morningTime', 'Ранкові нагадування о', s.morningTime, { type: 'time', inputmode: undefined })}</div>
+<label class="check"><input type="checkbox" name="remindToday" value="1" ${s.remindToday ? raw('checked') : ''}> «Сьогодні видача» зранку</label>
+<label class="check"><input type="checkbox" name="remindPrepay" value="1" ${s.remindPrepay ? raw('checked') : ''}> «Передоплата не надійшла» через добу</label>
+<label class="check"><input type="checkbox" name="remindAnniversary" value="1" ${s.remindAnniversary ? raw('checked') : ''}> «Рік тому замовляли» за 7 днів</label>
+<button class="btn" type="button" data-push-enable data-key="${ctx.cfg.vapidPublic}">${icon('bell', 18)} Увімкнути сповіщення</button><span class="small muted" data-push-state></span></div>`)}
+${section('Навантаження й ціни', html`<div class="card pad stack"><div class="grid2">${f('weeklyNormKg', 'Норма на тиждень, кг', String(s.weeklyNormKg).replace('.', ','))}${f('staleDays', '«Давно не оновлювались», днів', s.staleDays)}</div>
+${f('priceRiseThresholdPct', 'Підказка підняти ціну, коли зростання зʼїдає ≥ % маржі', String(s.priceRiseThresholdPct).replace('.', ','))}</div>`)}
+${section('ШІ та канали', html`<div class="card pad stack" id="ai"><p style="margin:0">Цього місяця: <strong class="num">${eur(b.spentCents)}</strong> з ${eur(b.budgetCents)} · разові задачі ${eur(b.oneOffCents)}
+${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.overCents)}`, 'alert')}` : ''}</p>
+${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
+<div class="grid2">${f('igStandardHours', 'Instagram: звичайне вікно, год', s.igStandardHours)}${f('igHumanAgentDays', 'Instagram: HUMAN_AGENT, днів', s.igHumanAgentDays)}</div>
+<div class="grid2">${f('waDelayMinMs', 'WhatsApp: пауза від, мс', s.waDelayMinMs)}${f('waDelayMaxMs', 'WhatsApp: пауза до, мс', s.waDelayMaxMs)}</div></div>`)}
+${button('Зберегти налаштування', { kind: 'primary', block: true })}</form>`;
+  };
+  app.get('/more/settings', async (req, reply) => sendHtml(reply, shell(db, { title: 'Налаштування', active: 'more', body: settingsForm(getSettings(db)), toast: q(req).t })));
+  app.post('/more/settings', async (req, reply) => {
+    const b = body(req);
+    const cur = getSettings(db);
+    const num = (k: string) => (b[k] === undefined ? undefined : Number(String(b[k]).replace(',', '.').replace(/\s/g, '')));
+    const cents = (k: string) => { const v = num(k); return v === undefined ? undefined : Math.round(v * 100); };
+    const patch: Record<string, unknown> = {
+      packaging: cur.packaging.map((p, i) => ({ label: (b[`pack_label_${i}`] ?? p.label).trim(), priceCents: cents(`pack_price_${i}`) ?? p.priceCents, costCents: p.costCents })),
+      decorMinCents: cents('decorMinCents'), decorCostPct: num('decorCostPct'), prepayPct: num('prepayPct'),
+      ovenPreheatKwh: num('ovenPreheatKwh'), ovenKwhPerHour: num('ovenKwhPerHour'), tariffEurPerKwh: num('tariffEurPerKwh'), ovenClientMultiplier: num('ovenClientMultiplier'),
+      weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
+      weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
+      igStandardHours: num('igStandardHours'), igHumanAgentDays: num('igHumanAgentDays'), waDelayMinMs: num('waDelayMinMs'), waDelayMaxMs: num('waDelayMaxMs'),
+    };
+    for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
+    try { saveSettings(db, patch as Partial<Settings>); return see(reply, '/more/settings?t=saved'); }
+    catch (e) {
+      const errors: FieldErr[] = e instanceof Error && 'issues' in e
+        ? ((e as unknown as { issues: { path: (string | number)[]; message: string }[] }).issues).map((i) => ({ field: String(i.path[0] ?? 'form'), message: `Перевірте поле «${LABELS[String(i.path[0])] ?? i.path[0]}»` }))
+        : fieldErrors(e).errors;
+      return sendHtml(reply, shell(db, { title: 'Налаштування', active: 'more', error: true, body: settingsForm({ ...cur, ...(patch as Partial<Settings>) } as Settings, errors) }), 400);
+    }
+  });
+
+  // ---------- devices & password (A73)
+  const devicesPage = (req: Req, errors: FieldErr[] = []) => {
+    const devs = listDevices(db);
+    const mine = req.session?.deviceHash;
+    return html`${topbar('Пристрої й пароль', { back: '/more' })}${errorSummary(errors)}
+${section('Пристрої з доступом', html`<div class="list">${devs.map((d) => html`<div class="row"><span class="grow"><strong>${d.label}</strong>${d.id_hash === mine ? html` ${chip('цей пристрій', 'ok')}` : ''}
+<span class="sub">Довірений з ${ukDayShort(localDate(d.trusted_at))}${d.last_seen ? html` · востаннє ${ukDayShort(localDate(d.last_seen))}` : ''}</span></span>
+${postButton(`/more/devices/${d.id_hash.slice(0, 16)}/revoke`, 'Відʼєднати', { kind: 'danger', sm: true, confirm: 'Відʼєднати цей пристрій? Він вийде одразу.' })}</div>`)}</div>`)}
+${section('Змінити пароль', html`<form method="post" action="/more/password" class="card pad stack">
+${field({ name: 'current', label: 'Поточний пароль', type: 'password', errors, autocomplete: 'current-password' })}
+${field({ name: 'next', label: 'Новий пароль (від 12 символів)', type: 'password', errors, autocomplete: 'new-password' })}
+${button('Змінити пароль', { kind: 'primary' })}<span class="small muted">Усі інші пристрої вийдуть.</span></form>`)}`;
+  };
+  app.get('/more/devices', async (req, reply) => sendHtml(reply, shell(db, { title: 'Пристрої', active: 'more', body: devicesPage(req), toast: q(req).t })));
+  app.post('/more/devices/:prefix/revoke', async (req, reply) => {
+    const prefix = String((req.params as { prefix: string }).prefix);
+    if (!/^[0-9a-f]{16}$/.test(prefix)) return see(reply, '/more/devices');
+    const d = listDevices(db).find((x) => x.id_hash.startsWith(prefix));
+    if (d) revokeDevice(db, d.id_hash, ctx.now());
+    if (d && d.id_hash === req.session?.deviceHash) return see(reply, '/login');
+    return see(reply, '/more/devices?t=revoked');
+  });
+  app.post('/more/password', async (req, reply) => {
+    const b = body(req);
+    try { await changePassword(db, b.current ?? '', b.next ?? '', req.session!.idHash, ctx.now()); return see(reply, '/more/devices?t=password'); }
+    catch (e) {
+      if (!(e instanceof AuthError)) throw e;
+      return sendHtml(reply, shell(db, { title: 'Пристрої', active: 'more', error: true, body: devicesPage(req, [{ field: e.code === 'weak' ? 'next' : 'current', message: e.message }]) }), 400);
+    }
+  });
+
+  // ---------- connections
+  const connectionsPage = async (errors: FieldErr[] = []) => {
+    const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
+    const login = new Map((db.prepare('SELECT channel, step, qr, error FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null }[]).map((r) => [r.channel, r]));
+    const st = (id: string) => rows.get(id)?.status ?? 'disconnected';
+    const stChip = (id: string) => st(id) === 'connected' ? chip('підключено', 'ok') : st(id) === 'lost' ? chip('зʼєднання втрачено', 'alert') : chip('не підключено');
+    const tg = login.get('telegram'); const wa = login.get('whatsapp');
+    const qrSvg = wa?.qr ? raw(await QRCode.toString(wa.qr, { type: 'svg', margin: 1, width: 240 })) : null;
+    const lidl = kvGet<{ status?: string; lastSync?: number } | null>(db, 'lidl', null);
+    const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
+    const tgStep = tg?.step ?? '';
+    return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
+${section('Канали', html`<div class="grid-cards">
+${card('telegram', html`${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', errors })}${button('Далі', { kind: 'primary' })}</form>`
+      : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
+      : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password">${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
+      : st('telegram') === 'connected' ? postButton('/more/connections/telegram/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити Telegram?' })
+      : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0">Запускаємо… оновіть сторінку за кілька секунд.</p>` : ''}${postButton('/more/connections/telegram/start', 'Підключити Telegram', { kind: 'primary' })}`}`)}
+${card('whatsapp', html`${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><div class="qr">${qrSvg}</div><a class="btn sm" href="/more/connections">Оновити</a>`
+      : st('whatsapp') === 'connected' ? postButton('/more/connections/whatsapp/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити WhatsApp?' })
+      : postButton('/more/connections/whatsapp/start', 'Підключити WhatsApp', { kind: 'primary' })}
+<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`)}
+${card('instagram', html`<form method="post" action="/more/connections/instagram" class="stack">
+${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим.' })}
+${field({ name: 'selfId', label: 'ID вашого Instagram-акаунта', errors, optional: true })}${button('Зберегти', { kind: 'primary' })}</form>
+<p class="small muted" style="margin:0">Webhook: <code>${ctx.cfg.publicOrigin}/webhooks/instagram</code></p>
+${st('instagram') === 'connected' ? postButton('/more/connections/instagram/disconnect', 'Відключити', { kind: 'danger', sm: true }) : ''}`)}
+</div>`)}
+${section('Lidl Plus', html`<form method="post" action="/more/connections/lidl" class="card pad stack" id="lidl">
+<div class="between"><strong>Lidl Plus</strong>${lidl?.status === 'expired' ? chip('увійдіть знову', 'alert') : lidl?.status === 'ok' ? chip('працює', 'ok') : chip(secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'збережено' : 'не підключено')}</div>
+${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Як отримати — див. OPERATOR.md. Якщо Lidl Plus не працює, ціни можна вводити вручну й з чеків.' })}
+${button('Зберегти', { kind: 'primary' })}</form>`)}`;
+  };
+  app.get('/more/connections', async (req, reply) => sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', body: await connectionsPage(), toast: q(req).t })));
+  const CH = /^(telegram|whatsapp|instagram)$/;
+  app.post('/more/connections/:ch/start', async (req, reply) => {
+    const ch = String((req.params as { ch: string }).ch);
+    if (!CH.test(ch) || ch === 'instagram') return see(reply, '/more/connections');
+    db.prepare(`INSERT INTO channel_login(channel, step, updated_at) VALUES (?, 'start', ?) ON CONFLICT(channel) DO UPDATE SET step = 'start', qr = NULL, error = NULL, phone_enc = NULL, code_enc = NULL, password_enc = NULL, updated_at = excluded.updated_at`).run(ch, ctx.now());
+    return see(reply, `/more/connections#${ch}`);
+  });
+  app.post('/more/connections/telegram/field', async (req, reply) => {
+    const b = body(req);
+    const f = b.field;
+    if (!['phone', 'code', 'password'].includes(f) || !b.value || b.value.length > 100) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'value', message: 'Заповніть поле' }]) }), 400);
+    db.prepare(`UPDATE channel_login SET ${f}_enc = ?, updated_at = ? WHERE channel = 'telegram'`).run(encrypt(b.value.trim(), ctx.secretKey), ctx.now());
+    return see(reply, '/more/connections#telegram');
+  });
+  app.post('/more/connections/:ch/disconnect', async (req, reply) => {
+    const ch = String((req.params as { ch: string }).ch);
+    if (!CH.test(ch)) return see(reply, '/more/connections');
+    db.prepare("UPDATE channels SET status = 'disconnected', session_enc = NULL, lost_at = NULL WHERE id = ?").run(ch);
+    db.prepare("INSERT INTO channel_login(channel, step, updated_at) VALUES (?, 'stop', ?) ON CONFLICT(channel) DO UPDATE SET step = 'stop', updated_at = excluded.updated_at").run(ch, ctx.now());
+    if (ch === 'instagram') secretSet(db, ctx.secretKey, 'instagram_token', null, ctx.now());
+    return see(reply, '/more/connections?t=saved');
+  });
+  app.post('/more/connections/instagram', async (req, reply) => {
+    const b = body(req);
+    if (!b.token || b.token.length < 20 || b.token.length > 2000 || /\s/.test(b.token)) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'token', message: 'Вставте токен повністю' }]) }), 400);
+    secretSet(db, ctx.secretKey, 'instagram_token', b.token, ctx.now());
+    const selfId = /^\d{1,30}$/.test(b.selfId ?? '') ? b.selfId : null;
+    db.prepare("UPDATE channels SET status = 'connected', connected_at = ?, self_id = COALESCE(?, self_id), lost_at = NULL WHERE id = 'instagram'").run(ctx.now(), selfId);
+    return see(reply, '/more/connections?t=connected');
+  });
+  app.post('/more/connections/lidl', async (req, reply) => {
+    const b = body(req);
+    if (!b.refreshToken || b.refreshToken.length < 10 || b.refreshToken.length > 4000) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'refreshToken', message: 'Вставте refresh token' }]) }), 400);
+    secretSet(db, ctx.secretKey, 'lidl_refresh_token', b.refreshToken.trim(), ctx.now());
+    return see(reply, '/more/connections?t=connected');
+  });
+
+  // ---------- push (A65): the subscription arrives only from the button tap in app.js
+  app.post('/push/subscribe', async (req, reply) => {
+    const b = (req.body ?? {}) as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    try { saveSubscription(db, { endpoint: String(b.endpoint ?? ''), p256dh: String(b.keys?.p256dh ?? ''), auth: String(b.keys?.auth ?? '') }, ctx.now()); }
+    catch { return reply.code(400).send({ error: 'bad subscription' }); }
+    return reply.send({ ok: true });
+  });
+
+  // ---------- private media (A83): session only, no-store, never from /static
+  app.get('/media/*', async (req, reply) => {
+    const rel = String((req.params as { '*': string })['*'] ?? '');
+    const full = path.resolve(ctx.paths.mediaDir, rel);
+    if (!rel || rel.includes('\0') || !full.startsWith(path.resolve(ctx.paths.mediaDir) + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      return reply.code(404).type('text/html; charset=utf-8').send(errorPage(404, 'Файл не знайдено', 'Можливо, його стерто.'));
+    }
+    const ext = path.extname(full).slice(1).toLowerCase();
+    const type = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', mp4: 'audio/mp4', m4a: 'audio/mp4', wav: 'audio/wav' } as Record<string, string>)[ext] ?? 'application/octet-stream';
+    reply.header('Content-Disposition', 'inline').header('Cache-Control', 'no-store, private');
+    return reply.type(type).send(fs.createReadStream(full));
+  });
+
+  // ---------- PWA
+  app.get('/manifest.webmanifest', async (_req, reply) => reply.type('application/manifest+json').send({
+    name: 'Abelinha CRM', short_name: 'Abelinha', start_url: '/', scope: '/', display: 'standalone', background_color: '#FBF6EC', theme_color: '#FBF6EC', lang: 'uk',
+    icons: [{ src: '/static/icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
+  }));
+  app.get('/sw.js', async (_req, reply) => reply.type('text/javascript; charset=utf-8').header('Service-Worker-Allowed', '/').header('Cache-Control', 'no-cache').send(fs.readFileSync(path.join(PUBLIC_DIR, 'sw.js'))));
+  app.get('/favicon.ico', async (_req, reply) => reply.type('image/png').header('Cache-Control', 'public, max-age=604800').send(fs.readFileSync(path.join(PUBLIC_DIR, 'icons/icon-192.png'))));
+  void sha256; void wantsJson; void channels; void channelInfo; void DEFAULTS;
+}
+
+const LABELS: Record<string, string> = {
+  packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата', ovenPreheatKwh: 'Розігрів', ovenKwhPerHour: 'Випікання',
+  tariffEurPerKwh: 'Тариф', ovenClientMultiplier: 'Робота духовки', weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
+  staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
+  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до',
+};

@@ -1,0 +1,130 @@
+// Cakes, recipes and products (A10, A11, A55, A58, A59, A61).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DB } from '../db/index.ts';
+
+export class DomainError extends Error {
+  constructor(public code: string, message: string, public status = 409, public field?: string) { super(message); this.name = 'DomainError'; }
+}
+
+export interface Cake { id: number; slug: string; name: string; name_pt: string; description: string; photo_url: string | null; unit: 'kg' | 'piece'; price_cents: number; archived: number; site_url: string | null }
+
+export const PLACEHOLDER_PHOTO = '/static/cake-placeholder.svg';
+export function cakePhoto(url: string | null | undefined): string { return url || PLACEHOLDER_PHOTO; }
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+export function seedCatalog(db: DB, now = Date.now()): number {
+  const n = (db.prepare('SELECT COUNT(*) AS n FROM cakes').get() as { n: number }).n;
+  if (n > 0) return 0;
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed', 'catalog.json'), 'utf8')) as
+    { photoBase: string; cakes: { slug: string; name: string; name_pt: string; unit: 'kg' | 'piece'; price: number; photo: string | null }[] };
+  const ins = db.prepare(`INSERT INTO cakes(slug, name, name_pt, photo_url, unit, price_cents, site_url, created_at) VALUES (?,?,?,?,?,?,?,?)`);
+  db.transaction(() => {
+    for (const c of data.cakes) {
+      ins.run(c.slug, c.name, c.name_pt, c.photo ? data.photoBase + c.photo : null, c.unit, Math.round(c.price * 100),
+        `https://abelinhafeliz.pt/bolos/${c.slug}`, now);
+    }
+  })();
+  return data.cakes.length;
+}
+
+export function listCakes(db: DB, opts: { includeArchived?: boolean } = {}): Cake[] {
+  return db.prepare(`SELECT * FROM cakes ${opts.includeArchived ? '' : 'WHERE archived = 0'} ORDER BY name COLLATE NOCASE`).all() as Cake[];
+}
+export function getCake(db: DB, id: number): Cake | undefined {
+  return db.prepare('SELECT * FROM cakes WHERE id = ?').get(id) as Cake | undefined;
+}
+
+export function saveCake(db: DB, c: { id?: number; name: string; name_pt?: string; unit: 'kg' | 'piece'; price_cents: number; photo_url?: string | null; description?: string }, now = Date.now()): number {
+  if (c.id) {
+    const r = db.prepare('UPDATE cakes SET name=?, name_pt=?, unit=?, price_cents=?, photo_url=COALESCE(?, photo_url), description=? WHERE id=?')
+      .run(c.name, c.name_pt ?? '', c.unit, c.price_cents, c.photo_url ?? null, c.description ?? '', c.id);
+    if (!r.changes) throw new DomainError('not_found', 'Торт не знайдено', 404);
+    return c.id;
+  }
+  const slug = c.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '-' + now.toString(36);
+  return Number(db.prepare('INSERT INTO cakes(slug, name, name_pt, unit, price_cents, photo_url, description, created_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(slug, c.name, c.name_pt ?? '', c.unit, c.price_cents, c.photo_url ?? null, c.description ?? '', now).lastInsertRowid);
+}
+
+export function setCakeArchived(db: DB, id: number, archived: boolean): void {
+  db.prepare('UPDATE cakes SET archived = ? WHERE id = ?').run(archived ? 1 : 0, id);
+}
+
+export function deleteCake(db: DB, id: number): void {
+  db.transaction(() => {
+    const used = (db.prepare('SELECT COUNT(*) AS n FROM orders WHERE cake_id = ?').get(id) as { n: number }).n;
+    if (used > 0) throw new DomainError('cake_has_orders', 'Торт є в замовленнях — його можна лише архівувати');
+    db.prepare('DELETE FROM recipes WHERE cake_id = ?').run(id);
+    db.prepare('DELETE FROM cakes WHERE id = ?').run(id);
+  })();
+}
+
+// ---- recipes
+export interface RecipeInput {
+  summary: string; bakeMinPerUnit: number | null; assemblyMinPerUnit: number; steps: string[];
+  items: { productId: number | null; rawName: string; qty: number }[]; source?: string;
+}
+export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manual: boolean }, now = Date.now()): void {
+  if (!getCake(db, cakeId)) throw new DomainError('not_found', 'Торт не знайдено', 404);
+  db.transaction(() => {
+    db.prepare(`INSERT INTO recipes(cake_id, summary, bake_min_per_unit, assembly_min_per_unit, steps, source, manual, updated_at)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(cake_id) DO UPDATE SET summary=excluded.summary, bake_min_per_unit=excluded.bake_min_per_unit,
+      assembly_min_per_unit=excluded.assembly_min_per_unit, steps=excluded.steps, source=COALESCE(NULLIF(excluded.source,''), recipes.source),
+      manual=MAX(recipes.manual, excluded.manual), updated_at=excluded.updated_at`)
+      .run(cakeId, r.summary, r.bakeMinPerUnit, r.assemblyMinPerUnit, JSON.stringify(r.steps), r.source ?? '', opts.manual ? 1 : 0, now);
+    db.prepare('DELETE FROM recipe_items WHERE cake_id = ?').run(cakeId);
+    const ins = db.prepare('INSERT INTO recipe_items(cake_id, product_id, raw_name, qty, manual, position) VALUES (?,?,?,?,?,?)');
+    r.items.forEach((it, i) => ins.run(cakeId, it.productId, it.rawName, it.qty, opts.manual ? 1 : 0, i));
+  })();
+}
+export function getRecipeRow(db: DB, cakeId: number) {
+  return db.prepare('SELECT * FROM recipes WHERE cake_id = ?').get(cakeId) as
+    { cake_id: number; summary: string; bake_min_per_unit: number | null; assembly_min_per_unit: number; steps: string; source: string; manual: number } | undefined;
+}
+
+// ---- products
+export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date: string | null; photo_url: string | null; group_name: string; not_bought: number; aliases: string }
+export function getProduct(db: DB, id: number): Product | undefined { return db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Product | undefined; }
+export function listProducts(db: DB): Product[] { return db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all() as Product[]; }
+
+export function createProduct(db: DB, p: { name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date?: string | null; photo_url?: string | null; group_name?: string }, now = Date.now()): number {
+  return db.transaction(() => {
+    const id = Number(db.prepare('INSERT INTO products(name, base_unit, pack_qty, store, price_cents, price_date, photo_url, group_name, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(p.name, p.base_unit, p.pack_qty, p.store, p.price_cents, p.price_date ?? null, p.photo_url ?? null, p.group_name ?? 'Інше', now).lastInsertRowid);
+    if (p.price_cents !== null && p.price_date) {
+      db.prepare('INSERT INTO price_history(product_id, price_cents, pack_qty, store, purchased_at, created_at) VALUES (?,?,?,?,?,?)')
+        .run(id, p.price_cents, p.pack_qty, p.store, p.price_date, now);
+    }
+    return id;
+  })();
+}
+
+/** Manual edit of price / pack / store: recorded in the history as a manual entry dated today. */
+export function updateProduct(db: DB, id: number, p: { name?: string; pack_qty?: number; store?: string; price_cents?: number | null; group_name?: string; not_bought?: boolean }, today: string, now = Date.now()): void {
+  const cur = getProduct(db, id);
+  if (!cur) throw new DomainError('not_found', 'Продукт не знайдено', 404);
+  db.transaction(() => {
+    const priceChanged = p.price_cents !== undefined && p.price_cents !== cur.price_cents;
+    const packChanged = p.pack_qty !== undefined && p.pack_qty !== cur.pack_qty;
+    db.prepare(`UPDATE products SET name=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=? WHERE id=?`).run(
+      p.name ?? cur.name, p.pack_qty ?? cur.pack_qty, p.store ?? cur.store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
+      p.group_name ?? cur.group_name, p.not_bought === undefined ? cur.not_bought : p.not_bought ? 1 : 0,
+      priceChanged || packChanged ? today : cur.price_date, id);
+    if ((priceChanged || packChanged) && (p.price_cents ?? cur.price_cents) !== null) {
+      db.prepare('INSERT INTO price_history(product_id, price_cents, pack_qty, store, purchased_at, created_at) VALUES (?,?,?,?,?,?)')
+        .run(id, p.price_cents ?? cur.price_cents, p.pack_qty ?? cur.pack_qty, (p.store ?? cur.store) + ' · вручну', today, now);
+    }
+  })();
+}
+
+export function deleteProduct(db: DB, id: number): void {
+  db.transaction(() => {
+    const used = (db.prepare('SELECT COUNT(*) AS n FROM recipe_items WHERE product_id = ?').get(id) as { n: number }).n;
+    if (used > 0) throw new DomainError('product_in_use', 'Продукт є в рецептах — позначте його «не купується»');
+    db.prepare('UPDATE receipt_lines SET product_id = NULL WHERE product_id = ?').run(id);
+    db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  })();
+}

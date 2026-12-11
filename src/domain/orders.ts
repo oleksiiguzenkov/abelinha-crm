@@ -1,0 +1,384 @@
+// Orders: the single validation and write path (R3). Every write runs in one transaction with a version check.
+import type { DB } from '../db/index.ts';
+import { tx } from '../db/index.ts';
+import { DomainError, getCake, cakePhoto } from './catalog.ts';
+import { getSettings, type Settings } from './settings.ts';
+import { quote, loadRecipe, type Quote, type Recipe } from './pricing.ts';
+import { canStep, canCancel, canClose, isOpen, STATUS_LABEL, type Status } from './orderStates.ts';
+import { createClient, getClient } from './clients.ts';
+import { isValidDate, isValidTime, daysBetween, localDate, monthOf } from '../lib/time.ts';
+import { eur, kg } from '../lib/money.ts';
+import { weekLoad } from './load.ts';
+
+export const MAX_WEIGHT_G = 50000;
+export const MAX_QTY = 1000;
+export const PAY_METHODS = { mbway: 'MB Way', cash: 'Готівка', card: 'Картка', transfer: 'Переказ' } as const;
+export type PayMethod = keyof typeof PAY_METHODS;
+
+export interface Order {
+  id: number; client_id: number | null; chat_id: number | null; channel: string | null; cake_id: number | null; cake_name: string; cake_photo: string | null;
+  unit: 'kg' | 'piece'; weight_g: number | null; qty: number | null; real_weight_g: number | null; unit_price_cents: number;
+  packaging_label: string; packaging_cents: number; packaging_cost_cents: number; decor_label: string; decor_cents: number; decor_cost_cents: number;
+  oven_minutes: number | null; due_date: string; due_time: string; recipient: string; notes: string; status: Status;
+  prepaid_cents: number; prepaid_at: number | null; balance_paid_cents: number | null; balance_method: string | null;
+  final_price_cents: number | null; final_cost_cents: number | null; cost_incomplete: number; snapshot: string | null;
+  cancel_kind: string | null; refund_cents: number | null; cancelled_at: number | null; cancel_month: string | null; spent_cents: number;
+  closed_at: number | null; created_at: number; updated_at: number; version: number; source: string; form_token: string | null;
+  proposal_id: number | null; reference_media: string; anonymized: number; weight_asks: number; message_flag: string | null;
+  bake_id: number | null; sale_kind: 'whole' | 'weight' | 'slices'; slices: number | null;
+}
+
+export interface OrderInput {
+  cakeId: number;
+  weightG?: number | null;
+  qty?: number | null;
+  packagingLabel?: string;
+  packagingCents?: number;
+  packagingCostCents?: number | null;
+  decorLabel?: string;
+  decorCents?: number;
+  decorCostCents?: number | null;
+  ovenMinutes?: number | null;
+  dueDate: string;
+  dueTime: string;
+  clientId?: number | null;
+  clientName?: string;
+  chatId?: number | null;
+  recipient?: string;
+  notes?: string;
+}
+export interface Ctx { now: number; today: string; settings?: Settings }
+
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+export function cleanText(v: string | undefined | null, max: number, field: string): string {
+  const s = (v ?? '').normalize('NFC').trim();
+  if (CONTROL.test(s)) throw new DomainError('bad_text', 'Недопустимі символи', 400, field);
+  if (s.length > max) throw new DomainError('too_long', `Не більше ${max} символів`, 400, field);
+  return s;
+}
+
+/** Validation for create and update (A6, A7, A10, A28). */
+export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating: boolean; currentCakeId?: number | null }): void {
+  const s = ctx.settings ?? getSettings(db);
+  const cake = getCake(db, i.cakeId);
+  if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
+  if (cake.archived && (ctx.creating || ctx.currentCakeId !== i.cakeId)) throw new DomainError('cake_archived', 'Цей торт в архіві', 409, 'cakeId');
+  if (cake.unit === 'kg') {
+    if (!Number.isInteger(i.weightG) || (i.weightG as number) <= 0 || (i.weightG as number) > MAX_WEIGHT_G) {
+      throw new DomainError('weight', 'Вага від 0,001 до 50 кг', 400, 'weight');
+    }
+  } else if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > MAX_QTY) {
+    throw new DomainError('qty', 'Кількість від 1 до 1000', 400, 'qty');
+  }
+  const decor = i.decorCents ?? 0;
+  if (!Number.isInteger(decor) || decor < 0 || (decor > 0 && decor < s.decorMinCents)) {
+    throw new DomainError('decor_min', `Декор — від ${eur(s.decorMinCents)} або без декору`, 400, 'decor');
+  }
+  const pack = i.packagingCents ?? 0;
+  if (!Number.isInteger(pack) || pack < 0 || pack > 100000) throw new DomainError('packaging', 'Перевірте суму упаковки', 400, 'packaging');
+  if (i.ovenMinutes !== undefined && i.ovenMinutes !== null && (!(i.ovenMinutes >= 0) || i.ovenMinutes > 1440)) throw new DomainError('oven', 'Час духовки від 0 до 1440 хв', 400, 'ovenMinutes');
+  if (!isValidDate(i.dueDate)) throw new DomainError('date', 'Вкажіть дату видачі', 400, 'dueDate');
+  if (ctx.creating && daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date_past', 'Дата видачі вже минула', 400, 'dueDate');
+  if (!isValidTime(i.dueTime)) throw new DomainError('time', 'Вкажіть час у форматі 15:00', 400, 'dueTime');
+  cleanText(i.recipient, 120, 'recipient'); cleanText(i.notes, 2000, 'notes');
+  cleanText(i.packagingLabel, 60, 'packagingLabel'); cleanText(i.decorLabel, 200, 'decorLabel');
+  if (i.clientName !== undefined) cleanText(i.clientName, 120, 'clientName');
+}
+
+export function getOrder(db: DB, id: number): Order | undefined {
+  return db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Order | undefined;
+}
+export function mustOrder(db: DB, id: number): Order {
+  const o = getOrder(db, id);
+  if (!o) throw new DomainError('order_gone', 'Замовлення видалено', 410);
+  return o;
+}
+
+function event(db: DB, orderId: number, at: number, kind: string, text: string, before?: unknown, after?: unknown) {
+  db.prepare('INSERT INTO order_events(order_id, at, kind, text, before_json, after_json) VALUES (?,?,?,?,?,?)')
+    .run(orderId, at, kind, text, before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after));
+}
+
+/** Quote an order with the live recipe, or the snapshot once closed (A9). */
+export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weightG?: number } = {}): Quote {
+  if (o.status === 'closed' && o.snapshot) return JSON.parse(o.snapshot).quote as Quote;
+  const s = settings ?? getSettings(db);
+  if (o.bake_id && bakeMode(db, o.bake_id) !== 'single') return lineQuote(o, s, loadRecipe(db, o.cake_id));
+  return quote({
+    unit: o.unit, weightG: opts.weightG ?? o.real_weight_g ?? o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents,
+    packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents, decorCents: o.decor_cents,
+    decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, recipe: loadRecipe(db, o.cake_id), settings: s,
+  });
+}
+
+export function bakeMode(db: DB, bakeId: number): string | undefined {
+  return (db.prepare('SELECT mode FROM bakes WHERE id = ?').get(bakeId) as { mode: string } | undefined)?.mode;
+}
+
+/** A client line on a shared bake (A111): its own price; product, oven and slice-container cost belong to the bake. */
+export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
+  const q = quote({
+    unit: o.unit, weightG: o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents, packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents,
+    decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, recipe, settings: s,
+  });
+  const own = o.packaging_cost_cents + (q.decorCostCents ?? 0);
+  if (o.sale_kind === 'slices') {
+    const price = (o.slices ?? 0) * o.unit_price_cents;
+    return { ...q, baseCents: price, packagingCents: 0, decorCents: 0, ovenClientCents: 0, ovenCostCents: 0, ovenKwh: 0, priceCents: price,
+      prepayCents: s.slicePrepayFull ? price : Math.round((price * s.prepayPct) / 100), ingredients: [], ingredientsCents: 0, costCents: 0, costIncomplete: false, missing: [],
+      packagingCostCents: 0, decorCostCents: 0, profitCents: price, marginPct: price ? 100 : 0, workMinutes: 0 };
+  }
+  return { ...q, ovenCostCents: 0, ovenKwh: 0, ingredients: [], ingredientsCents: 0, costCents: own, costIncomplete: false, missing: [],
+    profitCents: q.priceCents - own, marginPct: q.priceCents ? ((q.priceCents - own) * 100) / q.priceCents : 0, workMinutes: 0 };
+}
+
+/** Quote for a not-yet-saved input (preview in the modal). */
+export function previewQuote(db: DB, i: OrderInput, settings?: Settings): Quote {
+  const s = settings ?? getSettings(db);
+  const cake = getCake(db, i.cakeId);
+  if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
+  return quote({
+    unit: cake.unit, weightG: i.weightG, qty: i.qty, unitPriceCents: cake.price_cents,
+    packagingCents: i.packagingCents ?? 0, packagingCostCents: packagingCost(s, i), decorCents: i.decorCents ?? 0,
+    decorCostCents: i.decorCostCents ?? null, ovenMinutes: i.ovenMinutes ?? null, recipe: loadRecipe(db, cake.id), settings: s,
+  });
+}
+
+function packagingCost(s: Settings, i: OrderInput): number {
+  if (i.packagingCostCents !== undefined && i.packagingCostCents !== null) return i.packagingCostCents;
+  const opt = s.packaging.find((p) => p.priceCents === (i.packagingCents ?? 0) && (!i.packagingLabel || p.label === i.packagingLabel))
+    ?? s.packaging.find((p) => p.priceCents === (i.packagingCents ?? 0));
+  return opt?.costCents ?? 0;
+}
+
+export interface CreateResult { id: number; existed: boolean; loadWarning: string | null }
+
+export interface Attach { bakeId: number; saleKind: 'weight' | 'slices'; slices?: number | null; unitPriceCents?: number }
+
+export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: string | null; source?: 'manual' | 'ai'; proposalId?: number | null; expectedPriceCents?: number | null; attach?: Attach }): CreateResult {
+  return tx(db, () => {
+    if (ctx.formToken) {
+      const ex = db.prepare('SELECT id FROM orders WHERE form_token = ?').get(ctx.formToken) as { id: number } | undefined;
+      if (ex) return { id: ex.id, existed: true, loadWarning: null };
+    }
+    const s = ctx.settings ?? getSettings(db);
+    validateOrderInput(db, i, { ...ctx, settings: s, creating: true });
+    const cake = getCake(db, i.cakeId)!;
+    if (ctx.expectedPriceCents !== undefined && ctx.expectedPriceCents !== null) {
+      const q = previewQuote(db, i, s);
+      if (q.priceCents !== ctx.expectedPriceCents) throw new DomainError('quote_changed', `Ціна змінилась: тепер ${eur(q.priceCents)}. Перевірте і підтвердіть ще раз.`, 409);
+    }
+    let clientId = i.clientId ?? null;
+    let channel: string | null = null;
+    if (i.chatId) {
+      const chat = db.prepare('SELECT id, channel, client_id, title FROM chats WHERE id = ?').get(i.chatId) as { id: number; channel: string; client_id: number | null; title: string } | undefined;
+      if (!chat) throw new DomainError('chat_missing', 'Чат не знайдено', 409);
+      channel = chat.channel;
+      if (!clientId) clientId = chat.client_id ?? createClient(db, chat.title || 'Клієнт', '', ctx.now);
+      if (!chat.client_id) db.prepare('UPDATE chats SET client_id = ? WHERE id = ?').run(clientId, chat.id);
+    }
+    if (!clientId && i.clientName) clientId = createClient(db, cleanText(i.clientName, 120, 'clientName'), '', ctx.now);
+    if (clientId && !getClient(db, clientId)) throw new DomainError('client_missing', 'Клієнта не знайдено', 409);
+    const decorCost = i.decorCostCents ?? Math.round(((i.decorCents ?? 0) * s.decorCostPct) / 100);
+    const a = ctx.attach;
+    const bakeId = a ? a.bakeId : Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, slice_g, created_at, updated_at)
+      VALUES (?,?,?,'single',?,?,?,?,?,?,?,?)`).run(cake.id, cake.name, cake.unit, cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null,
+      i.dueDate, i.dueTime, i.ovenMinutes ?? null, s.sliceGDefault, ctx.now, ctx.now).lastInsertRowid);
+    const r = db.prepare(`INSERT INTO orders(client_id, chat_id, channel, cake_id, cake_name, cake_photo, unit, weight_g, qty, unit_price_cents,
+        packaging_label, packaging_cents, packaging_cost_cents, decor_label, decor_cents, decor_cost_cents, oven_minutes, due_date, due_time,
+        recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id, sale_kind, slices)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?,?,?)`).run(
+      clientId, i.chatId ?? null, channel, cake.id, cake.name, cakePhoto(cake.photo_url), cake.unit,
+      cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, a?.unitPriceCents ?? cake.price_cents,
+      cleanText(i.packagingLabel, 60, 'packagingLabel'), i.packagingCents ?? 0, packagingCost(s, i), cleanText(i.decorLabel, 200, 'decorLabel'),
+      i.decorCents ?? 0, decorCost, i.ovenMinutes ?? null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
+      cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
+      bakeId, a ? a.saleKind : 'whole', a?.slices ?? null);
+    const id = Number(r.lastInsertRowid);
+    event(db, id, ctx.now, 'created', ctx.source === 'ai' ? 'створено з чату. ШІ знайшов домовленість, ви підтвердили.' : 'створено вручну.');
+    if (i.chatId) {
+      const n = db.prepare('UPDATE messages SET order_id = ? WHERE chat_id = ? AND order_id IS NULL').run(id, i.chatId).changes;
+      event(db, id, ctx.now, 'linked', `переписку прив'язано (${n} повід.). Нові повідомлення перевірятимуться лише на зміни.`);
+    }
+    const load = weekLoad(db, i.dueDate, s);
+    return { id, existed: false, loadWarning: load.over ? `Тиждень: ${kg(load.grams)} при нормі ${s.weeklyNormKg} кг` : null };
+  });
+}
+
+const EDITABLE: (keyof OrderInput)[] = ['cakeId', 'weightG', 'qty', 'packagingLabel', 'packagingCents', 'packagingCostCents', 'decorLabel', 'decorCents', 'decorCostCents', 'ovenMinutes', 'dueDate', 'dueTime', 'recipient', 'notes'];
+
+export function orderToInput(o: Order): OrderInput {
+  return {
+    cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents,
+    packagingCostCents: o.packaging_cost_cents, decorLabel: o.decor_label, decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents,
+    ovenMinutes: o.oven_minutes, dueDate: o.due_date, dueTime: o.due_time, recipient: o.recipient, notes: o.notes, clientId: o.client_id, chatId: o.chat_id,
+  };
+}
+
+function bumped(db: DB, o: Order, set: string, args: unknown[], now: number) {
+  const r = db.prepare(`UPDATE orders SET ${set}, version = version + 1, updated_at = ? WHERE id = ? AND version = ?`).run(...args, now, o.id, o.version);
+  if (!r.changes) throw new DomainError('stale', 'Замовлення змінено на іншому пристрої. Оновіть сторінку.', 409);
+}
+function checkVersion(o: Order, version: number) {
+  if (o.version !== version) throw new DomainError('stale', 'Замовлення змінено на іншому пристрої. Оновіть сторінку.', 409);
+}
+
+/** Keeps the bake in step with its line(s) (A106): a one-line bake mirrors the order; a shared bake follows weight deltas and the earliest date. */
+export function syncBake(db: DB, o: Order, before: Order | null, now: number): void {
+  if (!o.bake_id) return;
+  const b = db.prepare('SELECT * FROM bakes WHERE id = ?').get(o.bake_id) as { id: number; mode: string; weight_g: number | null } | undefined;
+  if (!b) return;
+  if (b.mode === 'single') {
+    const st = o.status === 'closed' ? 'closed' : o.status === 'cancelled' ? 'cancelled' : 'open';
+    db.prepare(`UPDATE bakes SET cake_id = ?, cake_name = ?, unit = ?, weight_g = ?, qty = ?, real_weight_g = ?, due_date = ?, due_time = ?, oven_minutes = ?, status = ?,
+      final_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, o.due_time, o.oven_minutes, st, o.final_cost_cents, o.snapshot, o.closed_at, now, b.id);
+    return;
+  }
+  if (before && o.sale_kind !== 'slices' && (o.weight_g ?? 0) !== (before.weight_g ?? 0)) {
+    db.prepare('UPDATE bakes SET weight_g = COALESCE(weight_g, 0) + ?, updated_at = ?, version = version + 1 WHERE id = ?').run((o.weight_g ?? 0) - (before.weight_g ?? 0), now, b.id);
+  }
+  if (b.mode === 'shared') {
+    db.prepare(`UPDATE bakes SET due_date = (SELECT MIN(due_date) FROM orders WHERE bake_id = ? AND status != 'cancelled') WHERE id = ? AND EXISTS (SELECT 1 FROM orders WHERE bake_id = ? AND status != 'cancelled')`).run(b.id, b.id, b.id);
+  }
+}
+
+/** "Зміна замовлення": writes one history event with before/after (A18, A26). */
+export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, version: number, ctx: Ctx & { reason?: string }): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (!isOpen(o.status)) throw new DomainError('closed', 'Закрите або скасоване замовлення не змінюється', 409);
+    const cur = orderToInput(o);
+    const next: OrderInput = { ...cur };
+    for (const k of EDITABLE) if (patch[k] !== undefined) (next as any)[k] = patch[k];
+    validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id });
+    const cake = getCake(db, next.cakeId)!;
+    const s = ctx.settings ?? getSettings(db);
+    const before: Record<string, unknown> = {}; const after: Record<string, unknown> = {};
+    for (const k of EDITABLE) if (JSON.stringify((cur as any)[k]) !== JSON.stringify((next as any)[k])) { before[k] = (cur as any)[k]; after[k] = (next as any)[k]; }
+    if (!Object.keys(after).length) return o;
+    const decorCost = patch.decorCents !== undefined && patch.decorCostCents === undefined
+      ? Math.round(((next.decorCents ?? 0) * s.decorCostPct) / 100) : next.decorCostCents ?? 0;
+    const cakeChanged = next.cakeId !== o.cake_id;
+    if (cakeChanged && o.bake_id && bakeMode(db, o.bake_id) !== 'single') throw new DomainError('shared_bake', 'Це замовлення в спільному торті — спершу роз’єднайте, щоб змінити торт', 409, 'cakeId');
+    bumped(db, o, `cake_id=?, cake_name=?, cake_photo=?, unit=?, unit_price_cents=?, weight_g=?, qty=?, packaging_label=?, packaging_cents=?, packaging_cost_cents=?,
+      decor_label=?, decor_cents=?, decor_cost_cents=?, oven_minutes=?, due_date=?, due_time=?, recipient=?, notes=?`, [
+      cake.id, cakeChanged ? cake.name : o.cake_name, cakeChanged ? cakePhoto(cake.photo_url) : o.cake_photo, cake.unit,
+      cakeChanged ? cake.price_cents : o.unit_price_cents, cake.unit === 'kg' ? next.weightG : null, cake.unit === 'piece' ? next.qty : null,
+      cleanText(next.packagingLabel, 60, 'packagingLabel'), next.packagingCents ?? 0,
+      patch.packagingCents !== undefined && patch.packagingCostCents === undefined ? packagingCost(s, next) : next.packagingCostCents ?? 0,
+      cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, next.ovenMinutes ?? null, next.dueDate, next.dueTime,
+      cleanText(next.recipient, 120, 'recipient'), cleanText(next.notes, 2000, 'notes')], ctx.now);
+    event(db, id, ctx.now, 'changed', ctx.reason ?? 'змінено вручну.', before, after);
+    syncBake(db, mustOrder(db, id), o, ctx.now);
+    return mustOrder(db, id);
+  });
+}
+
+export function stepStatus(db: DB, id: number, to: Status, version: number, ctx: Ctx): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (!canStep(o.status, to)) throw new DomainError('bad_transition', `Не можна перейти з «${STATUS_LABEL[o.status]}» у «${STATUS_LABEL[to] ?? to}»`, 409);
+    bumped(db, o, 'status = ?', [to], ctx.now);
+    event(db, id, ctx.now, 'status', `статус: ${STATUS_LABEL[to]}.`);
+    return mustOrder(db, id);
+  });
+}
+
+export function markPrepaid(db: DB, id: number, amountCents: number, version: number, ctx: Ctx): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (!isOpen(o.status)) throw new DomainError('closed', 'Замовлення вже закрите', 409);
+    if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 1000000) throw new DomainError('amount', 'Вкажіть суму передоплати', 400, 'amount');
+    bumped(db, o, 'prepaid_cents = ?, prepaid_at = ?, status = ?', [amountCents, ctx.now, o.status === 'new' ? 'prepaid' : o.status], ctx.now);
+    event(db, id, ctx.now, 'prepaid', `передоплату отримано: ${eur(amountCents)}.`);
+    return mustOrder(db, id);
+  });
+}
+
+/** Cancel hint (A25): more than 3 calendar days before the due date → refund; otherwise keep. */
+export function cancelHint(today: string, dueDate: string): 'refund' | 'keep' {
+  return daysBetween(today, dueDate) > 3 ? 'refund' : 'keep';
+}
+
+export function cancelOrder(db: DB, id: number, c: { kind: 'keep' | 'refund_all' | 'refund_part'; refundCents?: number; spentCents?: number }, version: number, ctx: Ctx): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (!canCancel(o.status)) throw new DomainError('closed', 'Це замовлення вже не можна скасувати', 409);
+    let refund = 0;
+    if (c.kind === 'refund_all') refund = o.prepaid_cents;
+    else if (c.kind === 'refund_part') {
+      const r = c.refundCents ?? -1;
+      if (!Number.isInteger(r) || r <= 0 || r >= o.prepaid_cents) throw new DomainError('refund', `Сума повернення більше 0 і менше ${eur(o.prepaid_cents)}`, 400, 'refund');
+      refund = r;
+    }
+    const spent = c.spentCents ?? 0;
+    if (!Number.isInteger(spent) || spent < 0 || spent > 1000000) throw new DomainError('spent', 'Перевірте суму витрат', 400, 'spent');
+    bumped(db, o, 'status = ?, cancel_kind = ?, refund_cents = ?, cancelled_at = ?, cancel_month = ?, spent_cents = ?',
+      ['cancelled', c.kind, refund, ctx.now, monthOf(ctx.today), spent], ctx.now);
+    event(db, id, ctx.now, 'cancelled', `скасовано. Повернено ${eur(refund)}, залишено ${eur(o.prepaid_cents - refund)}.`);
+    db.prepare("UPDATE proposals SET status = 'dismissed' WHERE order_id = ? AND status = 'open'").run(id);
+    syncBake(db, mustOrder(db, id), o, ctx.now);
+    return mustOrder(db, id);
+  });
+}
+
+/** "Створено помилково" (A23): only Нове without payment. */
+export function deleteOrder(db: DB, id: number, version: number): void {
+  tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (o.status !== 'new' || o.prepaid_cents > 0) throw new DomainError('paid', 'Після оплати замовлення можна лише скасувати', 409);
+    db.prepare('UPDATE messages SET order_id = NULL WHERE order_id = ?').run(id);
+    db.prepare("UPDATE proposals SET status = 'dismissed', order_id = NULL WHERE order_id = ?").run(id);
+    db.prepare("UPDATE proposals SET status = 'dismissed' WHERE id = ?").run(o.proposal_id);
+    db.prepare('DELETE FROM orders WHERE id = ?').run(id);
+    // the bake goes with its last line unless it is a running slice sale (A106)
+    if (o.bake_id) db.prepare("DELETE FROM bakes WHERE id = ? AND mode != 'slices' AND NOT EXISTS (SELECT 1 FROM orders WHERE bake_id = ?)").run(o.bake_id, o.bake_id);
+  });
+}
+
+/** Close with the real weight (A27): recalculates, stores a snapshot, status Закрито. */
+export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null; method: string; balancePaidCents?: number | null }, version: number, ctx: Ctx): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    if (!canClose(o.status)) throw new DomainError('closed', 'Замовлення вже закрите або скасоване', 409);
+    if (!(c.method in PAY_METHODS)) throw new DomainError('method', 'Оберіть, як отримали залишок', 400, 'method');
+    let real: number | null = null;
+    const shared = !!o.bake_id && bakeMode(db, o.bake_id) !== 'single';
+    if (o.unit === 'kg' && !shared) {
+      real = c.realWeightG ?? null;
+      if (!Number.isInteger(real) || (real as number) <= 0 || (real as number) > MAX_WEIGHT_G) throw new DomainError('weight', 'Реальна вага від 0,001 до 50 кг', 400, 'realWeight');
+    }
+    const s = ctx.settings ?? getSettings(db);
+    const q = orderQuote(db, o, s, real ? { weightG: real } : {});
+    const balance = q.priceCents - o.prepaid_cents;
+    const paid = c.balancePaidCents ?? balance;
+    if (!Number.isInteger(paid) || paid < -1000000 || paid > 1000000) throw new DomainError('balance', 'Перевірте суму залишку', 400, 'balance');
+    const recipe: Recipe | null = loadRecipe(db, o.cake_id);
+    bumped(db, o, `status='closed', real_weight_g=?, final_price_cents=?, final_cost_cents=?, cost_incomplete=?, snapshot=?, balance_paid_cents=?, balance_method=?, closed_at=?`,
+      [real, q.priceCents, q.costCents, q.costIncomplete ? 1 : 0, JSON.stringify({ quote: q, recipe, at: ctx.now }), paid, c.method, ctx.now], ctx.now);
+    event(db, id, ctx.now, 'closed', `закрито${real ? `: реальна вага ${kg(real)}` : ''}, остаточна ціна ${eur(q.priceCents)}, залишок ${eur(paid)} (${PAY_METHODS[c.method as PayMethod]}).`);
+    syncBake(db, mustOrder(db, id), o, ctx.now);
+    return mustOrder(db, id);
+  });
+}
+
+export function addReference(db: DB, id: number, mediaPath: string, now: number): void {
+  const o = mustOrder(db, id);
+  const refs = JSON.parse(o.reference_media) as string[];
+  if (!refs.includes(mediaPath)) refs.push(mediaPath);
+  db.prepare('UPDATE orders SET reference_media = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(refs), now, id);
+  event(db, id, now, 'reference', 'додано фото-референс з чату.');
+}
+
+export function orderEvents(db: DB, id: number) {
+  return db.prepare('SELECT * FROM order_events WHERE order_id = ? ORDER BY at, id').all(id) as { id: number; at: number; kind: string; text: string; before_json: string | null; after_json: string | null }[];
+}
+
+export function todayOf(now: number): string { return localDate(now); }

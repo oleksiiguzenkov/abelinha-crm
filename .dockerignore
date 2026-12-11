@@ -1,0 +1,14 @@
+node_modules
+data
+.tmp
+test-results
+playwright-report
+coverage
+.git
+.env
+.env.*
+secrets
+docs
+e2e
+tests
+*.log

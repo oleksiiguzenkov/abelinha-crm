@@ -1,0 +1,209 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
+import { FakeAi } from '../src/ai/client.ts';
+import { draftFromUpload, getReceipt, editDraft, applyReceipt, createDraft, normalisePrice, isStale, priceHistory } from '../src/domain/receipts.ts';
+import { getProduct, createProduct, deleteProduct, updateProduct, listProducts } from '../src/domain/catalog.ts';
+import { syncLidl, LidlAuthError, type LidlSource } from '../src/integrations/lidlPlus.ts';
+import { kvGet } from '../src/domain/kv.ts';
+import { shoppingList } from '../src/domain/shopping.ts';
+import { createOrder } from '../src/domain/orders.ts';
+
+test('upload_creates_draft_only', async () => {
+  const db = freshDb(); const { eggs, cream } = withNapoleonRecipe(db);
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('%PDF'), 'application/pdf', 'receipts/1.pdf', NOW);
+  const { r, lines } = getReceipt(db, id);
+  assert.deepEqual([r.status, r.store, r.purchased_at, r.source], ['draft', 'Continente', '2026-12-08', 'upload']);
+  assert.equal(lines.length, 5);
+  assert.equal(getProduct(db, eggs)!.price_cents, 274, 'a draft changes no price');
+  assert.equal(priceHistory(db, eggs).length, 1);
+  editDraft(db, id, { store: 'Pingo Doce', date: '2026-12-09' });
+  assert.deepEqual([getReceipt(db, id).r.store, getReceipt(db, id).r.purchased_at], ['Pingo Doce', '2026-12-09']);
+  assert.throws(() => editDraft(db, id, { date: '2026-02-30' }), /дату/);
+  const res = applyReceipt(db, id, NOW);
+  assert.equal(res.updated, 2, 'eggs (matched by the AI) and cream (matched by name)');
+  assert.equal(getProduct(db, eggs)!.store, 'Pingo Doce');
+  assert.equal(getProduct(db, cream)!.price_cents, 125);
+  assert.throws(() => applyReceipt(db, id, NOW), /уже застосовано/);
+});
+
+test('pack_normalisation', async () => {
+  const db = freshDb(); const { eggs } = withNapoleonRecipe(db);
+  assert.equal(normalisePrice(319, 12, 'pcs', getProduct(db, eggs)!), 266);
+  assert.equal(normalisePrice(319, 10, 'pcs', getProduct(db, eggs)!), 319);
+  assert.equal(normalisePrice(319, 12, 'g', getProduct(db, eggs)!), 319, 'different units are not converted');
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
+  applyReceipt(db, id, NOW);
+  assert.equal(getProduct(db, eggs)!.price_cents, 266);
+  assert.equal(priceHistory(db, eggs)[0].price_cents, 266);
+});
+
+test('skipped_lines_restore', async () => {
+  const db = freshDb(); withNapoleonRecipe(db);
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
+  const skipped = () => getReceipt(db, id).lines.filter((l) => l.skipped).map((l) => l.raw);
+  assert.deepEqual(skipped(), ['DETERG. LOICA 1L', 'PAO DE FORMA']);
+  const det = getReceipt(db, id).lines.find((l) => l.raw.startsWith('DETERG'))!;
+  editDraft(db, id, { lines: [{ id: det.id, skipped: false, addNew: true }] }); // "Це інгредієнт"
+  assert.deepEqual(skipped(), ['PAO DE FORMA']);
+  applyReceipt(db, id, NOW);
+  assert.ok(listProducts(db).some((p) => p.name === 'Засіб для посуду'));
+  assert.equal(listProducts(db).some((p) => p.name === 'Хліб'), false);
+});
+
+test('newer_date_rule_boundary', () => {
+  const db = freshDb(); const { butter } = withNapoleonRecipe(db); // last purchase 2026-12-01 at 2,49 €
+  const apply = (date: string, price: number, store = 'Continente') => {
+    const id = createDraft(db, { source: 'upload', store, date, totalCents: null, lines: [{ raw: 'MANTEIGA', name: 'Масло', priceCents: price, packQty: 250, baseUnit: 'g', isIngredient: true, productId: butter }] }, NOW);
+    return applyReceipt(db, id, NOW);
+  };
+  assert.deepEqual(apply('2026-11-30', 199), { updated: 0, historyOnly: 1, created: 0 });
+  assert.deepEqual(apply('2026-12-01', 209), { updated: 0, historyOnly: 1, created: 0 }, 'same day: history only');
+  assert.equal(getProduct(db, butter)!.price_cents, 249);
+  assert.deepEqual(apply('2026-12-02', 259), { updated: 1, historyOnly: 0, created: 0 });
+  const p = getProduct(db, butter)!;
+  assert.deepEqual([p.price_cents, p.price_date, p.store], [259, '2026-12-02', 'Continente']);
+  assert.equal(priceHistory(db, butter).length, 4);
+  assert.deepEqual(apply('2026-12-02', 239, 'Lidl'), { updated: 0, historyOnly: 1, created: 0 }, 'any store counts');
+});
+
+test('new_products_only_ticked', async () => {
+  const db = freshDb();
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
+  const masc = getReceipt(db, id).lines.find((l) => l.raw.startsWith('MASCARPONE'))!;
+  editDraft(db, id, { lines: [{ id: masc.id, addNew: true }] });
+  const res = applyReceipt(db, id, NOW);
+  assert.equal(res.created, 1);
+  const names = listProducts(db).map((p) => p.name);
+  assert.ok(names.includes('Маскарпоне'));
+  assert.equal(names.includes('Вершки 35%'), false);
+  assert.equal(names.includes('Яйця'), false);
+  const m = listProducts(db).find((p) => p.name === 'Маскарпоне')!;
+  assert.deepEqual([m.price_cents, m.pack_qty, m.base_unit, m.store], [199, 250, 'g', 'Continente']);
+});
+
+test('manual_product', () => {
+  const db = freshDb();
+  const id = createProduct(db, { name: 'Ягоди заморожені', base_unit: 'g', pack_qty: 500, store: 'Mercado do Livramento', price_cents: 650, price_date: TODAY }, NOW);
+  const p = getProduct(db, id)!;
+  assert.deepEqual([p.store, p.price_cents], ['Mercado do Livramento', 650]);
+  assert.equal(priceHistory(db, id).length, 1);
+  updateProduct(db, id, { price_cents: 700 }, TODAY, NOW);
+  assert.equal(getProduct(db, id)!.price_cents, 700);
+  assert.match(priceHistory(db, id)[0].store, /вручну/);
+});
+
+test('lidl_sync_uses_apply', async () => {
+  const db = freshDb(); const { butter } = withNapoleonRecipe(db);
+  const src: LidlSource = { async tickets() { return [{ id: 'T1', date: '2026-12-10', totalCents: 279, lines: [{ name: 'Masło 82%', priceCents: 279, packQty: 250, baseUnit: 'g', photoUrl: 'https://img.lidl/maslo.jpg' }] }]; } };
+  db.prepare("UPDATE products SET aliases = '[\"Masło 82%\"]' WHERE id = ?").run(butter);
+  assert.deepEqual(await syncLidl(db, src, NOW), { drafts: 1 });
+  assert.deepEqual(await syncLidl(db, src, NOW), { drafts: 0 }, 'a ticket is imported once');
+  const r = db.prepare("SELECT id, source, status FROM receipts WHERE external_id = 'lidl:T1'").get() as { id: number; source: string; status: string };
+  assert.deepEqual([r.source, r.status], ['lidlplus', 'draft']);
+  assert.equal(getProduct(db, butter)!.price_cents, 249, 'nothing applied before "Оновити ціни"');
+  applyReceipt(db, r.id, NOW);
+  const p = getProduct(db, butter)!;
+  assert.deepEqual([p.price_cents, p.photo_url], [279, 'https://img.lidl/maslo.jpg']);
+  assert.equal((kvGet<{ status: string } | null>(db, 'lidl', null)!).status, 'ok');
+});
+
+test('lidl_token_expired_banner', async () => {
+  const db = freshDb(); const { butter } = withNapoleonRecipe(db);
+  const src: LidlSource = { async tickets() { throw new LidlAuthError('refresh token rejected'); } };
+  assert.deepEqual(await syncLidl(db, src, NOW), { drafts: 0, error: 'expired' });
+  await syncLidl(db, src, NOW + 3600_000);
+  assert.equal((kvGet<{ status: string } | null>(db, 'lidl', null)!).status, 'expired');
+  const n = db.prepare("SELECT title FROM notifications WHERE kind = 'lidl'").all() as { title: string }[];
+  assert.deepEqual(n.map((x) => x.title), ['Lidl Plus: увійдіть знову']);
+  updateProduct(db, butter, { price_cents: 255 }, TODAY, NOW);
+  assert.equal(getProduct(db, butter)!.price_cents, 255, 'manual prices keep working');
+});
+
+test('stale_boundary', () => {
+  assert.equal(isStale('2026-10-12', TODAY, 60), false, '60 days: fresh');
+  assert.equal(isStale('2026-10-11', TODAY, 60), true, '61 days: stale');
+  assert.equal(isStale(null, TODAY, 60), true);
+  assert.equal(isStale(TODAY, TODAY, 60), false);
+});
+
+test('product_delete_rules', () => {
+  const db = freshDb(); const { butter, cake } = withNapoleonRecipe(db);
+  assert.throws(() => deleteProduct(db, butter), /не купується/);
+  assert.ok(getProduct(db, butter));
+  updateProduct(db, butter, { not_bought: true }, TODAY, NOW);
+  assert.equal(getProduct(db, butter)!.not_bought, 1);
+  const unused = createProduct(db, { name: 'Кокосова стружка', base_unit: 'g', pack_qty: 200, store: 'Lidl', price_cents: 129 }, NOW);
+  deleteProduct(db, unused);
+  assert.equal(getProduct(db, unused), undefined);
+  // the recipe and shopping still see the product
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  assert.ok(shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).some((i) => i.productId === butter));
+});
+
+test('stores_grow_from_receipts', async () => {
+  const { listStores, storeGroup } = await import('../src/domain/receipts.ts');
+  const db = freshDb(); const { cream } = withNapoleonRecipe(db);
+  const before = listStores(db).map((s) => s.name);
+  assert.ok(['Lidl', 'Continente', 'Pingo Doce', 'Mercadona', 'Auchan'].every((n) => before.includes(n)));
+  const id = createDraft(db, { source: 'upload', store: 'Minipreço Setúbal', date: '2026-12-09', totalCents: 119,
+    lines: [{ raw: 'NATAS 200ML', name: 'Вершки 35%', priceCents: 119, packQty: 200, baseUnit: 'ml', isIngredient: true, productId: cream }] }, NOW);
+  applyReceipt(db, id, NOW);
+  assert.ok(listStores(db).some((s) => s.name === 'Minipreço Setúbal'), 'a new shop is added from the receipt');
+  // same shop, other case: no duplicate
+  const id2 = createDraft(db, { source: 'upload', store: 'MINIPREÇO SETÚBAL', date: '2026-12-10', totalCents: 119,
+    lines: [{ raw: 'NATAS 200ML', name: 'Вершки 35%', priceCents: 119, packQty: 200, baseUnit: 'ml', isIngredient: true, productId: cream }] }, NOW);
+  applyReceipt(db, id2, NOW);
+  assert.equal(listStores(db).filter((s) => s.name.toLowerCase() === 'minipreço setúbal').length, 1);
+  assert.equal(getProduct(db, cream)!.store, 'Minipreço Setúbal');
+  assert.equal(storeGroup(db, 'Lidl'), 'Lidl');
+  assert.equal(storeGroup(db, 'Minipreço Setúbal'), 'Інші й онлайн');
+});
+
+test('online_fees_separate', async () => {
+  const { feesInMonth, storeGroup } = await import('../src/domain/receipts.ts');
+  const { monthTotals } = await import('../src/domain/analytics.ts');
+  const db = freshDb(); const { butter, cream } = withNapoleonRecipe(db);
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('%PDF online order'), 'application/pdf', 'receipts/2.pdf', NOW);
+  const { r, lines } = getReceipt(db, id);
+  assert.equal(r.online, 1); assert.equal(r.fees_cents, 499);
+  const fees = lines.filter((l) => l.is_fee);
+  assert.equal(fees.length, 2);
+  assert.ok(fees.every((l) => l.skipped === 1 && l.product_id === null), 'fees never match a product');
+  assert.throws(() => editDraft(db, id, { lines: [{ id: fees[0].id, skipped: false }] }), /окрема витрата/);
+  applyReceipt(db, id, NOW);
+  assert.equal(getProduct(db, cream)!.price_cents, 119, 'ingredient price without the delivery fee');
+  assert.equal(getProduct(db, butter)!.price_cents, 220);
+  assert.equal(feesInMonth(db, '2026-12'), 499);
+  const t = monthTotals(db, '2026-12');
+  assert.equal(t.fees, 499); assert.equal(t.net, t.profit - 499);
+  assert.equal(storeGroup(db, 'Auchan Online'), 'Інші й онлайн');
+});
+
+test('pt_names_remembered', async () => {
+  const { ptNames, ptNameFor } = await import('../src/domain/receipts.ts');
+  const db = freshDb(); const { cake, cream } = withNapoleonRecipe(db);
+  const mk = (store: string, raw: string, date: string, productId: number | null, isIngredient = false) => createDraft(db, { source: 'upload', store, date, totalCents: 125,
+    lines: [{ raw, name: 'щось', priceCents: 125, packQty: 200, baseUnit: 'ml', isIngredient, productId }] }, NOW);
+  // first time the owner confirms the match by hand
+  const a = mk('Continente', 'NATAS 35% UHT 200ML', '2026-12-08', null);
+  assert.equal(getReceipt(db, a).lines[0].product_id, null);
+  editDraft(db, a, { lines: [{ id: getReceipt(db, a).lines[0].id, productId: cream, skipped: false }] });
+  applyReceipt(db, a, NOW);
+  // the next receipt with the same name matches automatically, even if the AI marked it skipped
+  const b = mk('Continente', 'NATAS 35% UHT 200ML', '2026-12-10', null);
+  assert.deepEqual([getReceipt(db, b).lines[0].product_id, getReceipt(db, b).lines[0].skipped], [cream, 0]);
+  applyReceipt(db, b, NOW);
+  // another store's name is kept too
+  const c = mk('Pingo Doce', 'NATAS P/ BATER PD 200ML', '2026-12-11', cream, true);
+  applyReceipt(db, c, NOW);
+  const names = ptNames(db, cream).map((n) => `${n.store}: ${n.pt_name}`);
+  assert.ok(names.includes('Continente: NATAS 35% UHT 200ML') && names.includes('Pingo Doce: NATAS P/ BATER PD 200ML'), names.join(' | '));
+  assert.equal(ptNameFor(db, cream, 'Continente'), 'NATAS 35% UHT 200ML');
+  assert.equal(ptNameFor(db, cream, 'Pingo Doce'), 'NATAS P/ BATER PD 200ML');
+  assert.deepEqual(priceHistory(db, cream).slice(0, 3).map((h) => h.pt_name), ['NATAS P/ BATER PD 200ML', 'NATAS 35% UHT 200ML', 'NATAS 35% UHT 200ML']);
+  // the shopping list shows the name to look for on the shelf (product's current store = Pingo Doce)
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  const item = shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).find((i) => i.productId === cream)!;
+  assert.equal(item.ptName, 'NATAS P/ BATER PD 200ML');
+});

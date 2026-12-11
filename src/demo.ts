@@ -1,0 +1,61 @@
+// Fakes mode only (NODE_ENV=test + ABELINHA_FAKES=1): demo data, a test account, fake channels and test hooks for the browser tests.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import type { DB } from './db/index.ts';
+import type { AiClient } from './ai/client.ts';
+import { setAdapter } from './channels/registry.ts';
+import { fakeAdapters } from './channels/adapters.ts';
+import { ingest, markChannelConnected } from './domain/sync.ts';
+import { createProduct, saveRecipe } from './domain/catalog.ts';
+import { createOrder } from './domain/orders.ts';
+import { setupAccount, hasAccount } from './web/auth.ts';
+import { pass } from './pipeline.ts';
+import { localDate, addDays } from './lib/time.ts';
+
+export const TEST_PASSWORD = 'abelinha-test-password';
+
+export async function setupFakes(db: DB, dataDir: string, now: () => number): Promise<void> {
+  const selfFile = path.join(dataDir, 'fake-self.txt');
+  for (const [id, a] of Object.entries(fakeAdapters())) {
+    a.sendToSelf = async (text: string) => { fs.appendFileSync(selfFile, text + '\n', { mode: 0o600 }); };
+    setAdapter(a);
+    markChannelConnected(db, id, now());
+  }
+  if (hasAccount(db)) return;
+  await setupAccount(db, TEST_PASSWORD, now());
+  const today = localDate(now());
+  const cake = (slug: string) => (db.prepare('SELECT id FROM cakes WHERE slug = ?').get(slug) as { id: number } | undefined)?.id;
+  const nap = cake('napoleao-classico');
+  if (nap) {
+    const P = (name: string, unit: 'g' | 'ml' | 'pcs', pack: number, store: string, price: number, group: string) =>
+      createProduct(db, { name, base_unit: unit, pack_qty: pack, store, price_cents: price, price_date: addDays(today, -5), group_name: group }, now());
+    const butter = P('Масло 82%', 'g', 250, 'Lidl', 249, 'Молочне');
+    const cream = P('Вершки 35%', 'ml', 200, 'Continente', 119, 'Молочне');
+    const eggs = P('Яйця L', 'pcs', 10, 'Lidl', 274, 'Яйця');
+    const flour = P('Борошно T65', 'g', 1000, 'Lidl', 89, 'Сухе');
+    const ins = db.prepare('INSERT OR IGNORE INTO product_names(product_id, store, pt_name, last_seen) VALUES (?,?,?,?)');
+    ins.run(butter, 'Lidl', 'MANTEIGA S/SAL 250G', addDays(today, -5)); ins.run(cream, 'Continente', 'NATAS 35% UHT 200ML', addDays(today, -5));
+    ins.run(eggs, 'Lidl', 'OVOS L 10UN', addDays(today, -5)); ins.run(flour, 'Lidl', 'FARINHA T65 1KG', addDays(today, -5));
+    saveRecipe(db, nap, { summary: 'Листкові коржі, заварний крем', bakeMinPerUnit: 45, assemblyMinPerUnit: 30, steps: ['Спекти коржі', 'Зварити крем', 'Зібрати'],
+      items: [{ productId: butter, rawName: '', qty: 300 }, { productId: cream, rawName: '', qty: 300 }, { productId: eggs, rawName: '', qty: 5 }, { productId: flour, rawName: '', qty: 350 }] }, { manual: true }, now());
+    const ctx = { now: now(), today };
+    createOrder(db, { cakeId: nap, weightG: 1500, dueDate: addDays(today, 2), dueTime: '15:00', clientName: 'Olena Koval' }, ctx);
+    createOrder(db, { cakeId: nap, weightG: 1200, dueDate: addDays(today, 3), dueTime: '11:00', clientName: 'Maria Santos' }, ctx);
+  }
+  const msg = (channel: string, chat: string, title: string, dir: 'in' | 'out', text: string, ago: number) =>
+    ingest(db, channel, { chatExternalId: chat, chatTitle: title, externalId: `demo-${chat}-${ago}`, direction: dir, text, sentAt: now() - ago * 60_000 }, { now: now() });
+  msg('telegram', 'tg-iryna', 'Ірина Петренко', 'in', 'Добрий день! Можна торт на суботу?', 300);
+  msg('instagram', 'ig-ana', 'Ana Ribeiro', 'in', 'Olá! Fazem bolos por encomenda?', 200);
+}
+
+/** Test-only hooks; registered only in fakes mode. */
+export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string): void {
+  app.post('/__test/ingest', async (req, reply) => {
+    const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
+    ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });
+    await pass(db, ai, now, { mediaDir });
+    return reply.send({ ok: true });
+  });
+  app.post('/__test/pass', async (_req, reply) => { await pass(db, ai, now, { mediaDir }); return reply.send({ ok: true }); });
+}

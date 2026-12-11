@@ -1,0 +1,116 @@
+// Shared UI components (DESIGN.md › Components). Pages build only from these.
+import { html, raw, type Raw } from '../lib/html.ts';
+import { channelInfo } from '../channels/registry.ts';
+import { eur } from '../lib/money.ts';
+import { cakePhoto } from '../domain/catalog.ts';
+import { STATUS_LABEL, type Status } from '../domain/orderStates.ts';
+
+const P = (d: string) => `<path d="${d}"></path>`;
+const ICONS: Record<string, string> = {
+  today: '<rect x="3.5" y="5" width="17" height="15" rx="3"></rect>' + P('M3.5 10h17M8 3v4M16 3v4') + '<circle cx="12" cy="15" r="1.6"></circle>',
+  chats: P('M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z'),
+  orders: P('M4 18h16M5.5 18v-5a6.5 6.5 0 0 1 13 0v5M12 6.5V4M9 4h6'),
+  shop: P('M4 8h16l-1.5 11a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7Z') + P('M9 11V6a3 3 0 0 1 6 0v5'),
+  more: '<rect x="4" y="4" width="6.5" height="6.5" rx="2"></rect><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"></rect><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"></rect><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"></rect>',
+  bell: P('M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z') + P('M10 20.5a2 2 0 0 0 4 0'),
+  spark: P('M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z') + P('M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z'),
+  plus: P('M12 5v14M5 12h14'),
+  chev: P('m9 6 6 6-6 6'),
+  back: P('m15 6-6 6 6 6'),
+  scale: P('M5 20h14l-2-11H7Z') + '<circle cx="12" cy="6" r="2.2"></circle>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2.5"></rect>' + P('M3 10h18M7 15h3'),
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"></rect>' + P('M5 11a7 7 0 0 0 14 0M12 18v3'),
+  chart: P('M4 20V10M10 20V4M16 20v-7M22 20H2'),
+  book: P('M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z') + P('M5 17a3 3 0 0 1 3-3h11'),
+  people: '<circle cx="9" cy="8" r="3.2"></circle>' + P('M3 20a6 6 0 0 1 12 0M16 4.5a3 3 0 0 1 0 6M18 20a6 6 0 0 0-3-5.2'),
+  receipt: P('M6 3h12v18l-3-2-3 2-3-2-3 2Z') + P('M9 8h6M9 12h6'),
+  link: P('M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'),
+  gear: '<circle cx="12" cy="12" r="3"></circle>' + P('M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z'),
+};
+export function icon(name: string, size = 20): Raw {
+  return raw(`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ''}</svg>`);
+}
+
+export interface Nav { active: string; unreadChats?: number; unreadNotes?: number }
+const NAV: [string, string, string, string][] = [
+  ['today', '/', 'Сьогодні', 'today'], ['chats', '/chats', 'Чати', 'chats'], ['orders', '/orders', 'Замовлення', 'orders'], ['shop', '/shopping', 'Закупівлі', 'shop'], ['more', '/more', 'Ще', 'more'],
+];
+function navLinks(n: Nav): Raw[] {
+  return NAV.map(([id, href, label, ic]) => html`<a href="${href}" ${raw(n.active === id ? 'aria-current="page"' : '')}><span class="ic">${icon(ic, 22)}${id === 'chats' && n.unreadChats ? html`<span class="badge">${n.unreadChats}</span>` : ''}</span>${label}</a>`);
+}
+
+export interface PageOpts {
+  title: string; nav: Nav; body: Raw; banners?: Raw[]; toast?: string | null; error?: boolean; fab?: boolean; csp?: string; scripts?: string[]; bodyClass?: string;
+}
+export function page(o: PageOpts): string {
+  return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title>
+<meta name="theme-color" content="#FBF6EC"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Abelinha">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="icon" href="/static/icons/icon-192.png">
+<link rel="preload" href="/static/fonts/manrope-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>
+<body class="${o.bodyClass ?? ''}"><a class="skip" href="#main">До змісту</a><div class="app">
+<nav class="rail" aria-label="Основна навігація"><img class="logo" src="/static/logo-160.png" alt="Abelinha Feliz">${navLinks(o.nav)}<span class="sp"></span>
+<a href="/notifications"><span class="ic">${icon('bell', 22)}${o.nav.unreadNotes ? html`<span class="badge">${o.nav.unreadNotes}</span>` : ''}</span>Сповіщення</a></nav>
+<main id="main" tabindex="-1">${o.banners ?? []}${o.body}</main>
+${o.fab ? html`<a class="fab" href="/orders/new" aria-label="Нове замовлення вручну">${icon('plus', 26)}</a>` : ''}
+<nav class="tabbar" aria-label="Основна навігація">${navLinks(o.nav)}</nav></div>
+${o.toast ? html`<div class="toast" role="status">${o.toast}</div>` : ''}</body></html>`.s;
+}
+
+export function topbar(title: string, opts: { back?: string; sub?: string | Raw; right?: Raw; logo?: boolean } = {}): Raw {
+  return html`<header class="topbar">${opts.back ? html`<a class="back" href="${opts.back}" aria-label="Назад">${icon('back')}</a>` : ''}
+${opts.logo ? html`<img class="logo" src="/static/logo-160.png" alt="Abelinha Feliz">` : ''}
+<div class="grow">${opts.sub ? html`<div class="date">${opts.sub}</div>` : ''}<h1>${title}</h1></div>${opts.right ?? ''}</header>`;
+}
+
+export function chip(text: string, kind: '' | 'ok' | 'warn' | 'alert' = ''): Raw { return html`<span class="chip ${kind}">${text}</span>`; }
+export function channelTag(id: string | null, extra?: string): Raw {
+  const c = channelInfo(id);
+  const ink = c.id === 'telegram' ? '#1E5F92' : c.id === 'whatsapp' ? '#1A6E3D' : c.id === 'instagram' ? '#9C2468' : '#5C4A40';
+  return html`<span class="chan" style="color:${ink}" data-channel="${c.id}"><i style="background:${c.color}"></i>${c.label}${extra ? html` · <span class="muted">${extra}</span>` : ''}</span>`;
+}
+export function cakeThumb(url: string | null | undefined, alt: string, cls = ''): Raw {
+  return html`<img class="thumb ${cls}" src="${cakePhoto(url)}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`;
+}
+export function statusChip(s: Status): Raw {
+  const kind = s === 'closed' || s === 'ready' || s === 'issued' ? 'ok' : s === 'cancelled' ? 'alert' : s === 'prepaid' ? 'warn' : '';
+  return chip(STATUS_LABEL[s], kind);
+}
+export function section(label: string, body: Raw | Raw[], extra?: Raw): Raw {
+  return html`<section class="block"><div class="between"><h2 class="label">${label}</h2>${extra ?? ''}</div>${body}</section>`;
+}
+export function empty(title: string, text: string, action?: Raw): Raw {
+  return html`<div class="card empty"><strong>${title}</strong>${text}${action ? html`<div style="margin-top:12px">${action}</div>` : ''}</div>`;
+}
+export function moneyLine(label: string | Raw, cents: number | null, opts: { sub?: string; total?: boolean; sign?: boolean } = {}): Raw {
+  return html`<div class="line ${opts.total ? 'total' : ''}"><span>${label}${opts.sub ? html` <span class="muted">${opts.sub}</span>` : ''}</span><span class="num">${cents === null ? '—' : eur(cents, { sign: opts.sign })}</span></div>`;
+}
+export function button(label: string | Raw, o: { kind?: 'primary' | 'dark' | 'danger' | 'ghost' | ''; href?: string; type?: 'submit' | 'button'; name?: string; value?: string; attrs?: string; block?: boolean; sm?: boolean; formaction?: string } = {}): Raw {
+  const cls = `btn ${o.kind ?? ''} ${o.block ? 'block' : ''} ${o.sm ? 'sm' : ''}`;
+  if (o.href) return html`<a class="${cls}" href="${o.href}" ${raw(o.attrs ?? '')}>${label}</a>`;
+  return html`<button class="${cls}" type="${o.type ?? 'submit'}" ${o.name ? raw(`name="${o.name}"`) : ''} ${o.value !== undefined ? html`value="${o.value}"` : ''} ${o.formaction ? html`formaction="${o.formaction}"` : ''} ${raw(o.attrs ?? '')}>${label}</button>`;
+}
+/** A one-button POST form (state changes never ride on GET links). */
+export function postButton(action: string, label: string | Raw, o: { kind?: 'primary' | 'dark' | 'danger' | 'ghost' | ''; fields?: Record<string, string | number>; confirm?: string; block?: boolean; sm?: boolean } = {}): Raw {
+  return html`<form class="inline" method="post" action="${action}" ${o.confirm ? html`data-confirm="${o.confirm}"` : ''}>${Object.entries(o.fields ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}${button(label, { kind: o.kind, block: o.block, sm: o.sm })}</form>`;
+}
+
+export interface FieldErr { field: string; message: string }
+export function errorSummary(errors: FieldErr[]): Raw {
+  if (!errors.length) return html``;
+  return html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка: перевірте форму</h2><ul>${errors.map((e) => html`<li><a href="#f-${e.field}">${e.message}</a></li>`)}</ul></div>`;
+}
+export function field(o: { name: string; label: string; value?: string | number | null; type?: string; errors?: FieldErr[]; optional?: boolean; attrs?: string; inputmode?: string; hint?: string; autocomplete?: string }): Raw {
+  const err = o.errors?.find((e) => e.field === o.name);
+  return html`<div class="field"><label for="f-${o.name}">${o.label}${o.optional ? html` <span class="opt">· необовʼязково</span>` : ''}</label>
+<input id="f-${o.name}" name="${o.name}" type="${o.type ?? 'text'}" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="${o.autocomplete ?? 'off'}" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''} ${raw(o.attrs ?? '')}>
+${o.hint ? html`<span class="small muted">${o.hint}</span>` : ''}${err ? html`<span class="err" id="e-${o.name}">${err.message}</span>` : ''}</div>`;
+}
+export function banner(kind: 'warn' | 'alert' | 'ok' | 'ig', text: string | Raw, link?: { href: string; label: string }): Raw {
+  return html`<div class="banner ${kind}" role="${kind === 'alert' ? 'alert' : 'status'}"><span>${text}</span>${link ? html`<a href="${link.href}">${link.label}</a>` : ''}</div>`;
+}
+export function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
+}
