@@ -14,7 +14,7 @@ export const TOASTS: Record<string, string> = {
   rejected: 'Позначено: це не замовлення', applied: 'Ціни оновлено', draft: 'Чек розпізнано — перевірте й застосуйте', merged: 'Клієнтів обʼєднано',
   erased: 'Дані клієнта стерто', revoked: 'Пристрій відʼєднано', password: 'Пароль змінено', imported: 'Імпорт завершено', synced: 'Lidl Plus перевірено',
   hidden: 'Чат приховано', shown: 'Чат знову видно', added: 'Додано', read: 'Усе прочитано', login_sent: 'Код надіслано', connected: 'Підключення збережено',
-  merged_bake: 'Обʼєднано в один торт', sent: 'Надіслано',
+  merged_bake: 'Обʼєднано в один торт', sent: 'Надіслано', lidl_lists: 'Списки Lidl Plus завантажено',
 };
 
 export interface Shell { title: string; active: string; body: Raw | Raw[]; toast?: string; error?: boolean; fab?: boolean; banners?: Raw[] }

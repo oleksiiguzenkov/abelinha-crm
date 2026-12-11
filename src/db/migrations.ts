@@ -177,4 +177,8 @@ ALTER TABLE products ADD COLUMN lidl_title TEXT;
 ALTER TABLE products ADD COLUMN lidl_candidates TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE products ADD COLUMN lidl_checked_at INTEGER;
 `,
+  /* 7: items the CRM put into a Lidl Plus shopping list, per list (no duplicates, never touch others) */ `
+CREATE TABLE lidl_list_items(list_id TEXT NOT NULL, product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL, quantity INTEGER NOT NULL, title TEXT NOT NULL, sent_at INTEGER NOT NULL, PRIMARY KEY(list_id, product_id));
+`,
 ];

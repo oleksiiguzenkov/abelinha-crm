@@ -14,6 +14,7 @@ import { processOutbox } from '../src/domain/outbox.ts';
 import { LidlSite } from '../src/integrations/lidlSite.ts';
 import { fixtureFetch, type FixtureLog } from '../src/integrations/lidlFixtures.ts';
 import type { DB } from '../src/db/index.ts';
+import { fakeLidlShopping, type FakeLidlState } from '../src/integrations/lidlShoppingFake.ts';
 
 export const ORIGIN = TEST_ENV.PUBLIC_ORIGIN;
 export const PASSWORD = 'correct horse battery';
@@ -22,6 +23,8 @@ export interface Web {
   db: DB; app: Awaited<ReturnType<typeof buildApp>>; ai: FakeAi; fakes: Record<string, FakeAdapter>; cookie: string; dir: string;
   /** every lidl.pt request the app made (answered from tests/fixtures/lidl) */
   lidlLog: FixtureLog; mediaDir: string;
+  /** the fake Lidl Plus shopping-list server the app talks to */
+  lidlPlus: FakeLidlState;
   get(url: string): Promise<{ status: number; body: string; headers: Record<string, unknown> }>;
   post(url: string, form: Record<string, string | number | string[]>, o?: { origin?: string | null; cookie?: string }): Promise<{ status: number; body: string; location: string }>;
 }
@@ -43,10 +46,12 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
   const lidlLog: FixtureLog = { urls: [], headers: [] };
   const lidl = new LidlSite(db, o.lidlFetch ?? fixtureFetch(lidlLog), { now, sleep: async () => {} });
   const mediaDir = path.join(dir, 'media');
-  const app = await buildApp({ db, cfg, ai, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); } });
+  const lidlPlus = fakeLidlShopping();
+  const app = await buildApp({ db, cfg, ai, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
+    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} } });
   await app.ready();
   const w: Web = {
-    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir,
+    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state,
     async get(url) { const r = await app.inject({ method: 'GET', url, headers: { cookie: w.cookie } }); return { status: r.statusCode, body: r.body, headers: r.headers }; },
     async post(url, form, po = {}) {
       const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', cookie: po.cookie ?? w.cookie };

@@ -6,14 +6,17 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, q, sendHtml, see, wantsJson, PUBLIC_DIR, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors, errorPage } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, type FieldErr } from '../ui.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, channelTag, empty, type FieldErr } from '../ui.ts';
+import { lidlConfig, saveLidlConfig, lidlListsCache, normalizeStoreId } from '../../domain/lidlSend.ts';
+import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
+import { dropAccessToken } from '../../integrations/lidlPlus.ts';
 import { passwordLogin, verifyDeviceCode, useRecoveryCode, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
 import { safeNext } from '../security.ts';
 import { getSettings, saveSettings, DEFAULTS, type Settings } from '../../domain/settings.ts';
 import { channels, channelInfo } from '../../channels/registry.ts';
 import { verifyInstagramSignature, parseInstagramWebhook } from '../../channels/adapters.ts';
 import { ingest } from '../../domain/sync.ts';
-import { secretSet, secretGet, kvGet } from '../../domain/kv.ts';
+import { secretSet, secretGet, kvGet, kvSet } from '../../domain/kv.ts';
 import { encrypt, sha256 } from '../../lib/crypto.ts';
 import { saveSubscription } from '../../jobs/push.ts';
 import { budgetState } from '../../ai/budget.ts';
@@ -240,7 +243,25 @@ ${button('Змінити пароль', { kind: 'primary' })}<span class="small 
   });
 
   // ---------- connections
-  const connectionsPage = async (errors: FieldErr[] = []) => {
+  /** Lidl Plus «Lista de compras»: which list and which store the «Відправити в Lidl Plus» button writes to (spec §3). */
+  const lidlListCard = (errors: FieldErr[], input: { listId?: string; storeId?: string }) => {
+    const cfg = lidlConfig(db); const cache = lidlListsCache(db);
+    const hasToken = !!secretGet(db, ctx.secretKey, 'lidl_refresh_token');
+    const listErr = errors.find((e) => e.field === 'listId'); const loadErr = errors.find((e) => e.field === 'lists');
+    const selected = input.listId ?? cfg.listId ?? cache?.lists[0]?.id ?? '';
+    return html`<div class="card pad stack" id="lidl-list">
+<div class="between"><strong>Список покупок Lidl Plus</strong>${cfg.listId ? chip(cfg.listTitle ?? 'вибрано', 'ok') : chip('не вибрано')}</div>
+<p class="small muted" style="margin:0">Кнопка «Відправити в Lidl Plus» на сторінці «Закупи» додає в цей список товари Lidl, які ще треба купити. CRM нічого не видаляє і не змінює те, що ви відмітили в застосунку.</p>
+${hasToken ? html`<form method="post" action="/more/connections/lidl/lists" class="inline" id="f-lists">${button(cache ? 'Оновити списки з Lidl Plus' : 'Завантажити списки з Lidl Plus', { sm: true })}</form>${loadErr ? html`<span class="err" id="e-lists">${loadErr.message}</span>` : ''}`
+      : html`<p class="small muted" style="margin:0">Спершу збережіть refresh token вище.</p>`}
+${cache ? html`<form method="post" action="/more/connections/lidl/shopping" class="stack">
+${cache.lists.length ? chipRadios({ name: 'listId', legend: 'Список у Lidl Plus', options: cache.lists.map((l) => [l.id, l.title, `${l.itemsCount} поз.`] as [string, string, string]), selected, id: 'f-listId' })
+        : html`<p class="small" style="margin:0">У Lidl Plus немає жодного списку — створіть його в застосунку й натисніть «Оновити списки».</p>`}
+${listErr ? html`<span class="err" id="e-listId">${listErr.message}</span>` : ''}
+${field({ name: 'storeId', label: 'Магазин Lidl (Store-Id)', value: input.storeId ?? cfg.storeId ?? cache.favoriteStore ?? '', errors, hint: 'Наприклад PT1234 — ваш магазин у Lidl Plus. Можна ввести лише цифри.', attrs: 'maxlength="40" autocapitalize="characters" spellcheck="false"' })}
+${button('Зберегти список і магазин')}</form>` : ''}</div>`;
+  };
+  const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
     const login = new Map((db.prepare('SELECT channel, step, qr, error FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null }[]).map((r) => [r.channel, r]));
     const st = (id: string) => rows.get(id)?.status ?? 'disconnected';
@@ -271,7 +292,8 @@ ${st('instagram') === 'connected' ? postButton('/more/connections/instagram/disc
 ${section('Lidl Plus', html`<form method="post" action="/more/connections/lidl" class="card pad stack" id="lidl">
 <div class="between"><strong>Lidl Plus</strong>${lidl?.status === 'expired' ? chip('увійдіть знову', 'alert') : lidl?.status === 'ok' ? chip('працює', 'ok') : chip(secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'збережено' : 'не підключено')}</div>
 ${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Як отримати — див. OPERATOR.md. Якщо Lidl Plus не працює, ціни можна вводити вручну й з чеків.' })}
-${button('Зберегти', { kind: 'primary' })}</form>`)}
+${button('Зберегти', { kind: 'primary' })}</form>
+${lidlListCard(errors, input)}`)}
 ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site">
 <div class="between"><strong>Фото продуктів з lidl.pt</strong>${site?.status === 'error' ? chip('lidl.pt не відповідає', 'warn') : site?.status === 'ok' ? chip('працює', 'ok') : chip('ще не шукали')}</div>
 <p class="small muted" style="margin:0">${site?.status === 'error'
@@ -313,7 +335,39 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
     const b = body(req);
     if (!b.refreshToken || b.refreshToken.length < 10 || b.refreshToken.length > 4000) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'refreshToken', message: 'Вставте refresh token' }]) }), 400);
     secretSet(db, ctx.secretKey, 'lidl_refresh_token', b.refreshToken.trim(), ctx.now());
+    dropAccessToken(db, ctx.secretKey); // the next request logs in with the new token (A21)
+    kvSet(db, 'lidl', { ...kvGet<Record<string, unknown>>(db, 'lidl', {}), status: 'saved' }, ctx.now());
     return see(reply, '/more/connections?t=connected');
+  });
+  const lidlPage = async (reply: Rep, errors: FieldErr[], status: number, input: { listId?: string; storeId?: string } = {}) =>
+    sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage(errors, input) }), status);
+  app.post('/more/connections/lidl/lists', async (_req, reply) => {
+    if (!secretGet(db, ctx.secretKey, 'lidl_refresh_token')) return lidlPage(reply, [{ field: 'refreshToken', message: 'Спершу збережіть refresh token Lidl Plus' }], 400);
+    try {
+      const api = ctx.lidlPlus();
+      const lists = await api.lists();
+      const favoriteStore = normalizeStoreId(await api.favoriteStore());
+      kvSet(db, 'lidl_lists', { lists, favoriteStore, at: ctx.now() }, ctx.now());
+      return see(reply, '/more/connections?t=lidl_lists#lidl-list');
+    } catch (e) {
+      const auth = e instanceof LidlShoppingError && e.kind === 'auth';
+      if (auth) kvSet(db, 'lidl', { ...kvGet<Record<string, unknown>>(db, 'lidl', {}), status: 'expired' }, ctx.now());
+      log('lidl_lists_failed', { err: e instanceof Error ? e.message : 'unknown' });
+      return lidlPage(reply, [{ field: 'lists', message: auth ? 'Lidl Plus: увійдіть знову — збережіть новий refresh token' : 'Lidl Plus не відповідає — спробуйте пізніше' }], 502);
+    }
+  });
+  app.post('/more/connections/lidl/shopping', async (req, reply) => {
+    const b = body(req);
+    const listId = typeof b.listId === 'string' ? b.listId.slice(0, 200) : '';
+    const storeRaw = typeof b.storeId === 'string' ? b.storeId.slice(0, 200) : '';
+    const list = lidlListsCache(db)?.lists.find((l) => l.id === listId);
+    const storeId = storeRaw.length <= 40 ? normalizeStoreId(storeRaw) : null;
+    const errors: FieldErr[] = [];
+    if (!list) errors.push({ field: 'listId', message: 'Оберіть список із завантажених' });
+    if (!storeId) errors.push({ field: 'storeId', message: 'Вкажіть номер магазину Lidl, наприклад PT1234' });
+    if (errors.length || !list || !storeId) return lidlPage(reply, errors, 400, { listId, storeId: storeRaw });
+    saveLidlConfig(db, { listId: list.id, listTitle: list.title, storeId }, ctx.now());
+    return see(reply, '/more/connections?t=saved#lidl-list');
   });
 
   // ---------- push (A65): the subscription arrives only from the button tap in app.js

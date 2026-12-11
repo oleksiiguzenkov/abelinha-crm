@@ -12,26 +12,69 @@ export interface LidlSource { tickets(): Promise<LidlTicket[]> }
 
 const UA_HEADERS = { 'App-Version': '16.0.0', 'Operating-System': 'iOs', App: 'com.lidl.eci.lidl.plus', 'Accept-Language': 'PT' };
 
+export const LIDL_TOKEN_URL = 'https://accounts.lidl.com/connect/token';
+const ACCESS = 'lidl_access_token';
+/** A cached access token is used until this long before it expires. */
+export const ACCESS_MARGIN_MS = 60_000;
+const inflight = new WeakMap<DB, Promise<string>>();
+
+/**
+ * The one place that turns the stored refresh token into an access token, for the receipts sync and the shopping list (A20).
+ * The access token is cached (encrypted) and shared by the web and worker processes, so they rarely refresh at all;
+ * the refresh token rotates, so a refused refresh first checks whether another process already rotated it (DR5).
+ */
+export async function lidlAccessToken(db: DB, key: Buffer, fetchFn: typeof fetch = fetch, now = Date.now()): Promise<string> {
+  const cached = readAccess(db, key, now);
+  if (cached) return cached;
+  const running = inflight.get(db);
+  if (running) return running;
+  const p = refreshAccess(db, key, fetchFn, now, false).finally(() => inflight.delete(db));
+  inflight.set(db, p);
+  return p;
+}
+function readAccess(db: DB, key: Buffer, now: number): string | null {
+  const raw = secretGet(db, key, ACCESS);
+  if (!raw) return null;
+  try { const c = JSON.parse(raw) as { token: string; exp: number }; return c.exp - ACCESS_MARGIN_MS > now ? c.token : null; } catch { return null; }
+}
+async function refreshAccess(db: DB, key: Buffer, fetchFn: typeof fetch, now: number, retried: boolean): Promise<string> {
+  const refresh = secretGet(db, key, 'lidl_refresh_token');
+  if (!refresh) throw new LidlAuthError('no_token');
+  const r = await fetchFn(LIDL_TOKEN_URL, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from('LidlPlusNativeClient:secret').toString('base64') },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }).toString(),
+  });
+  if (r.status === 400 || r.status === 401) {
+    // another process may have rotated the token meanwhile: use its access token, or its new refresh token once
+    const shared = readAccess(db, key, now);
+    if (shared) return shared;
+    const again = secretGet(db, key, 'lidl_refresh_token');
+    if (!retried && again && again !== refresh) return refreshAccess(db, key, fetchFn, now, true);
+    throw new LidlAuthError('expired');
+  }
+  if (!r.ok) throw new Error(`lidl_${r.status}`);
+  const j = (await r.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+  if (!j.access_token) throw new Error('lidl_bad_token');
+  if (j.refresh_token) secretSet(db, key, 'lidl_refresh_token', j.refresh_token, now);
+  const ttl = typeof j.expires_in === 'number' && j.expires_in > 0 ? j.expires_in * 1000 : 300_000;
+  secretSet(db, key, ACCESS, JSON.stringify({ token: j.access_token, exp: now + ttl }), now);
+  return j.access_token;
+}
+/** Forget the cached access token (a new refresh token was saved, or the server refused the cached one). */
+export function dropAccessToken(db: DB, key: Buffer): void { secretSet(db, key, ACCESS, null); }
+
 /** HTTP client modelled on the community lidl-plus client; endpoints unverified (O2). */
 export class LidlPlusHttp implements LidlSource {
   constructor(private db: DB, private key: Buffer, private fetchFn: typeof fetch = fetch) {}
-  private async token(): Promise<string> {
-    const refresh = secretGet(this.db, this.key, 'lidl_refresh_token');
-    if (!refresh) throw new LidlAuthError('no_token');
-    const r = await this.fetchFn('https://accounts.lidl.com/connect/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from('LidlPlusNativeClient:secret').toString('base64') },
-      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh }).toString(),
-    });
-    if (r.status === 400 || r.status === 401) throw new LidlAuthError('expired');
-    if (!r.ok) throw new Error(`lidl_${r.status}`);
-    const j = (await r.json()) as { access_token: string; refresh_token?: string };
-    if (j.refresh_token) secretSet(this.db, this.key, 'lidl_refresh_token', j.refresh_token);
-    return j.access_token;
-  }
   async tickets(): Promise<LidlTicket[]> {
-    const t = await this.token();
-    const h = { ...UA_HEADERS, Authorization: `Bearer ${t}` };
-    const list = await this.fetchFn('https://tickets.lidlplus.com/api/v2/PT/tickets?pageNumber=1&onlyFavorite=false', { headers: h });
+    const url = 'https://tickets.lidlplus.com/api/v2/PT/tickets?pageNumber=1&onlyFavorite=false';
+    let h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn)}` };
+    let list = await this.fetchFn(url, { headers: h });
+    if (list.status === 401) { // a cached token the server no longer takes: refresh once
+      dropAccessToken(this.db, this.key);
+      h = { ...UA_HEADERS, Authorization: `Bearer ${await lidlAccessToken(this.db, this.key, this.fetchFn)}` };
+      list = await this.fetchFn(url, { headers: h });
+    }
     if (list.status === 401) throw new LidlAuthError('expired');
     const lj = (await list.json()) as { items?: { id: string; date: string }[] };
     const out: LidlTicket[] = [];

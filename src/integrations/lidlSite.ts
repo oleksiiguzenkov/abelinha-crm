@@ -101,21 +101,28 @@ export function sniffImage(b: Buffer): 'png' | 'jpg' | 'webp' | null {
 
 // ---------- network
 
+/**
+ * One outbound request per `gapMs` per kv key, shared by the web and worker processes through SQLite:
+ * claims the next free slot (≥ gapMs after the previous one) and waits for it. Returns the wait in ms.
+ */
+export async function claimSlot(db: DB, kvKey: string, clock: Clock, gapMs = MIN_GAP_MS): Promise<number> {
+  const now = clock.now();
+  const at = db.transaction(() => {
+    const r = db.prepare('SELECT value FROM kv WHERE key = ?').get(kvKey) as { value: string } | undefined;
+    const last = r ? Number(JSON.parse(r.value)) : -Infinity;
+    const next = Math.max(now, last + gapMs);
+    db.prepare('INSERT INTO kv(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(kvKey, JSON.stringify(next), now);
+    return next;
+  }).immediate();
+  if (at > now) await clock.sleep(at - now);
+  return Math.max(0, at - now);
+}
+
 export class LidlSite {
   constructor(private db: DB, private fetchFn: typeof fetch = fetch, private clock: Clock = realClock, private resolve: (host: string) => Promise<string[]> = dnsResolve) {}
 
   /** Claims the next free slot ≥ 1 s after the previous request (shared by web and worker through SQLite), then waits for it. */
-  async slot(): Promise<void> {
-    const now = this.clock.now();
-    const at = this.db.transaction(() => {
-      const r = this.db.prepare("SELECT value FROM kv WHERE key = 'lidl_site_slot'").get() as { value: string } | undefined;
-      const last = r ? Number(JSON.parse(r.value)) : -Infinity;
-      const next = Math.max(now, last + MIN_GAP_MS);
-      this.db.prepare("INSERT INTO kv(key, value, updated_at) VALUES ('lidl_site_slot', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").run(JSON.stringify(next), now);
-      return next;
-    }).immediate();
-    if (at > now) await this.clock.sleep(at - now);
-  }
+  async slot(): Promise<void> { await claimSlot(this.db, 'lidl_site_slot', this.clock); }
 
   private async get(url: string, accept: string): Promise<Response> {
     await this.slot();

@@ -1,0 +1,54 @@
+{
+  "snapshot": "4de45109f6da7490982866408f0bedbc421f2a86",
+  "summary": "Mostly meets the request. The «Відправити в Lidl Plus» POST is CSRF/session-guarded, GET/HEAD/OPTIONS answer 405 with no Lidl calls, a concurrent double submit creates one set of items, boundaries (DST stamp, 999/1000 ms slot, 59 999/60 000 ms lock, 99/100/101 title, 16/17 store id) hold, the store id rejects CR/LF and path input, no 500 was produced, and tokens are stored only encrypted. Three medium defects remain: a lost read-back after a successful write duplicates every item on the next send, a resend reverts the owner's own in-app edits to CRM-created items, and the worker's receipts-sync token refresh and ticket calls skip the shared 1 req/s slot and the 10 s timeout. Note: setup (npm ci) had not run in the checkout; I ran it, then the full suite was green.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app, the new routes are owner-only behind login (401 without session verified); no public create or code lookup added",
+    "4",
+    "5 skipped: no new secret or config default; ABELINHA_FAKES refused outside NODE_ENV=test (src/config.ts:62)",
+    "6 skipped: no session change in this diff",
+    "7",
+    "8",
+    "9 skipped: single-owner app, no second user or role"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A write that succeeds but whose read-back fails (network/timeout) stores no mapping, so the next send duplicates every item in the owner's Lidl Plus list",
+      "evidence": "src/domain/lidlSend.ts:113-122 generates new uuids, PATCHes them, and writes lidl_list_items only after the read-back. Probe: after the write PATCH succeeded and the read-back threw, kv lidl_shopping_last.error='network', 2 CRM items were on the server, 0 mapping rows; pressing send again gave 4 items (MANTEIGA S/SAL 250G ×2, Яйця L ×1, each twice). The same happens if the write's own response times out after the server applied it.",
+      "reproduce": "cd /tmp/tmp.4bQkkGkMkP/tree && bash scripts/n22.sh node --import tsx --test --test-name-pattern='p2' .review-probes/probe.test.ts | grep -E 'readback_fail|after_retry'",
+      "file": "src/domain/lidlSend.ts",
+      "line_start": 105,
+      "line_end": 122,
+      "confidence": 0.9,
+      "recommendation": "Persist the generated item ids as pending mapping rows (list_id, product_id, item_id) before the write PATCH; on the next send treat a pending id found on the server as ours (update/unchanged) and a pending id absent from the server as not sent. Add a regression test with the read-back failing after a kept write."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A resend overwrites the owner's own in-app edits to a CRM-created item even when the CRM need did not change",
+      "evidence": "src/domain/lidlSend.ts:101-102 compares the wanted title/quantity with the server item, not with what the CRM last sent (lidl_list_items.title/quantity). Probe: after a send, the owner renamed the item to 'Owner edited' and set quantity 7 in the app; pressing send again with no change in the CRM need reverted it to 'MANTEIGA S/SAL 250G ×2' / 2. The spec says resend updates quantity when the need changes; 'nothing the owner modified is changed' is not honoured for these items.",
+      "reproduce": "cd /tmp/tmp.4bQkkGkMkP/tree && bash scripts/n22.sh node --import tsx --test --test-name-pattern='p2' .review-probes/probe.test.ts | grep owner_edit_after_resend",
+      "file": "src/domain/lidlSend.ts",
+      "line_start": 99,
+      "line_end": 104,
+      "confidence": 0.75,
+      "recommendation": "Update a mapped item only when the wanted title/quantity differ from the stored mapping row (what the CRM last sent); if the CRM need is unchanged, count it as unchanged even if the server copy differs."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "The receipts sync (worker) refreshes the shared token and calls Lidl Plus outside the shared 1 req/s slot and without a timeout (inferred from code)",
+      "evidence": "src/worker.ts:72 builds new LidlPlusHttp(db, key) with the global fetch; src/integrations/lidlPlus.ts:71-82 passes that raw fetch to lidlAccessToken (token POST at :43) and to up to 21 ticket requests, none through claimSlot(LIDL_PLUS_SLOT) or AbortSignal.timeout. Spec §5 says all requests are ≤ 1/s with a 10 s timeout, and A19 says token requests are paced 'across web and worker'. Since the token is now shared (A20), the worker's refresh can fire in the same second as a web send's requests.",
+      "reproduce": "cd /tmp/tmp.4bQkkGkMkP/tree && grep -n 'new LidlPlusHttp' src/worker.ts && grep -n 'fetchFn(' src/integrations/lidlPlus.ts",
+      "file": "src/integrations/lidlPlus.ts",
+      "line_start": 67,
+      "line_end": 82,
+      "confidence": 0.8,
+      "recommendation": "Give LidlPlusHttp the same paced fetch as LidlShoppingApi (claimSlot on LIDL_PLUS_SLOT plus AbortSignal.timeout(LIDL_TIMEOUT_MS)), e.g. by exporting the paced wrapper and using it in the worker, and add a test that a worker token refresh claims the slot."
+    }
+  ]
+}

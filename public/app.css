@@ -636,6 +636,9 @@ button.check[aria-pressed="false"] { border-color: var(--control-line); }
 .rangeform { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
 .rangeform .btn { grid-column: 1 / -1; }
 @media (min-width: 768px) { .rangeform { grid-template-columns: 200px 200px auto; justify-content: start; } .rangeform .btn { grid-column: auto; } }
+/* «Відправити в Lidl Plus» under the period summary on «Закупи» */
+.lidl-send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 8px; }
+.lidl-send .small { flex: 1 1 220px; min-width: 0; }
 
 /* ---- recipe card */
 .card:has(> .thumb.cover) { padding: 0; overflow: hidden; }

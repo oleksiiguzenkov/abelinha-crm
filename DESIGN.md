@@ -170,7 +170,8 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - One tick component for every selection list (merge, shopping, settings, receipt lines): a 26 px honey rounded square, filled honey with a white tick when selected; the whole row is the target and turns honey tint with a honey border while selected. Switches (`role=switch`) stay for on/off settings.
 - Static CSS and JS are linked as `/static/app.css?v=<content hash>` (`src/web/assets.ts`); the service worker cache is named after the same build hash, so a deploy never shows new HTML with old styles.
 - `fileDrop()` is the only file picker: a dashed drop zone with a camera choice and a file choice, file name and image preview; the native input is visually hidden.
-- `chipRadios()` radio chips (language, period, packaging) in one scrolling row or a wrapping grid; `stepperField()` weight − / + around the input.
+- `chipRadios()` radio chips (language, period, packaging, the Lidl Plus list in Підключення) in one scrolling row or a wrapping grid; `stepperField()` weight − / + around the input.
+- «Закупи»: «Відправити в Lidl Plus» is a secondary `postButton()` with one muted line beside it (`.lidl-send`), shown only when a Lidl item is still to buy; its result is a `banner()` (ok / warn / alert) read from the stored result.
 - `menu()` overflow menu: an icon button with a popover that is a bottom sheet on phone and a dropdown at ≥ 768 px; danger items last, after a rule.
 - `empty()` has an icon tile, a serif title, a line of text and at most one action.
 - Chat: list | conversation | aside at ≥ 1200 px, list | conversation at ≥ 768 px; the composer (language chips, generate / warmer / shorter, one mic, one attach, text, send) sticks above the tab bar.

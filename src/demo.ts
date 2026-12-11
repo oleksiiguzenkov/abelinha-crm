@@ -12,6 +12,7 @@ import { createOrder } from './domain/orders.ts';
 import { setupAccount, hasAccount } from './web/auth.ts';
 import { pass } from './pipeline.ts';
 import { localDate, addDays } from './lib/time.ts';
+import type { FakeLidlState } from './integrations/lidlShoppingFake.ts';
 
 export const TEST_PASSWORD = 'abelinha-test-password';
 
@@ -50,7 +51,9 @@ export async function setupFakes(db: DB, dataDir: string, now: () => number): Pr
 }
 
 /** Test-only hooks; registered only in fakes mode. */
-export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string): void {
+export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string, lidlPlus?: FakeLidlState): void {
+  // the fake Lidl Plus server's lists, for the browser test to read back what was sent
+  app.get('/__test/lidl-plus', async (_req, reply) => reply.send({ lists: lidlPlus?.lists ?? [] }));
   app.post('/__test/ingest', async (req, reply) => {
     const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });

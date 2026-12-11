@@ -1,0 +1,97 @@
+// A fake Lidl Plus shopping-list server (tests and fakes mode only): the token endpoint, GET /v4/lists,
+// PATCH /v5/lists/{id} and the favourite store, with the request and answer shapes of the PR (lidlShopping.ts header).
+// Like the real server (coordinator.py:351-356) a write answer echoes what was sent, so `dropWrites` can simulate a lost write.
+import { LIDL_TOKEN_URL } from './lidlPlus.ts';
+import { SHOPPING_BASE, STORES_BASE, type LidlItem } from './lidlShopping.ts';
+
+export interface FakeLidlList { id: string; title: string; items: LidlItem[] }
+export interface FakeLidlRequest { method: string; url: string; headers: Record<string, string>; body: unknown }
+export interface FakeLidlState {
+  lists: FakeLidlList[];
+  favoriteStore: string | null;
+  /** 'refuse' answers the token endpoint with 400 */
+  token: 'ok' | 'refuse' | 'error';
+  /** how the API answers: normally, 401 always, 5xx, never (until aborted), or a network failure */
+  api: 'ok' | '401' | '500' | 'hang' | 'neterr';
+  /** writes are echoed but not kept */
+  dropWrites: boolean;
+  /** access tokens the server takes */
+  validAccess: Set<string>;
+  issued: number;
+  requests: FakeLidlRequest[];
+}
+
+export function freshFakeState(): FakeLidlState {
+  return {
+    lists: [
+      { id: 'list-main', title: 'A minha lista', items: [{ id: 'own-1', type: 'FreeText', title: 'Pão', quantity: 1, isChecked: false, lastUpdate: '2026-12-10T09:00:00.000' }] },
+      { id: 'list-casa', title: 'Casa', items: [] },
+    ],
+    favoriteStore: 'PT1234', token: 'ok', api: 'ok', dropWrites: false, validAccess: new Set(), issued: 0, requests: [],
+  };
+}
+
+const json = (status: number, body: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fetch: typeof fetch; state: FakeLidlState } {
+  const f = (async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const url = String(input instanceof Request ? input.url : input);
+    const method = (init.method ?? 'GET').toUpperCase();
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries((init.headers ?? {}) as Record<string, string>)) headers[k.toLowerCase()] = v;
+    let body: unknown = null;
+    if (typeof init.body === 'string') { try { body = JSON.parse(init.body); } catch { body = init.body; } }
+    state.requests.push({ method, url, headers, body });
+    const signal = init.signal;
+    if (state.api === 'neterr') throw new TypeError('fetch failed');
+    if (state.api === 'hang') {
+      return new Promise<Response>((_res, rej) => {
+        // a real hung socket keeps the event loop alive; so does this timer, until the client's timeout aborts
+        const keep = setInterval(() => {}, 1000);
+        const stop = () => { clearInterval(keep); rej(signal?.reason); };
+        if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop);
+      });
+    }
+    if (url === LIDL_TOKEN_URL) {
+      if (state.token === 'refuse') return json(400, { error: 'invalid_grant' });
+      if (state.token === 'error') return json(503, {});
+      state.issued++;
+      const access = `acc-${state.issued}`;
+      state.validAccess.add(access);
+      return json(200, { access_token: access, refresh_token: `ref-${state.issued}`, expires_in: 3600, token_type: 'Bearer' });
+    }
+    if (state.api === '500') return json(503, { error: 'unavailable' });
+    const auth = headers.authorization ?? '';
+    if (state.api === '401' || !auth.startsWith('Bearer ') || !state.validAccess.has(auth.slice(7))) return json(401, {});
+    if (method === 'GET' && url === `${SHOPPING_BASE}/v4/lists`) {
+      return json(200, { lists: state.lists.map((l, i) => ({ id: l.id, title: l.title, eTag: `e${i}`, itemsCount: l.items.length })) });
+    }
+    if (method === 'GET' && url.startsWith(`${STORES_BASE}/v1/users/me/favorite/`)) {
+      return state.favoriteStore ? json(200, { storeKey: state.favoriteStore }) : json(404, {});
+    }
+    const m = /\/v5\/lists\/([^/?]+)$/.exec(url);
+    if (method === 'PATCH' && url.startsWith(SHOPPING_BASE) && m) {
+      const list = state.lists.find((l) => l.id === decodeURIComponent(m[1]));
+      if (!list) return json(404, { error: 'not found' });
+      if (!headers['store-id']) return json(400, { error: 'Store-Id required' });
+      const b = (body ?? {}) as { items?: LidlItem[]; list?: { itemIds?: string[]; deletedItems?: { itemId: string }[] } };
+      const sent = Array.isArray(b.items) ? b.items : [];
+      if (!state.dropWrites) {
+        for (const it of sent) {
+          const i = list.items.findIndex((x) => x.id === it.id);
+          if (i >= 0) list.items[i] = { ...it }; else list.items.push({ ...it });
+        }
+        for (const d of b.list?.deletedItems ?? []) list.items = list.items.filter((x) => x.id !== d.itemId);
+        const order = b.list?.itemIds ?? [];
+        if (order.length) {
+          const pos = new Map(order.map((id, i) => [id, i]));
+          list.items.sort((x, y) => (pos.get(x.id) ?? order.length) - (pos.get(y.id) ?? order.length));
+        }
+      }
+      const answer = state.dropWrites ? [...list.items, ...sent.filter((s) => !list.items.some((x) => x.id === s.id))] : list.items;
+      return json(200, { items: answer, list: { id: list.id, title: list.title, itemIds: answer.map((x) => x.id) } });
+    }
+    return json(404, {});
+  }) as typeof fetch;
+  return { fetch: f, state };
+}
