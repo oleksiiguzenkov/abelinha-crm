@@ -5,14 +5,14 @@ import { type Ctx, body, q, idParam, sendHtml, see, wantsJson, type Rep } from '
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
-import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, type FormVals } from '../views/orders.ts';
+import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals } from '../views/orders.ts';
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
   bakeMode, MAX_ORDER_WEIGHT_G, MIN_ORDER_WEIGHT_G, validateOrderInput, orderToInput,
 } from '../../domain/orders.ts';
 import { FLOW, STATUS_LABEL, isOpen, type Status } from '../../domain/orderStates.ts';
-import { openProposals, getProposal, proposalInput, confirmProposal, snoozeProposal, rejectProposal, applyChange, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
+import { openProposals, getProposal, proposalInput, confirmProposal, snoozeProposal, rejectProposal, applyChange, acceptPaid, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
 import { chatById } from '../../domain/sync.ts';
 import { getCake, DomainError } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
@@ -21,7 +21,8 @@ import { periodRange, shoppingList } from '../../domain/shopping.ts';
 import { mergeSuggestions, mergeHint, mergeMarks, getBake, MERGEABLE_SQL } from '../../domain/bakes.ts';
 import { waitingWeight, waitingBakes } from '../../jobs/reminders.ts';
 import { registerBakes } from './bakes.ts';
-import { registerCooking } from './cooking.ts';
+import { orderIngredients } from '../../domain/cooking.ts';
+import { orderMessages } from '../../domain/messageLinks.ts';
 import type { AgreementT } from '../../ai/client.ts';
 import { eur, kg, parseEur, parseKgToGrams } from '../../lib/money.ts';
 import { localDate, localTime, addDays, ukDayLong, ukDayShort, weekdayShort, monthEnd, addMonths, weekday, UK_MONTH, isValidDate } from '../../lib/time.ts';
@@ -205,6 +206,7 @@ ${orderFields(db, v, errors)}
     const chat = o.chat_id ? chatById(db, o.chat_id) : undefined;
     const bake = o.bake_id ? getBake(db, o.bake_id) : undefined;
     const ev = orderEvents(db, o.id);
+    const convo = orderMessages(db, o.id);
     const next = FLOW[FLOW.indexOf(o.status) + 1];
     const paid = o.prepaid_cents + (o.balance_paid_cents ?? 0);
     const open = isOpen(o.status);
@@ -219,7 +221,7 @@ ${orderFields(db, v, errors)}
     const steps = FLOW.filter((s) => s !== 'closed');
     const at = FLOW.indexOf(o.status);
     const pay = o.status === 'new'
-      ? html`<div class="paycard"><div class="between"><span class="k">Передоплата ${qt.prepayPct ?? s.prepayPct}% очікується</span><span class="money num">${eur(qt.prepayCents)}</span></div>
+      ? html`<div class="paycard" id="pay"><div class="between"><span class="k">Передоплата ${qt.prepayPct ?? s.prepayPct}% очікується</span><span class="money num">${eur(qt.prepayCents)}</span></div>
 <form method="post" action="/orders/${o.id}/prepaid" class="inlineform">${field({ name: 'amount', label: 'Отримано, €', value: (qt.prepayCents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal' })}<input type="hidden" name="version" value="${o.version}">${button('Записати передоплату', { kind: 'primary' })}</form></div>`
       : o.prepaid_cents ? html`<div class="paycard ok"><div class="between"><span class="k">Передоплату отримано</span><span class="money num">${eur(o.prepaid_cents)}</span></div></div>` : '';
     const body = html`${topbar(o.cake_name, { back: '/orders', sub: html`${statusChip(o.status)} ${o.channel ? channelTag(o.channel) : ''}` })}
@@ -237,9 +239,10 @@ ${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">$
 ${o.notes ? html`<p class="small card pad">${o.notes}</p>` : ''}</section>
 ${pay}
 ${primary}
-${open && o.status !== 'issued' ? button(html`${icon('book', 20)} Приготування`, { href: `/cooking/order/${o.id}`, block: true, cls: 'cookbtn' }) : ''}
 ${secondary}
+${o.status !== 'cancelled' ? ingredientsBlock(orderIngredients(db, o), { fromOrder: true }) : ''}
 <div class="card pad lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}</div>
+${convo.length ? section('Переписка щодо замовлення', html`<ol class="ordermsgs" aria-label="Переписка щодо замовлення">${convo.map((m) => html`<li class="om ${m.direction}"><span class="who small muted">${m.direction === 'in' ? 'Клієнт' : 'Ми'} · ${ukDayShort(localDate(m.sent_at))} ${localTime(m.sent_at)}</span><p>${m.deleted_at ? html`<s>${m.text}</s>` : m.text || (m.media_kind === 'voice' ? `голосове${m.transcript ? `: «${m.transcript}»` : ''}` : m.media_kind === 'photo' ? 'фото' : '')}</p>${m.translation_uk ? html`<p class="tr small muted" lang="uk">Переклад: ${m.translation_uk}</p>` : ''}</li>`)}</ol>${chat ? html`<a class="small" href="/chats/${chat.id}">Відкрити чат</a>` : ''}`) : ''}
 ${section('Історія', html`<ul class="list small">${ev.map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ul>`)}
 ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`, html`${icon('trash', 18)} Видалити`, { fields: { version: o.version }, kind: 'danger', confirm: 'Видалити замовлення назавжди?', sm: true })}</div>` : ''}
 </div><div class="sumcol">${quotePanel(db, qt, { unitLabel: `${o.cake_name} · ${orderAmount(o)}` })}</div></div>`;
@@ -399,6 +402,11 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
       return see(reply, `/orders/${o.id}?t=updated`);
     } catch (e) { const f = fieldErrors(e); return changePage(reply, p, o, valsFromBody(b), f.errors, f.status); }
   });
+  // «Підтвердити оплату»: the paid proposal is accepted and its conversation joins the order; the payment itself is recorded on the order
+  app.post('/proposals/:id/paid', async (req, reply) => {
+    const orderId = acceptPaid(db, idParam(req), ctx.now());
+    return see(reply, `/orders/${orderId}?t=paid_ack#pay`);
+  });
   app.post('/proposals/:id/snooze', async (req, reply) => {
     const p = getProposal(db, idParam(req)); snoozeProposal(db, idParam(req), ctx.now());
     return see(reply, p ? `/chats/${p.chat_id}?t=snoozed` : '/?t=snoozed');
@@ -409,6 +417,5 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
   });
 
   registerBakes(app, ctx);
-  registerCooking(app, ctx);
   void wantsJson; void getOrder;
 }

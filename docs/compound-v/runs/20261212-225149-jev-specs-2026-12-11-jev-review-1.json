@@ -1,0 +1,30 @@
+{
+  "snapshot": "09e81bba8ad4e775b0e7f0ece82c9071b7ae4da6",
+  "summary": "Meets the request on the probed paths: the Jev gate routes at the >= 0.35 boundary (0.3499999 skipped, 0.35 and 0.35000001 routed, change_or_paid alone routes), falls back to OpenAI on 401 with no key or text in logs, and the link, unlink, paid, recheck and Jev-check POSTs refuse no session (401), cross-site or null Origin (403), return 405 on GET/HEAD/OPTIONS, and reject a message from another chat (404). /cooking routes are 404, cooking_ticks is gone, and the 200-code-point cap also holds on /products/quick. Only one low finding. Probes 6 and 7 were not run (no session or erasure change; the existing tests were relied on), and probe 5 was checked by reading the code because the test env forces fakes mode.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "4",
+    "9",
+    "3 skipped: no public route; every new route is behind the single owner session",
+    "5 skipped: production start with placeholder TYPESAFE_API_KEY could not be run (TEST_ENV sets ABELINHA_FAKES, which refuses production first); src/config.ts:54-59 read instead and config_typesafe_key exists",
+    "6 skipped: sessions unchanged by this change",
+    "7 skipped: erasure of new columns covered by the existing erase_clears_new_data test, not re-probed",
+    "8 skipped: no identifier normalisers changed; the name cap was probed under 2"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "retry-after from Jev is not capped, so one 429 with a huge value turns the gate off indefinitely (inference from reading)",
+      "evidence": "src/ai/jev.ts retryAfterMs returns any non-negative seconds or HTTP-date, and post() stores now+ms in jev_pause_until without a ceiling. A 'retry-after: 99999999' pauses Jev for about 3 years. OpenAI still runs for every update, so the effect is cost, not missed orders, and Підключення shows the error only for that one call.",
+      "reproduce": "In a test: f.state.script.push({status:429, retryAfter:'99999999'}); await j.gate('x').catch(()=>{}); jevPausedUntil(db) - NOW  // ~1e11 ms",
+      "file": "src/ai/jev.ts",
+      "line_start": 51,
+      "line_end": 80,
+      "confidence": 0.6,
+      "recommendation": "Clamp the pause, e.g. Math.min(ms, 15*60_000), and show the pause in the Jev row."
+    }
+  ]
+}

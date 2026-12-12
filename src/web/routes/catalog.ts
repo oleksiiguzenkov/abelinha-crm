@@ -43,6 +43,10 @@ export function parseQty(s: string): number | null {
 
 /** A product name is up to 200 characters (review F1); a stored longer name may be kept unchanged. */
 export const PRODUCT_NAME_MAX = 200;
+/** Characters as people count them: code points, so an emoji is one, not two UTF-16 units (review of run 20261212-220946, low 2). */
+export const charCount = (t: string) => [...t].length;
+/** The HTML maxlength counts UTF-16 units: twice the cap lets 200 emoji in; the server checks the real count. */
+const HTML_MAX = PRODUCT_NAME_MAX * 2;
 /** A package price is up to 10 000 € (review F2); a stored higher price may be kept unchanged. */
 export const PRODUCT_PRICE_MAX_CENTS = 1_000_000;
 
@@ -68,7 +72,7 @@ export function productInput(b: Record<string, string>, o: { prefix?: string; cr
   if (price !== null && price > PRODUCT_PRICE_MAX_CENTS && price !== o.current?.price_cents) throw new DomainError('price', 'Ціна упаковки — до 10 000 €', 400, k('price'));
   const name = oneLine(b[k('name')]);
   if (!name) throw new DomainError('name', 'Вкажіть назву', 400, k('name'));
-  if (name.length > PRODUCT_NAME_MAX && !(o.current && name === oneLine(o.current.name))) throw new DomainError('name', `Назва до ${PRODUCT_NAME_MAX} символів`, 400, k('name'));
+  if (charCount(name) > PRODUCT_NAME_MAX && !(o.current && name === oneLine(o.current.name))) throw new DomainError('name', `Назва до ${PRODUCT_NAME_MAX} символів`, 400, k('name'));
   if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, k('name'));
   return { name, unit, pack, price, store: (b[k('store')] ?? '').trim().slice(0, 40) || o.defaultStore };
 }
@@ -118,7 +122,7 @@ ${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з ар�
     const editForm = html`<form method="post" action="/recipes/${id}" class="card pad stack recipe-form">${errorSummary(errors)}
 <button type="submit" name="op" value="save" class="vh" tabindex="-1" aria-hidden="true">Зберегти</button>
 ${o.notice ? banner('ok', o.notice) : ''}
-${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors, multiline: true, attrs: 'maxlength="200"' })}
+${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors, multiline: true, attrs: `maxlength="${HTML_MAX}"` })}
 <div class="grid2">${field({ name: 'price', label: `Ціна, € ${c.unit === 'kg' ? 'за кг' : 'за шт'}`, value: b.price ?? num(c.price_cents / 100), inputmode: 'decimal', errors })}</div>
 <div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500" class="grow1">${b.summary ?? row?.summary ?? ''}</textarea></div>
 <fieldset class="field" id="f-items"><legend>Склад на 1 ${per}</legend>
@@ -128,7 +132,7 @@ ${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">
 <div class="hstack">${button(html`${icon('plus', 18)} Додати інгредієнт`, { name: 'op', value: 'addrow', sm: true, attrs: 'data-add-row formnovalidate' })}</div>
 <details class="newprod" id="f-new" ${newErr || o.openNew ? raw('open') : ''}><summary>Немає в списку? Новий продукт</summary>
 <div class="stack" data-newprod><div role="alert" class="err" data-newprod-err hidden></div>
-${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: `maxlength="${PRODUCT_NAME_MAX}"` })}
+${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: `maxlength="${HTML_MAX}"` })}
 ${chipRadios({ name: 'new_unit', legend: 'Одиниця', options: [['g', 'грами'], ['ml', 'мілілітри'], ['pcs', 'штуки']], selected: ['g', 'ml', 'pcs'].includes(b.new_unit) ? b.new_unit : 'g', id: 'f-new_unit' })}
 <div class="grid2">${field({ name: 'new_pack', label: 'Упаковка', value: b.new_pack ?? '', inputmode: 'decimal', errors, optional: true, hint: 'г, мл або шт в одній упаковці' })}${field({ name: 'new_price', label: 'Ціна упаковки, €', value: b.new_price ?? '', inputmode: 'decimal', errors, optional: true })}</div>
 <p class="small muted">Магазин — Lidl. Фото з lidl.pt знайдеться саме за кілька хвилин.</p>
@@ -185,7 +189,7 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
     try {
       const name = oneLine(b.name);
       if (!name) throw new DomainError('name', 'Вкажіть назву', 400, 'name');
-      if (name.length > 200) throw new DomainError('name', 'Назва до 200 символів', 400, 'name');
+      if (charCount(name) > PRODUCT_NAME_MAX) throw new DomainError('name', `Назва до ${PRODUCT_NAME_MAX} символів`, 400, 'name');
       if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, 'name');
       const price = parseEur(b.price);
       if (price === null || price <= 0) throw new DomainError('price', 'Вкажіть ціну', 400, 'price');
@@ -260,7 +264,7 @@ ${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
-${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(PRODUCT_NAME_MAX, p?.name.length ?? 0)}"` })}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"` })}
 <div class="grid2">${p ? '' : html`<div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}">${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select></div>`}
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}

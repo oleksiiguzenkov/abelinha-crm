@@ -7,6 +7,7 @@ import { seedCatalog } from './domain/catalog.ts';
 import { buildApp } from './web/app.ts';
 import { FakeAi, type AiClient } from './ai/client.ts';
 import { OpenAiClient } from './ai/openai.ts';
+import { JevHttp, type JevClient } from './ai/jev.ts';
 import { pathsFor } from './paths.ts';
 import { log, errCode } from './lib/log.ts';
 
@@ -23,6 +24,8 @@ async function main() {
   ensureChannels(db);
   seedCatalog(db, now());
   const ai: AiClient = cfg.fakes ? new FakeAi(db, now) : new OpenAiClient(db, cfg, now);
+  // the web process uses Jev only for «Перевірити ключ»; fakes mode wires it to the in-process fake server
+  let jev: JevClient | null = cfg.typesafeKey && !cfg.fakes ? new JevHttp(db, cfg.typesafeKey, now) : null;
   let onQueued: (() => void) | undefined;
   let lidl: import('./integrations/lidlSite.ts').LidlSite | undefined;
   let lidlPlusFetch: typeof fetch | undefined;
@@ -37,8 +40,12 @@ async function main() {
     lidlPlusState = fake.state;
     const { setupFakes } = await import('./demo.ts');
     const { pass } = await import('./pipeline.ts');
+    const { fakeJev } = await import('./ai/jevFake.ts');
+    const fj = fakeJev();
+    jev = new JevHttp(db, fj.state.key, now, fj.fetch);
     await setupFakes(db, p.dataDir, now);
-    onQueued = () => { void pass(db, ai, now, { mediaDir: p.mediaDir }); };
+    const jevFake = jev;
+    onQueued = () => { void pass(db, ai, now, { mediaDir: p.mediaDir, jev: jevFake }); };
     setInterval(onQueued, 2000).unref();
     // lidl.pt is never contacted in fakes mode: recorded pages answer instead
     const { LidlSite } = await import('./integrations/lidlSite.ts');
@@ -49,10 +56,10 @@ async function main() {
     let busy = false;
     setInterval(() => { if (busy) return; busy = true; void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now }).finally(() => { busy = false; }); }, 3000).unref();
   }
-  const app = await buildApp({ db, cfg, ai, paths: p, now, onQueued, lidl, lidlPlusFetch, lidlPlusClock });
+  const app = await buildApp({ db, cfg, ai, jev, paths: p, now, onQueued, lidl, lidlPlusFetch, lidlPlusClock });
   if (cfg.fakes) {
     const { registerTestHooks } = await import('./demo.ts');
-    registerTestHooks(app, db, ai, now, p.mediaDir, lidlPlusState);
+    registerTestHooks(app, db, ai, now, p.mediaDir, lidlPlusState, jev);
   }
   await app.listen({ port: cfg.port, host: cfg.host });
   log('web_started', { port: cfg.port, fakes: cfg.fakes });

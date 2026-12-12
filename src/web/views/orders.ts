@@ -1,7 +1,8 @@
 // Order form, quote panel and order rows (canvas: NewOrder, EditOrder, Order, Orders).
 import type { DB } from '../../db/index.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
-import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, type FieldErr } from '../ui.ts';
+import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, section, productThumb, type FieldErr } from '../ui.ts';
+import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import type { Quote } from '../../domain/pricing.ts';
@@ -147,4 +148,15 @@ export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith
 <span class="grow"><strong>${o.cake_name}</strong>${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
 <span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)}, ` : ''}${o.due_time} · ${bits}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}${o.message_flag ? chip('Нове в чаті', 'warn') : ''}${opts.mergeWith ? html`<span class="chip ok" data-merge-with="${opts.mergeWith}">можна обʼєднати</span>` : ''}</span></span>${raw('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg>')}</a>`;
+}
+
+/** «Інгредієнти на <вага>»: the recipe scaled to this cake, read-only (owner, 2026-12-12). Shared by the order and the
+ *  merged-cake pages; an order of a merged cake shows the whole bake with «спільний торт: N кг» and a link. */
+export function ingredientsBlock(v: Ingredients, o: { fromOrder?: boolean } = {}): Raw {
+  const amount = v.unit === 'kg' ? kg(v.weightG ?? 0) : `${v.qty ?? 0} шт`;
+  const note = v.bake && o.fromOrder ? html`<p class="small muted ingnote">Спільний торт: <a href="/bakes/${v.bake.id}">${kg(v.bake.weightG ?? 0)}</a> — кількості на весь торт.</p>` : '';
+  const body = v.lines.length
+    ? html`${note}<ul class="ings-ro">${v.lines.map((l) => html`<li class="row">${productThumb(l.photo, l.name)}<span class="grow"><strong>${l.name}</strong>${l.amount.exact ? html`<span class="sub">точно ${l.amount.exact}</span>` : ''}</span><span class="amt num">${l.amount.text}</span></li>`)}</ul>`
+    : html`${note}<p class="small muted">Рецепта ще немає.${v.cakeId ? html` <a href="/recipes/${v.cakeId}/edit">Додати рецепт</a>` : ''}</p>`;
+  return html`<div class="ingblock" id="ingredients">${section(`Інгредієнти на ${amount}`, html`<div class="card pad">${body}</div>`)}</div>`;
 }

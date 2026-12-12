@@ -15,12 +15,16 @@ import { localDate, localTime, daysBetween, isValidDate, isValidTime } from '../
 import { sha256 } from '../lib/crypto.ts';
 import { kg } from '../lib/money.ts';
 import { log, errCode } from '../lib/log.ts';
+import { windowMessages, linkUpTo, markHandled } from './messageLinks.ts';
+import { getSettings } from './settings.ts';
+import { JevError, setJevStatus, type JevClient } from '../ai/jev.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
 export interface Proposal {
   id: number; chat_id: number; kind: 'new' | 'change' | 'maybe_existing' | 'paid'; order_id: number | null; bake_id?: number | null; payload: string; status: string;
   anchor_message_id: number | null; snoozed_upto: number | null; fingerprint: string; another: number; quote_text: string; created_at: number;
+  confidence: number | null;
 }
 
 export function fingerprint(a: Pick<AgreementT, 'cakeId' | 'cakeName' | 'dueDate'>): string {
@@ -39,7 +43,13 @@ function linkedSummary(db: DB, orderId: number): string {
   return `#${o.id} ${o.cake_name} ${o.unit === 'kg' ? kg(o.weight_g ?? 0) : `${o.qty} шт`}, due ${o.due_date} ${o.due_time}, packaging ${o.packaging_label} ${o.packaging_cents / 100}€, decor ${o.decor_label} ${o.decor_cents / 100}€, status ${STATUS_LABEL[o.status]}`;
 }
 
-export interface RunOpts { now: number; mediaDir?: string }
+export interface RunOpts {
+  now: number; mediaDir?: string;
+  /** the Jev gate; null/undefined = no key, OpenAI decides alone */
+  jev?: JevClient | null;
+  /** the owner's «Перевірити ще раз» or the daily safety net: look at the window even without new messages, no gate */
+  force?: boolean;
+}
 
 /** Transcribe client voice messages in allowed chats only (A44). */
 async function transcribeVoices(db: DB, ai: AiClient, msgs: Message[], o: RunOpts) {
@@ -54,47 +64,93 @@ async function transcribeVoices(db: DB, ai: AiClient, msgs: Message[], o: RunOpt
   }
 }
 
+/** The orders a change or payment can refer to: the chat's open orders, else its latest not-cancelled one (A19 note). */
+function contextOrders(db: DB, chatId: number): Order[] {
+  const open = db.prepare("SELECT * FROM orders WHERE chat_id = ? AND status NOT IN ('closed','cancelled') ORDER BY id DESC LIMIT 5").all(chatId) as Order[];
+  if (open.length) return open;
+  return db.prepare("SELECT * FROM orders WHERE chat_id = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 1").all(chatId) as Order[];
+}
+
+/** Jev state (spec §3): plain dated lines, text and voice transcripts, and the open orders' cake, date and status.
+ *  No chat title, names, phones or handles. */
+export function jevState(msgs: Message[], orders: Order[]): string {
+  const head = orders.length
+    ? `Відкриті замовлення: ${orders.map((o) => `${o.cake_name}, ${o.due_date} ${o.due_time}, ${STATUS_LABEL[o.status]}`).join('; ')}`
+    : 'Відкритих замовлень немає';
+  return [head, ...lines(msgs).map((l) => `[${l.at}] ${l.dir === 'in' ? 'клієнт' : 'ми'}: ${l.text}`)].join('\n');
+}
+
+export interface JevLast { agreed: number; changeOrPaid: number; at: number; routed: boolean }
+
 /** One pass over a chat's new messages. Returns the proposal id created, if any. */
 export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts): Promise<number | null> {
   const chat = chatById(db, chatId);
-  if (!chat) return null;
+  if (!chat || chat.erased) return null;
   const fresh = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND id > ? ORDER BY sent_at, id').all(chatId, chat.ai_checked_upto) as Message[];
-  if (!fresh.length) return null;
-  const maxId = Math.max(...fresh.map((m) => m.id));
-  const markChecked = () => db.prepare('UPDATE chats SET ai_checked_upto = ? WHERE id = ?').run(maxId, chatId);
-  if (!chatAllowsAi(chat)) { markChecked(); return null; } // hidden, erased or never flagged: stays local (A33, A34)
-  const live = fresh.some((m) => !m.backfill);
+  if (!fresh.length && !o.force) return null;
+  const maxId = Math.max(chat.ai_checked_upto, ...fresh.map((m) => m.id));
+  const markChecked = () => db.prepare('UPDATE chats SET ai_checked_upto = MAX(ai_checked_upto, ?) WHERE id = ?').run(maxId, chatId);
+  // hidden, erased or never flagged: stays local (A33, A34); a forced check is the owner's own button, hidden still refused
+  if (o.force ? chat.hidden === 1 : !chatAllowsAi(chat)) { markChecked(); return null; }
+  const live = o.force || fresh.some((m) => !m.backfill);
   // "Не зараз" hides only until a newer message arrives (A16)
-  if (live) db.prepare("UPDATE proposals SET status = 'open' WHERE chat_id = ? AND status = 'snoozed' AND snoozed_upto < ?").run(chatId, maxId);
+  if (live && fresh.length) db.prepare("UPDATE proposals SET status = 'open' WHERE chat_id = ? AND status = 'snoozed' AND snoozed_upto < ?").run(chatId, maxId);
   await transcribeVoices(db, ai, fresh, o);
-  const context = (db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY sent_at DESC, id DESC LIMIT 40').all(chatId) as Message[]).reverse();
-  const linked = db.prepare("SELECT id, status FROM orders WHERE chat_id = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 1").get(chatId) as { id: number; status: string } | undefined;
-  const negatives = (db.prepare('SELECT excerpt FROM negative_examples ORDER BY id DESC LIMIT 10').all() as { excerpt: string }[]).map((r) => r.excerpt);
+  // only messages that belong to no order and were not turned down (spec §2 Window)
+  const win = windowMessages(db, chatId);
+  if (!win.length) { markChecked(); return null; }
+  const anchor = Math.max(...win.map((m) => m.id));
+  const ctxOrders = contextOrders(db, chatId);
   const today = localDate(o.now);
+  let scores: { agreed: number; changeOrPaid: number } | null = null;
+  if (o.jev && live && !o.force) {
+    try {
+      const g = await o.jev.gate(jevState(win, ctxOrders));
+      setJevStatus(db, { status: 'ok', at: o.now });
+      const th = getSettings(db).jevThreshold;
+      const routed = g.agreed >= th || g.changeOrPaid >= th;
+      const last: JevLast = { agreed: g.agreed, changeOrPaid: g.changeOrPaid, at: o.now, routed };
+      db.prepare('UPDATE chats SET jev_last = ? WHERE id = ?').run(JSON.stringify(last), chatId);
+      if (!routed) {
+        db.prepare('UPDATE chats SET gate_skipped_on = ? WHERE id = ?').run(today, chatId);
+        markChecked();
+        return null;
+      }
+      scores = g;
+    } catch (e) {
+      const code = e instanceof JevError ? e.code : errCode(e);
+      log('jev_failed', { chat: chatId, err: code });
+      if (code !== 'jev_paused') setJevStatus(db, { status: 'error', at: o.now, err: code });
+    }
+  }
+  db.prepare('UPDATE chats SET gate_skipped_on = NULL WHERE id = ?').run(chatId);
+  const negatives = (db.prepare('SELECT excerpt FROM negative_examples ORDER BY id DESC LIMIT 10').all() as { excerpt: string }[]).map((r) => r.excerpt);
   const a = await ai.agreement({
-    lines: lines(context), catalog: listCakes(db).map((c) => ({ id: c.id, name: c.name, name_pt: c.name_pt })),
-    linkedOrder: linked ? linkedSummary(db, linked.id) : null, negatives, today, history: !live,
+    lines: lines(win), catalog: listCakes(db).map((c) => ({ id: c.id, name: c.name, name_pt: c.name_pt })),
+    linkedOrder: ctxOrders.length ? ctxOrders.map((x) => linkedSummary(db, x.id)).join('\n') : null, negatives, today, history: !live,
   }, live ? 'proposal' : 'history');
   markChecked();
   if (a.kind === 'none' || !a.ownerAgreed && a.kind !== 'paid') return null;
   const fp = fingerprint(a);
-  const anchor = maxId;
   const payload = JSON.stringify(a);
+  const confidence = scores ? (a.kind === 'new_order' ? scores.agreed : scores.changeOrPaid) : null;
   const insert = (kind: Proposal['kind'], orderId: number | null, another = 0) => {
     if (db.prepare('SELECT 1 FROM negative_examples WHERE fingerprint = ?').get(fp)) return null;
     const prev = db.prepare("SELECT id, status FROM proposals WHERE chat_id = ? AND fingerprint = ? AND kind = ? AND status IN ('open','snoozed','rejected','accepted') ORDER BY id DESC LIMIT 1").get(chatId, fp, kind) as { id: number; status: string } | undefined;
-    if (prev && (prev.status === 'rejected' || (prev.status === 'accepted' && kind !== 'change'))) return null;
+    if (prev && (prev.status === 'rejected' || (prev.status === 'accepted' && kind !== 'change' && kind !== 'paid'))) return null;
     if (prev && prev.status !== 'accepted') {
-      db.prepare('UPDATE proposals SET payload = ?, anchor_message_id = ?, quote_text = ? WHERE id = ?').run(payload, anchor, a.quote.slice(0, 500), prev.id);
+      db.prepare('UPDATE proposals SET payload = ?, anchor_message_id = ?, quote_text = ?, confidence = ? WHERE id = ?').run(payload, anchor, a.quote.slice(0, 500), confidence, prev.id);
       return prev.status === 'open' ? prev.id : null;
     }
-    const id = Number(db.prepare(`INSERT INTO proposals(chat_id, kind, order_id, payload, anchor_message_id, fingerprint, another, quote_text, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?)`).run(chatId, kind, orderId, payload, anchor, fp, another, a.quote.slice(0, 500), o.now).lastInsertRowid);
+    const id = Number(db.prepare(`INSERT INTO proposals(chat_id, kind, order_id, payload, anchor_message_id, fingerprint, another, quote_text, created_at, confidence)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(chatId, kind, orderId, payload, anchor, fp, another, a.quote.slice(0, 500), o.now, confidence).lastInsertRowid);
     const ch = channelInfo(chat.channel).label;
     const title = kind === 'change' ? `${chat.title} хоче змінити замовлення` : kind === 'paid' ? `${chat.title} пише, що оплатив(ла)` : kind === 'maybe_existing' ? `Можливо, це вже замовлення: ${chat.title}` : `${chat.title} — ШІ знайшов домовленість`;
     notify(db, { dedupe: `proposal:${id}`, kind: `proposal_${kind}`, title, body: `${a.cakeName} · ${ch}`, link: `/chats/${chatId}`, channel: chat.channel }, o.now);
     return id;
   };
+  // which open order a change or payment refers to: the one the model named, else the latest
+  const linked = ctxOrders.find((x) => x.id === a.orderId) ?? ctxOrders[0];
   if (!live) {
     // History import never proposes new orders; future agreements are listed for manual confirmation (A17)
     if (a.kind === 'new_order' && a.dueDate && isValidDate(a.dueDate) && daysBetween(today, a.dueDate) >= 0 && !linked) return insert('maybe_existing', null);
@@ -115,6 +171,19 @@ export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts):
     return a.kind === 'change' || hasDiff(order, a) ? insert('change', order.id) : null; // A14
   }
   return a.kind === 'new_order' ? insert('new', null) : null;
+}
+
+/** Daily safety net (spec §5): chats the gate turned down get the normal OpenAI check once. */
+export async function recheckGated(db: DB, ai: AiClient, o: { now: number; mediaDir?: string }): Promise<number> {
+  const ids = (db.prepare('SELECT id FROM chats WHERE gate_skipped_on IS NOT NULL AND erased = 0').all() as { id: number }[]).map((r) => r.id);
+  let n = 0;
+  for (const id of ids) {
+    const c = chatById(db, id)!;
+    db.prepare('UPDATE chats SET gate_skipped_on = NULL WHERE id = ?').run(id);
+    if (!chatAllowsAi(c)) continue;
+    try { await runChat(db, ai, id, { ...o, force: true }); n++; } catch (e) { log('safety_net_failed', { chat: id, err: errCode(e) }); }
+  }
+  return n;
 }
 
 function hasDiff(o: NonNullable<ReturnType<typeof getOrder>>, a: AgreementT): boolean {
@@ -149,7 +218,7 @@ export function confirmProposal(db: DB, id: number, input: OrderInput, ctx: Ctx 
     }
     if (p.kind !== 'new' && p.kind !== 'maybe_existing') throw new DomainError('wrong_kind', 'Це не пропозиція нового замовлення', 409);
     if (p.status === 'rejected' || p.status === 'dismissed') throw new DomainError('proposal_closed', 'Пропозицію вже відхилено', 409);
-    const r = createOrder(db, { ...input, chatId: p.chat_id }, { ...ctx, source: 'ai', proposalId: id });
+    const r = createOrder(db, { ...input, chatId: p.chat_id }, { ...ctx, source: 'ai', proposalId: id, linkUpTo: p.anchor_message_id ?? undefined });
     db.prepare("UPDATE proposals SET status = 'accepted', decided_at = ?, order_id = ? WHERE id = ?").run(ctx.now, r.id, id);
     return { orderId: r.id, existed: r.existed, loadWarning: r.loadWarning };
   });
@@ -166,6 +235,7 @@ export function rejectProposal(db: DB, id: number, now: number): void {
   const p = getProposal(db, id); if (!p) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
   db.transaction(() => {
     db.prepare("UPDATE proposals SET status = 'rejected', decided_at = ? WHERE id = ?").run(now, id);
+    if (p.anchor_message_id) markHandled(db, p.chat_id, p.anchor_message_id);
     db.prepare('INSERT INTO negative_examples(fingerprint, excerpt, created_at) VALUES (?,?,?)').run(p.fingerprint, p.quote_text.slice(0, 300), now);
   })();
 }
@@ -179,6 +249,20 @@ export function applyChange(db: DB, id: number, patch: Partial<OrderInput>, vers
     const a = JSON.parse(p.payload) as AgreementT;
     updateOrder(db, p.order_id, patch, version, { ...ctx, reason: `зміна з чату: «${(a.quoteUk || a.quote).slice(0, 300)}»` });
     db.prepare("UPDATE proposals SET status = 'accepted', decided_at = ? WHERE id = ?").run(ctx.now, id);
+    if (p.anchor_message_id) linkUpTo(db, p.chat_id, p.order_id, p.anchor_message_id);
+    return p.order_id;
+  });
+}
+
+/** «Підтвердити оплату» on a paid proposal: accepted, and the conversation up to it belongs to the order. */
+export function acceptPaid(db: DB, id: number, now: number): number {
+  return tx(db, () => {
+    const p = getProposal(db, id);
+    if (!p || p.kind !== 'paid' || !p.order_id) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
+    if (p.status === 'accepted') return p.order_id;
+    if (p.status !== 'open' && p.status !== 'snoozed') throw new DomainError('proposal_closed', 'Цю пропозицію вже оброблено', 409);
+    db.prepare("UPDATE proposals SET status = 'accepted', decided_at = ? WHERE id = ?").run(now, id);
+    if (p.anchor_message_id) linkUpTo(db, p.chat_id, p.order_id, p.anchor_message_id);
     return p.order_id;
   });
 }

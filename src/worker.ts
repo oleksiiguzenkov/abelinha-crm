@@ -7,6 +7,8 @@ import { InstagramAdapter } from './channels/adapters.ts';
 import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
 import { secretGet, kvGet, kvSet } from './domain/kv.ts';
 import { OpenAiClient } from './ai/openai.ts';
+import { JevHttp } from './ai/jev.ts';
+import { recheckGated } from './domain/proposals.ts';
 import { webPushSender } from './jobs/push.ts';
 import { retention, createBackup, pruneBackups, uploadBackup } from './jobs/maintenance.ts';
 import { syncLidl, LidlPlusHttp } from './integrations/lidlPlus.ts';
@@ -32,6 +34,8 @@ async function main() {
   const backupKey = deriveKey(cfg.appSecret, 'backup');
   ensureChannels(db);
   const ai = new OpenAiClient(db, cfg, now);
+  // the Jev gate only with a key (spec §1); without it OpenAI decides alone
+  const jev = cfg.typesafeKey ? new JevHttp(db, cfg.typesafeKey, now) : null;
   const push = await webPushSender({ publicKey: cfg.vapidPublic, privateKey: cfg.vapidPrivate, subject: cfg.vapidSubject });
   const live: LiveCtx = {
     db, config: cfg, key, now,
@@ -69,6 +73,8 @@ async function main() {
       const file = await createBackup(db, p.dataDir, backupKey, now());
       pruneBackups(p.dataDir, now());
       if (cfg!.backupTarget) await uploadBackup(cfg!.backupTarget, file, p.ledger, now());
+      // safety net: chats the gate turned down get the normal OpenAI check once a day (spec §5)
+      await recheckGated(db, ai, { now: now(), mediaDir: p.mediaDir });
       if (secretGet(db, key, 'lidl_refresh_token')) await syncLidl(db, new LidlPlusHttp(db, key), now());
       kvSet(db, 'daily_done', today, now());
       log('daily_done', {});
@@ -77,7 +83,7 @@ async function main() {
 
   const loop = async () => {
     await channelsLoop().catch((e) => log('channels_loop_failed', { err: errCode(e) }));
-    await pass(db, ai, now, { mediaDir: p.mediaDir, push });
+    await pass(db, ai, now, { mediaDir: p.mediaDir, push, jev });
     db.prepare("INSERT INTO heartbeats(name, at) VALUES ('worker', ?) ON CONFLICT(name) DO UPDATE SET at = excluded.at").run(now());
   };
   setInterval(() => { void loop(); }, 5000);

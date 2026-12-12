@@ -20,6 +20,7 @@ import { secretSet, secretGet, kvGet, kvSet } from '../../domain/kv.ts';
 import { encrypt, sha256 } from '../../lib/crypto.ts';
 import { saveSubscription } from '../../jobs/push.ts';
 import { budgetState } from '../../ai/budget.ts';
+import { jevStatus, setJevStatus, jevPausedUntil, JevError } from '../../ai/jev.ts';
 import { siteStatus } from '../../domain/productPhotos.ts';
 import { eur } from '../../lib/money.ts';
 import { ukDayShort, localTime, localDate } from '../../lib/time.ts';
@@ -148,7 +149,7 @@ ${button('Відкрити', { sm: true })}</form>`)}</div>` : empty('Спові
     const item = (href: string, ic: string, label: string, sub: string) => html`<a class="row" href="${href}"><span class="ico ok">${icon(ic, 18)}</span><span class="grow"><strong>${label}</strong><span class="sub">${sub}</span></span>${icon('chev', 18)}</a>`;
     const b = budgetState(db, ctx.now());
     const body = html`${topbar('Ще', { logo: true })}
-${section('Робота', html`<div class="list">${item('/cooking', 'book', 'Приготування', 'Скільки чого брати на кожен торт')}${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
+${section('Робота', html`<div class="list">${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
 ${item('/receipts', 'receipt', 'Чеки', 'Завантажити чек, Lidl Plus')}${item('/clients', 'people', 'Клієнти', 'Нотатки, обʼєднання, експорт і стирання')}${item('/analytics', 'chart', 'Аналітика', 'Прибуток, торти, місяці')}</div>`)}
 ${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus, lidl.pt')}
 ${item('/more/import', 'book', 'Імпорт рецептів з ChatGPT', 'conversations.json з експорту')}${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}
@@ -183,6 +184,7 @@ ${section('ШІ та канали', html`<div class="card pad stack" id="ai"><p 
 ${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.overCents)}`, 'alert')}` : ''}</p>
 ${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
 <div class="grid2">${f('modelFast', 'Модель швидка (пошук домовленостей)', s.modelFast, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6-luna' })}${f('modelSmart', 'Модель розумна (відповіді, чеки, імпорт)', s.modelSmart, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6.2-sol' })}</div>
+<div class="grid2">${f('jevThreshold', 'Поріг Jev', String(s.jevThreshold).replace('.', ','), { hint: 'Від 0 до 1. OpenAI перевіряє переписку, коли Jev оцінює «домовились» або «зміна чи оплата» не нижче порогу. Низький поріг — менше пропущених замовлень.' })}${f('jevUsdPerMTok', 'Jev: $ за 1 млн токенів', String(s.jevUsdPerMTok).replace('.', ','), { hint: 'Ціна TypeSafe за вхідні токени; вихідні безкоштовні.' })}</div>
 ${f('usdToEur', 'Курс USD→EUR для підрахунку витрат', String(s.usdToEur).replace('.', ','), { hint: 'OpenAI рахує в доларах. 1 $ = … €' })}
 <div class="grid2">${f('igStandardHours', 'Instagram: звичайне вікно, год', s.igStandardHours)}${f('igHumanAgentDays', 'Instagram: HUMAN_AGENT, днів', s.igHumanAgentDays)}</div>
 <div class="grid2">${f('waDelayMinMs', 'WhatsApp: пауза від, мс', s.waDelayMinMs)}${f('waDelayMaxMs', 'WhatsApp: пауза до, мс', s.waDelayMaxMs)}</div></div>`)}
@@ -201,7 +203,7 @@ ${button('Зберегти налаштування', { kind: 'primary', block: 
       ovenPreheatKwh: num('ovenPreheatKwh'), ovenKwhPerHour: num('ovenKwhPerHour'), tariffEurPerKwh: num('tariffEurPerKwh'), ovenClientMultiplier: num('ovenClientMultiplier'),
       weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
       weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), mergeHintBelowG: kgToG('mergeHintBelowG'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
-      modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'),
+      modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'), jevThreshold: num('jevThreshold'), jevUsdPerMTok: num('jevUsdPerMTok'),
       igStandardHours: num('igStandardHours'), igHumanAgentDays: num('igHumanAgentDays'), waDelayMinMs: num('waDelayMinMs'), waDelayMaxMs: num('waDelayMaxMs'),
     };
     for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
@@ -264,6 +266,19 @@ ${listErr ? html`<span class="err" id="e-listId">${listErr.message}</span>` : ''
 ${field({ name: 'storeId', label: 'Магазин Lidl (Store-Id)', value: input.storeId ?? cfg.storeId ?? cache.favoriteStore ?? '', errors, hint: 'Наприклад PT1234 — ваш магазин у Lidl Plus. Можна ввести лише цифри.', attrs: 'maxlength="40" autocapitalize="characters" spellcheck="false"' })}
 ${button('Зберегти список і магазин')}</form>` : ''}</div>`;
   };
+  /** Jev decision model (spec §8): not set / working / error, one status (the last outcome), and a live key check. */
+  const jevCard = (errors: FieldErr[]) => {
+    const st = jevStatus(db); const has = !!ctx.jev;
+    const paused = jevPausedUntil(db) > ctx.now();
+    const err = errors.find((e) => e.field === 'jev');
+    const label = !has ? chip('не задано') : st?.status === 'error' ? chip('помилка', 'alert') : st?.status === 'ok' ? chip('працює', 'ok') : chip('ключ задано');
+    return html`<div class="card pad stack" id="jev"><div class="between"><strong>Jev — «договорились?»</strong>${label}</div>
+<p class="small muted" style="margin:0">${has ? 'Дешева модель TypeSafe AI спершу оцінює кожну нову переписку; OpenAI витягує замовлення, лише коли Jev каже «так» (поріг — у Налаштуваннях → ШІ).' : 'Ключ TYPESAFE_API_KEY не задано на сервері — замовлення в чатах шукає лише OpenAI. Як увімкнути — OPERATOR.md.'}</p>
+${has && st?.status === 'error' ? html`<p class="small" style="margin:0" data-jev-error>Остання помилка ${ukDayShort(localDate(st.at))} ${localTime(st.at)}: <code>${st.err ?? ''}</code>. Поки Jev не відповідає, кожну переписку перевіряє OpenAI.</p>` : ''}
+${has && paused ? html`<p class="small" style="margin:0">Jev просить почекати до ${localTime(jevPausedUntil(db))} — до того часу перевіряє OpenAI.</p>` : ''}
+${has ? html`<form method="post" action="/more/connections/jev/check" class="inline">${button('Перевірити ключ', { sm: true })}</form>` : ''}
+${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
+  };
   const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
     const login = new Map((db.prepare('SELECT channel, step, qr, error FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null }[]).map((r) => [r.channel, r]));
@@ -276,7 +291,7 @@ ${button('Зберегти список і магазин')}</form>` : ''}</div>
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
     const tgStep = tg?.step ?? '';
     return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
-${section('Канали', html`<div class="grid-cards">
+${section('Канали', html`<div class="grid-cards conn">
 ${card('telegram', html`${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', errors })}${button('Далі', { kind: 'primary' })}</form>`
       : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
       : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password">${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
@@ -292,6 +307,7 @@ ${field({ name: 'selfId', label: 'ID вашого Instagram-акаунта', err
 <p class="small muted" style="margin:0">Webhook: <code>${ctx.cfg.publicOrigin}/webhooks/instagram</code></p>
 ${st('instagram') === 'connected' ? postButton('/more/connections/instagram/disconnect', 'Відключити', { kind: 'danger', sm: true }) : ''}`)}
 </div>`)}
+${section('ШІ', jevCard(errors))}
 ${section('Lidl Plus', html`<form method="post" action="/more/connections/lidl" class="card pad stack" id="lidl">
 <div class="between"><strong>Lidl Plus</strong>${lidl?.status === 'expired' ? chip('увійдіть знову', 'alert') : lidl?.status === 'ok' ? chip('працює', 'ok') : chip(secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'збережено' : 'не підключено')}</div>
 ${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Як отримати — див. OPERATOR.md. Якщо Lidl Plus не працює, ціни можна вводити вручну й з чеків.' })}
@@ -373,6 +389,20 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
     return see(reply, '/more/connections?t=saved#lidl-list');
   });
 
+  app.post('/more/connections/jev/check', async (_req, reply) => {
+    if (!ctx.jev) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: 'Ключ Jev не задано на сервері (TYPESAFE_API_KEY)' }]) }), 400);
+    try {
+      await ctx.jev.check();
+      setJevStatus(db, { status: 'ok', at: ctx.now() });
+      return see(reply, '/more/connections?t=jev_ok#jev');
+    } catch (e) {
+      const code = e instanceof JevError ? e.code : 'jev_unknown';
+      setJevStatus(db, { status: 'error', at: ctx.now(), err: code });
+      log('jev_check_failed', { err: code });
+      return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: code === 'jev_http_401' ? 'Jev не прийняв ключ — перевірте TYPESAFE_API_KEY' : 'Jev не відповідає — спробуйте пізніше' }]) }), 502);
+    }
+  });
+
   // ---------- push (A65): the subscription arrives only from the button tap in app.js
   app.post('/push/subscribe', async (req, reply) => {
     const b = (req.body ?? {}) as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
@@ -408,5 +438,5 @@ const LABELS: Record<string, string> = {
   packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата', ovenPreheatKwh: 'Розігрів', ovenKwhPerHour: 'Випікання',
   tariffEurPerKwh: 'Тариф', ovenClientMultiplier: 'Робота духовки', weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
   staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', mergeHintBelowG: 'Підказка обʼєднати', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
-  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR',
+  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR', jevThreshold: 'Поріг Jev', jevUsdPerMTok: 'Jev: $ за 1 млн токенів',
 };

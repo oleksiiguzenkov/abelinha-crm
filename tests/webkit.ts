@@ -15,6 +15,8 @@ import { LidlSite } from '../src/integrations/lidlSite.ts';
 import { fixtureFetch, type FixtureLog } from '../src/integrations/lidlFixtures.ts';
 import type { DB } from '../src/db/index.ts';
 import { fakeLidlShopping, type FakeLidlState } from '../src/integrations/lidlShoppingFake.ts';
+import { JevHttp } from '../src/ai/jev.ts';
+import { fakeJev, type FakeJevState } from '../src/ai/jevFake.ts';
 
 export const ORIGIN = TEST_ENV.PUBLIC_ORIGIN;
 export const PASSWORD = 'correct horse battery';
@@ -25,6 +27,8 @@ export interface Web {
   lidlLog: FixtureLog; mediaDir: string;
   /** the fake Lidl Plus shopping-list server the app talks to */
   lidlPlus: FakeLidlState;
+  /** the fake Jev server, when the app was built with a Jev key (`web({ jev: true })`) */
+  jev: FakeJevState | null;
   get(url: string): Promise<{ status: number; body: string; headers: Record<string, unknown> }>;
   post(url: string, form: Record<string, string | number | string[]>, o?: { origin?: string | null; cookie?: string }): Promise<{ status: number; body: string; location: string }>;
 }
@@ -35,7 +39,7 @@ function enc(form: Record<string, string | number | string[]>): string {
   return p.toString();
 }
 
-export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch } = {}): Promise<Web> {
+export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch; jev?: boolean } = {}): Promise<Web> {
   const db = freshDb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abw-'));
   const now = () => o.now ?? NOW;
@@ -47,11 +51,13 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
   const lidl = new LidlSite(db, o.lidlFetch ?? fixtureFetch(lidlLog), { now, sleep: async () => {} });
   const mediaDir = path.join(dir, 'media');
   const lidlPlus = fakeLidlShopping();
-  const app = await buildApp({ db, cfg, ai, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
+  const fj = o.jev ? fakeJev() : null;
+  const jev = fj ? new JevHttp(db, fj.state.key, now, fj.fetch) : null;
+  const app = await buildApp({ db, cfg, ai, jev, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
     lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} } });
   await app.ready();
   const w: Web = {
-    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state,
+    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, jev: fj?.state ?? null,
     async get(url) { const r = await app.inject({ method: 'GET', url, headers: { cookie: w.cookie } }); return { status: r.statusCode, body: r.body, headers: r.headers }; },
     async post(url, form, po = {}) {
       const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', cookie: po.cookie ?? w.cookie };

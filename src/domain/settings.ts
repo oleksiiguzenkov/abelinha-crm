@@ -33,6 +33,10 @@ export const SettingsSchema = z.object({
   mergeHintBelowG: z.number().int().min(0).max(1_000_000),
   modelFast: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
   modelSmart: z.string().trim().min(3).max(60).regex(/^[A-Za-z0-9._:-]+$/),
+  /** «Поріг Jev»: OpenAI runs when either gate score is ≥ this */
+  jevThreshold: z.number().min(0).max(1),
+  /** Jev price, USD per million input tokens (output is free) */
+  jevUsdPerMTok: z.number().min(0).max(100),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -67,6 +71,8 @@ export const DEFAULTS: Settings = {
   mergeHintBelowG: 1000,
   modelFast: 'gpt-6-luna',
   modelSmart: 'gpt-6.2-sol',
+  jevThreshold: 0.35, // low on purpose: real orders are not missed (spec 2026-12-11-jev-agreement-gate §4)
+  jevUsdPerMTok: 0.042, // docs.typesafe.ai/models.md, read 2026-12-12
 };
 
 export function getSettings(db: DB): Settings {

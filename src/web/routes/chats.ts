@@ -6,7 +6,9 @@ import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, menu, chipRadios, type FieldErr } from '../ui.ts';
 import { chatById, chatMessages, setHidden, otherChats, chatAllowsAi, type Chat } from '../../domain/sync.ts';
 import { openProposals, getProposal, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
-import { draftReply, voiceReply, clientLang, LANGS } from '../../domain/reply.ts';
+import { draftReply, voiceReply, latestClientLang, replyLangChoice, LANGS } from '../../domain/reply.ts';
+import { runChat, acceptPaid, type JevLast } from '../../domain/proposals.ts';
+import { linkMessage, unlinkMessage, windowMessages } from '../../domain/messageLinks.ts';
 import { queueSend } from '../../domain/outbox.ts';
 import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
 import { getSettings } from '../../domain/settings.ts';
@@ -25,7 +27,7 @@ import { readUpload } from '../upload.ts';
 /** OpenAI speech-to-text takes files up to 25 MB. */
 const MAX_VOICE_BYTES = 25 * 1024 * 1024;
 
-interface Draft { text: string; uk: string; lang: string; transcript?: string }
+interface Draft { text: string; uk: string; lang: string; transcript?: string; auto?: boolean }
 
 export function registerChats(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
@@ -56,15 +58,15 @@ ${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочита
     const a = JSON.parse(p.payload) as AgreementT;
     const label = p.kind === 'change' ? 'Клієнт хоче змінити замовлення' : p.kind === 'paid' ? 'Клієнт пише, що оплатив(ла)' : p.kind === 'maybe_existing' ? 'Можливо, це вже замовлення' : 'ШІ знайшов домовленість';
     const hint = proposalMergeHint(db, p);
-    const primary = p.kind === 'paid' && p.order_id ? button('Записати оплату', { href: `/orders/${p.order_id}`, kind: 'primary', sm: true })
+    const primary = p.kind === 'paid' && p.order_id ? postButton(`/proposals/${p.id}/paid`, 'Підтвердити оплату', { kind: 'primary', sm: true })
       : button(p.kind === 'change' ? 'Переглянути зміну' : 'Створити замовлення', { href: `/proposals/${p.id}`, kind: 'primary', sm: true });
-    return html`<div class="card pad ai stack" role="region" aria-label="${label}"><span class="label">${icon('spark', 16)} ${label}</span>
+    return html`<div class="card pad ai stack" role="region" aria-label="${label}"><span class="label">${icon('spark', 16)} ${label}${p.confidence !== null && p.confidence !== undefined ? html` <span class="conf">впевненість ${Math.round(p.confidence * 100)}%</span>` : ''}</span>
 <strong>${a.cakeName}${a.weightKg ? ` · ${String(a.weightKg).replace('.', ',')} кг` : ''}${a.dueDate ? ` · ${ukDayShort(a.dueDate)}` : ''}</strong>
 ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>` : ''}
 <div class="hstack wrap">${primary}${hint ? button(`Обʼєднати з #${hint.id}`, { href: `/proposals/${p.id}?merge=${hint.id}`, sm: true }) : ''}${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не замовлення', { sm: true, kind: 'ghost' })}</div></div>`;
   };
 
-  const chatPage = (req: Req, reply: Rep, id: number, o: { draft?: Draft; errors?: FieldErr[]; status?: number; text?: string } = {}) => {
+  const chatPage = (req: Req, reply: Rep, id: number, o: { draft?: Draft; errors?: FieldErr[]; status?: number; text?: string; lang?: string } = {}) => {
     const c = chatById(db, id);
     if (!c || c.erased) throw new DomainError('chat_missing', 'Чат не знайдено', 404);
     const s = getSettings(db); const now = ctx.now();
@@ -74,7 +76,9 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
     const pol = policyFor(c.channel, c, now, s);
     const others = otherChats(db, id);
     const st = db.prepare('SELECT status FROM channels WHERE id = ?').get(c.channel) as { status: string } | undefined;
-    const lang = o.draft?.lang ?? clientLang(db, id);
+    // «Як у клієнта (авто)» is the default; a manual pick stays for that draft (spec 2026-12-12 §1)
+    const pick = o.draft ? (o.draft.auto ? 'auto' : o.draft.lang) : replyLangChoice(o.lang);
+    const lang = o.draft?.lang ?? (pick !== 'auto' ? pick : latestClientLang(db, id) ?? '');
     const errors = o.errors ?? [];
     const igBanner = c.channel === 'instagram'
       ? !pol.allowed ? banner('alert', html`${pol.reason ?? 'Вікно Instagram закрите.'} ${others.length ? 'Напишіть в інший канал:' : 'Інших каналів для цього клієнта немає.'}`, others[0] ? { href: `/chats/${others[0].id}`, label: `${channelInfo(others[0].channel).label}: ${others[0].title}` } : undefined)
@@ -83,19 +87,32 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
     const canSend = pol.allowed && st?.status === 'connected';
     const recent = db.prepare(`SELECT c.id, c.title, c.channel, c.unread, c.last_message_at, (SELECT text FROM messages m WHERE m.chat_id = c.id AND m.deleted_at IS NULL ORDER BY sent_at DESC, id DESC LIMIT 1) AS last_text
       FROM chats c WHERE c.erased = 0 AND c.hidden = 0 ORDER BY c.last_message_at DESC LIMIT 40`).all() as { id: number; title: string; channel: string; unread: number; last_message_at: number | null; last_text: string | null }[];
+    // «Привʼязати до замовлення…» / «Відвʼязати» (spec §2 Owner control): the shared menu() per message
+    const msgMenu = (m: (typeof msgs)[number]) => (orders.length || m.order_id) && !m.deleted_at ? html`<span class="msgmenu">${menu(`msg-${m.id}`, 'Дії з повідомленням', html`
+${orders.length ? html`<form method="post" action="/chats/${c.id}/messages/${m.id}/link" class="stack menuform"><label for="f-link-${m.id}">Привʼязати до замовлення…</label>
+<select id="f-link-${m.id}" name="orderId">${orders.map((x) => html`<option value="${x.id}" ${x.id === m.order_id ? raw('selected') : ''}>#${x.id} ${x.cake_name} · ${ukDayShort(x.due_date)}</option>`)}</select>${button('Привʼязати', { sm: true })}</form>` : ''}
+${m.order_id ? postButton(`/chats/${c.id}/messages/${m.id}/unlink`, html`${icon('x', 20)} Відвʼязати`) : ''}`)}</span>` : '';
     let lastDay = '';
     const today = localDate(now);
     const bubbles = msgs.map((m) => {
       const d = m.sent_at ? localDate(m.sent_at) : '';
       const sep = d && d !== lastDay ? html`<li class="day" aria-hidden="true">${d === today ? 'Сьогодні' : ukDayShort(d)}</li>` : '';
       lastDay = d || lastDay;
-      return html`${sep}<li class="msg ${m.direction}" data-channel="${c.channel}" ${m.deleted_at ? raw('data-deleted') : ''}>${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}${m.media_kind === 'voice' ? html`<span class="voice">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}${m.text || m.deleted_at ? html`<p class="tx">${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}</p>` : ''}<span class="tm">${m.sent_at ? localTime(m.sent_at) : ''}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення</a>` : ''}</span></li>`;
+      return html`${sep}<li class="msg ${m.direction}" data-channel="${c.channel}" ${m.deleted_at ? raw('data-deleted') : ''}>${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}${m.media_kind === 'voice' ? html`<span class="voice">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}${m.text || m.deleted_at ? html`<p class="tx">${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}</p>` : ''}${m.translation_uk && !m.deleted_at ? html`<p class="tr" lang="uk">Переклад: ${m.translation_uk}</p>` : ''}<span class="tm">${m.sent_at ? localTime(m.sent_at) : ''}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення #${m.order_id}</a>` : m.handled ? ' · не замовлення' : ''}${msgMenu(m)}</span></li>`;
     });
     const chatMenu = menu('chat-menu', 'Дії з чатом', html`
 ${c.client_id ? html`<a class="btn" href="/clients/${c.client_id}">${icon('user', 20)} Картка клієнта</a>` : ''}
 ${postButton(`/chats/${c.id}/read`, html`${icon('check', 20)} Позначити прочитаним`)}
 ${postButton(`/chats/${c.id}/hide`, html`${icon('eye', 20)} ${c.hidden ? 'Показати чат' : 'Приховати чат'}`, { fields: { hidden: c.hidden ? 0 : 1 } })}<hr aria-hidden="true">
 ${postButton(`/chats/${c.id}/erase`, html`${icon('trash', 20)} Стерти чат`, { kind: 'danger', confirm: 'Стерти всі повідомлення й медіа цього чату? Відновити не можна.' })}`);
+    const jl = (() => { try { return c.jev_last ? JSON.parse(c.jev_last) as JevLast : null; } catch { return null; } })();
+    const pct = (n: number) => `${Math.round(n * 100)}%`;
+    const freeCount = windowMessages(db, id).length;
+    const aiDetails = !c.hidden ? html`<details class="card pad aidetails" id="ai-details"><summary>${icon('spark', 16)} ШІ в цьому чаті</summary><div class="stack">
+<p class="small" style="margin:0">Нових повідомлень без замовлення: <strong class="num">${freeCount}</strong></p>
+${jl ? html`<p class="small" style="margin:0" data-jev-last>Jev ${ukDayShort(localDate(jl.at))} ${localTime(jl.at)}: домовились <strong class="num">${pct(jl.agreed)}</strong>, зміна чи оплата <strong class="num">${pct(jl.changeOrPaid)}</strong> — ${jl.routed ? 'передано OpenAI' : `нижче порогу ${pct(s.jevThreshold)}, OpenAI не питали`}</p>` : html`<p class="small muted" style="margin:0">Jev ще не оцінював цей чат.</p>`}
+${postButton(`/chats/${c.id}/recheck`, html`${icon('spark', 18)} Перевірити ще раз`, { sm: true })}
+<span class="small muted">Ще раз перевіряє переписку повною моделлю OpenAI, навіть якщо Jev сказав «ні».</span></div></details>` : '';
     const body = html`<header class="topbar chathead"><a class="back" href="/chats" aria-label="Назад до чатів">${icon('back')}</a><span class="avatar" data-channel="${c.channel}" aria-hidden="true">${initials(c.title)}</span>
 <div class="who"><h1>${c.title}</h1><div class="date">${channelTag(c.channel)}${o.draft || lang ? html`<span class="muted">· ${LANGS[lang] ?? lang}</span>` : ''}</div></div>
 ${button(html`${icon('plus', 18)}<span class="lbl">Замовлення</span>`, { href: `/orders/new?chat=${c.id}`, sm: true, cls: 'neworder', attrs: 'aria-label="Нове замовлення з цього чату"' })}${chatMenu}</header>
@@ -106,22 +123,24 @@ ${igBanner}${c.hidden ? banner('ok', 'Чат прихований: він нік
 ${props.map(propCard)}
 ${msgs.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
 <form method="post" action="/chats/${c.id}/send" class="composer" id="composer">${errorSummary(errors)}
-${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: lang, scroll: true, id: 'f-lang', options: Object.entries(LANGS).map(([k, l]) => [k, k.toUpperCase(), l] as [string, string, string]) })}
-${o.draft ? html`<div class="draftuk" lang="uk"><span class="label">Точний переклад · UA</span><p>${o.draft.uk}</p>${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
+${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: pick, scroll: true, id: 'f-lang', options: [['auto', `Як у клієнта (авто)${pick === 'auto' && lang ? ` · ${lang.toUpperCase()}` : ''}`, ''] as [string, string, string], ...Object.entries(LANGS).map(([k, l]) => [k, k.toUpperCase(), l] as [string, string, string])] })}
+${o.draft ? html`<div class="draftuk" lang="uk">${o.draft.lang !== 'uk' ? html`<span class="label">Точний переклад · UA</span><p>${o.draft.uk}</p>` : html`<span class="label">Чернетка українською — перекладу не треба</span>`}${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
 <div class="tones">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal', kind: o.draft ? '' : 'primary' })}
+<button type="button" class="btn mic dictate" data-action="record" aria-label="Надиктувати відповідь будь-якою мовою" aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button>
 ${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'warmer' })}${button('Коротше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'shorter' })}` : ''}</div>
-<div class="write"><button type="button" class="iconbtn mic" data-action="record" aria-label="Записати голос українською" aria-pressed="false" hidden>${icon('mic', 20)}</button>
-<label class="iconbtn attach" for="f-voice" title="Додати аудіо (голосом українською)" data-voice-file>${icon('clip', 20)}<span class="sr-only">Додати аудіо (голосом українською)</span></label>
+<div class="write">
+<label class="iconbtn attach" for="f-voice" title="Додати аудіо (будь-якою мовою)" data-voice-file>${icon('clip', 20)}<span class="sr-only">Додати аудіо (будь-якою мовою)</span></label>
 <input class="vh" id="f-voice" type="file" name="audio" accept="audio/*" capture required form="voice-form">
 <label class="sr-only" for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="1" maxlength="4000" placeholder="Напишіть відповідь або попросіть ШІ" data-ph-short="Відповідь або запит до ШІ|Відповідь" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea>
 <button class="iconbtn send" type="submit" aria-label="Надіслати" title="Надіслати" ${canSend ? '' : raw('disabled aria-disabled="true"')}>${icon('send', 20)}</button></div>
 <span class="rec-status" data-rec-status role="status" hidden></span>
 ${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'form="voice-form"', cls: 'voice-go', sm: true })}
 <input type="hidden" name="variant" value="${Number(q(req).v ?? 0) + 1}"></form>
-<form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" id="voice-form" data-voice><input type="hidden" name="lang" value="${lang}"></form>
+<form method="post" action="/chats/${c.id}/voice" enctype="multipart/form-data" id="voice-form" data-voice><input type="hidden" name="lang" value="${pick}"></form>
 </div><aside class="stack">
 ${c.client_id ? html`<a class="row card asidecard" href="/clients/${c.client_id}">${icon('user', 20)}<span class="grow"><strong>Картка клієнта</strong><span class="sub">Нотатки, замовлення, експорт</span></span>${icon('chev', 18)}</a>` : ''}
 ${section('Замовлення з цього чату', orders.length ? html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>` : html`<p class="small muted">${chatAllowsAi(c) ? 'Ще немає. Коли в чаті домовитесь, ШІ сам запропонує замовлення — ви лише підтвердите.' : 'ШІ для цього чату вимкнено — створіть замовлення кнопкою «Замовлення» вгорі.'}</p>`)}
+${aiDetails}
 ${others.length ? section('Інші канали клієнта', html`<div class="list">${others.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>`) : ''}
 </aside></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
@@ -144,7 +163,7 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
       const d = await draftReply(db, ctx.ai, id, { lang: b.lang, tone, variant: Number(b.variant) || 1, intent: tone === 'normal' && b.text?.trim() ? b.text : undefined });
       return chatPage(req, reply, id, { draft: d });
     } catch (e) {
-      if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text }); }
+      if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text, lang: b.lang }); }
       log('reply_draft_failed', { err: errCode(e) });
       return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'ШІ зараз недоступний — напишіть відповідь самі або спробуйте ще раз.' }], status: 503, text: b.text });
     }
@@ -159,7 +178,7 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
     const lang = up.fields.lang;
     try {
       const r = await voiceReply(db, ctx.ai, id, buf, MIME[kind], lang);
-      return chatPage(req, reply, id, { draft: { text: r.text, uk: r.uk, lang: r.lang, transcript: r.transcript } });
+      return chatPage(req, reply, id, { draft: { text: r.text, uk: r.uk, lang: r.lang, transcript: r.transcript, auto: r.auto } });
     } catch (e) {
       if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status }); }
       log('voice_failed', { err: errCode(e) });
@@ -173,6 +192,32 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
       ctx.onQueued?.();
       return see(reply, `/chats/${id}?t=queued`);
     } catch (e) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text }); }
+  });
+  // «Перевірити ще раз» (spec §5): the full OpenAI check now, the gate skipped; a hidden chat never goes to AI
+  app.post('/chats/:id/recheck', async (req, reply) => {
+    const id = idParam(req);
+    const c = chatById(db, id);
+    if (!c || c.erased) throw new DomainError('chat_missing', 'Чат не знайдено', 404);
+    if (c.hidden) throw new DomainError('chat_hidden', 'Прихований чат не надсилається в ШІ', 409);
+    if (!windowMessages(db, id).length) return see(reply, `/chats/${id}?t=nothing_new`);
+    try {
+      const pid = await runChat(db, ctx.ai, id, { now: ctx.now(), mediaDir: ctx.paths.mediaDir, force: true });
+      return see(reply, `/chats/${id}?t=${pid ? 'rechecked_found' : 'rechecked_none'}`);
+    } catch (e) {
+      log('recheck_failed', { err: errCode(e) });
+      return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'ШІ зараз недоступний — спробуйте ще раз пізніше.' }], status: 503 });
+    }
+  });
+  app.post('/chats/:id/messages/:mid/link', async (req, reply) => {
+    const id = idParam(req); const mid = idParam(req, 'mid');
+    const orderId = Number(body(req).orderId);
+    linkMessage(db, id, mid, Number.isInteger(orderId) && orderId > 0 ? orderId : 0);
+    return see(reply, `/chats/${id}?t=linked`);
+  });
+  app.post('/chats/:id/messages/:mid/unlink', async (req, reply) => {
+    const id = idParam(req); const mid = idParam(req, 'mid');
+    unlinkMessage(db, id, mid);
+    return see(reply, `/chats/${id}?t=unlinked`);
   });
   app.post('/chats/:id/erase', async (req, reply) => {
     eraseChat(db, idParam(req), privacy, ctx.now());

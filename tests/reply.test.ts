@@ -53,7 +53,7 @@ test('voice_reply_flow', async () => {
   assert.match(fr.text, /^\[fr\]/);
   const stt = ai.calls.filter((c) => c.task === 'stt');
   assert.equal(stt.length, 2);
-  assert.equal(stt[0].input, 'uk', 'the owner speaks Ukrainian');
+  assert.equal(stt[0].input, undefined, 'the owner may dictate in any language: no language is forced (spec 2026-12-12 §4)');
   assert.equal(outbox(db), 0);
 });
 

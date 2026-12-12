@@ -150,7 +150,7 @@ test('chat reply placeholder fits on a phone', async ({ page }) => {
     });
     expect(r.need, `${w}: «${r.text}» fits`).toBeLessThanOrEqual(r.room);
     if (w === 1440) expect(r.text).toBe('Напишіть відповідь або попросіть ШІ');
-    if (w === 1280) expect(r.text).toBe('Відповідь або запит до ШІ');
+    if (w === 1280) expect(r.text).toBe('Напишіть відповідь або попросіть ШІ'); // the mic moved beside «Згенерувати відповідь»: the field is wider
     if (w === 390) await page.screenshot({ path: `${OUT}/phone-chat-placeholder.png` });
   }
 });

@@ -53,3 +53,10 @@ Date: 2026-12-11 · Depth: light · Builds on: docs/compound-v/specs/2026-12-11-
 
 ## Out of scope
 Replacing OpenAI extraction or translation with Jev.
+
+## Also in this run (review findings of run 20261212-220946, cooking page; all low)
+1. **Doubled title:** the page title reads «Помилка: Помилка: …» on a what-if error.
+2. **Name cap and emoji:** the 200-character name cap counts UTF-16 code units, so 150 emoji are refused. Count by grapheme or code point.
+3. **Very small amounts:** they show as «0 г», and the «точно» value can contradict the rounding.
+4. **Bad ?w= with no recipe:** on a cake with no recipe it returns 400 with an error title but no visible message.
+5. **Ticks on removed ingredients:** a tick on an ingredient later removed from the recipe cannot be unticked, and it comes back if the ingredient is re-added. Drop orphan ticks.

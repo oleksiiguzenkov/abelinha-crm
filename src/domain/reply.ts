@@ -1,23 +1,15 @@
 // Reply drafting (A42, A43): drafts only. Sending is a separate POST by the owner (outbox).
 import type { DB } from '../db/index.ts';
-import type { AiClient } from '../ai/client.ts';
+import { latestClientLines, type AiClient, type ChatLine } from '../ai/client.ts';
 import { chatById, chatMessages } from './sync.ts';
 import { DomainError } from './catalog.ts';
 import { localDate, localTime } from '../lib/time.ts';
 import { kg } from '../lib/money.ts';
+import { detectLang } from '../lib/lang.ts';
 
 export const LANGS: Record<string, string> = { pt: 'Português', en: 'English', es: 'Español', fr: 'Français', uk: 'Українська', ru: 'Русский', de: 'Deutsch', it: 'Italiano' };
 
-export function detectLang(text: string): string {
-  const t = text.toLowerCase();
-  if (/[іїєґ]/.test(t)) return 'uk';
-  if (/[ыэъё]/.test(t)) return 'ru';
-  if (/[а-я]/.test(t)) return 'uk';
-  if (/\b(olá|ola|obrigad|bolo|quero|queria|para|você|sábado|domingo|não)\b|[ãõç]/.test(t)) return 'pt';
-  if (/\b(hola|gracias|pastel|tarta|quiero|sí)\b|ñ/.test(t)) return 'es';
-  if (/\b(bonjour|merci|gâteau|je|voudrais)\b/.test(t)) return 'fr';
-  return 'en';
-}
+export { detectLang } from '../lib/lang.ts';
 
 export function clientLang(db: DB, chatId: number): string {
   const chat = chatById(db, chatId);
@@ -33,25 +25,41 @@ function guardChat(db: DB, chatId: number) {
   return chat;
 }
 
+/** Chat lines for the reply and translate prompts (latest 30, deleted left out, voice transcripts kept). */
+function chatLines(db: DB, chatId: number): ChatLine[] {
+  return chatMessages(db, chatId, 30).filter((m) => !m.deleted_at).map((m) => ({ dir: m.direction, text: m.text + (m.transcript ? ` [${m.transcript}]` : ''), at: `${localDate(m.sent_at)} ${localTime(m.sent_at)}` }));
+}
+
+/** A two-letter code picked by the owner, else 'auto' (the language of the client's latest messages, spec 2026-12-12 §1). */
+export function replyLangChoice(v: string | undefined): string {
+  return v && /^[a-z]{2}$/.test(v) ? v : 'auto';
+}
+
+/** Local guess of the client's latest language, for the «авто» hint before any draft (no AI). */
+export function latestClientLang(db: DB, chatId: number): string | null {
+  const t = latestClientLines(chatLines(db, chatId)).map((l) => l.text).join(' ').trim();
+  return t ? detectLang(t) : null;
+}
+
 export async function draftReply(db: DB, ai: AiClient, chatId: number, o: { lang?: string; tone?: 'normal' | 'warmer' | 'shorter'; variant?: number; intent?: string }) {
   // the owner pressing the button is the consent for this one chat; the background pipeline still skips it (A34)
   const chat = guardChat(db, chatId);
-  const lang = o.lang && /^[a-z]{2}$/.test(o.lang) ? o.lang : clientLang(db, chatId);
+  const choice = replyLangChoice(o.lang);
   const order = db.prepare("SELECT * FROM orders WHERE chat_id = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 1").get(chatId) as any;
   const r = await ai.reply({
-    lines: chatMessages(db, chatId, 30).filter((m) => !m.deleted_at).map((m) => ({ dir: m.direction, text: m.text + (m.transcript ? ` [${m.transcript}]` : ''), at: `${localDate(m.sent_at)} ${localTime(m.sent_at)}` })),
-    lang, tone: o.tone ?? 'normal', variant: o.variant ?? 1, clientName: chat.title,
+    lines: chatLines(db, chatId), lang: choice, tone: o.tone ?? 'normal', variant: o.variant ?? 1, clientName: chat.title,
     orderSummary: order ? `${order.cake_name} ${order.unit === 'kg' ? kg(order.weight_g) : order.qty + ' шт'}, ${order.due_date} ${order.due_time}` : null,
     intent: o.intent?.slice(0, 1000),
   });
-  return { text: r.text, uk: r.translationUk, lang };
+  const lang = choice !== 'auto' ? choice : /^[a-z]{2}$/.test(r.lang) ? r.lang : latestClientLang(db, chatId) ?? 'pt';
+  return { text: r.text, uk: r.translationUk, lang, auto: choice === 'auto' };
 }
 
-/** Voice reply: Ukrainian speech -> transcript -> chosen language (A43). */
+/** Dictation (spec 2026-12-12 §4): speech in any language (auto-detected) -> transcript -> the reply language. */
 export async function voiceReply(db: DB, ai: AiClient, chatId: number, audio: Buffer, mime: string, lang?: string) {
   guardChat(db, chatId);
-  const target = lang && /^[a-z]{2}$/.test(lang) ? lang : clientLang(db, chatId);
-  const t = await ai.transcribe(audio, mime, 'uk');
-  const tr = await ai.translate(t.text, target);
-  return { transcript: t.text, text: tr.text, uk: tr.backUk, lang: target };
+  const choice = replyLangChoice(lang);
+  const t = await ai.transcribe(audio, mime);
+  const tr = await ai.translate(t.text, choice, chatLines(db, chatId));
+  return { transcript: t.text, text: tr.text, uk: tr.backUk, lang: tr.lang, auto: choice === 'auto' };
 }

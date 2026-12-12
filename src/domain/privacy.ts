@@ -19,7 +19,7 @@ function eraseChatRows(db: DB, chatId: number, p: PrivacyPaths): void {
   db.prepare('DELETE FROM proposals WHERE chat_id = ?').run(chatId);
   db.prepare('DELETE FROM outbox WHERE chat_id = ?').run(chatId);
   db.prepare('DELETE FROM notifications WHERE link LIKE ?').run(`/chats/${chatId}%`);
-  db.prepare("UPDATE chats SET erased = 1, title = 'стерто', phone = NULL, handle = NULL, client_id = NULL, unread = 0, lang = NULL WHERE id = ?").run(chatId);
+  db.prepare("UPDATE chats SET erased = 1, title = 'стерто', phone = NULL, handle = NULL, client_id = NULL, unread = 0, lang = NULL, jev_last = NULL, gate_skipped_on = NULL WHERE id = ?").run(chatId);
   for (const m of media) { try { fs.rmSync(path.join(p.mediaDir, m.media_path), { force: true }); } catch { /* already gone */ } }
   try { fs.rmSync(path.join(p.mediaDir, String(chatId)), { recursive: true, force: true }); } catch { /* none */ }
 }
@@ -100,7 +100,7 @@ export function exportClient(db: DB, clientId: number) {
   const client = db.prepare('SELECT id, name, notes, lang, created_at FROM clients WHERE id = ?').get(clientId);
   if (!client) throw new DomainError('not_found', 'Клієнта не знайдено', 404);
   const chats = (db.prepare('SELECT id, channel, title, phone, handle FROM chats WHERE client_id = ?').all(clientId) as { id: number }[])
-    .map((c) => ({ ...c, messages: db.prepare('SELECT direction, text, transcript, sent_at, media_kind FROM messages WHERE chat_id = ? ORDER BY sent_at').all(c.id) }));
+    .map((c) => ({ ...c, messages: db.prepare('SELECT direction, text, transcript, translation_uk, order_id, sent_at, media_kind FROM messages WHERE chat_id = ? ORDER BY sent_at').all(c.id) }));
   const orders = db.prepare('SELECT id, cake_name, unit, weight_g, qty, real_weight_g, due_date, due_time, recipient, notes, status, final_price_cents, prepaid_cents FROM orders WHERE client_id = ?').all(clientId);
   return { exported_at: new Date().toISOString(), controller: 'Abelinha Feliz, Setúbal', client, chats, orders };
 }

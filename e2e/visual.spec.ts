@@ -182,14 +182,17 @@ test('chat composer', async ({ page }) => {
     await expect(page.locator('.msg', { hasText: 'Perfeito' }).last().locator('.tm')).toHaveText(/\d\d:\d\d/);
     // language is a chip group of radios, not a select; one row of AI tone actions
     await expect(page.locator('#composer select')).toHaveCount(0);
-    await expect(page.locator('#composer input[type=radio][name=lang]')).toHaveCount(8);
-    await expect(page.locator('#composer .tones .btn')).toHaveCount(1);
+    // «Як у клієнта (авто)» + 8 languages (spec 2026-12-12 §1)
+    await expect(page.locator('#composer input[type=radio][name=lang]')).toHaveCount(9);
+    // the dictation mic sits beside «Згенерувати відповідь» (spec 2026-12-12 §4)
+    await expect(page.locator('#composer .tones .btn:visible')).toHaveCount(2);
+    await expect(page.locator('#composer .tones .btn.mic:visible')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Надіслати' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Записати голос/ })).toBeVisible();
-    // exactly one mic, one attach, one send; no leftover voice controls
+    await expect(page.getByRole('button', { name: /Надиктувати відповідь/ })).toBeVisible();
+    // exactly one mic (in the tones row), one attach, one send; no leftover voice controls
     const write = page.locator('#composer .write');
-    await expect(write.locator('.iconbtn:visible')).toHaveCount(3);
-    await expect(write.locator('.iconbtn.mic:visible')).toHaveCount(1);
+    await expect(write.locator('.iconbtn:visible')).toHaveCount(2);
+    await expect(page.locator('#composer .mic:visible')).toHaveCount(1);
     await expect(write.locator('label.attach:visible')).toHaveCount(1);
     await expect(page.locator('#composer').getByText('Перекласти аудіо')).toBeHidden();
     await expect(page.locator('#composer').getByText('No file chosen')).toHaveCount(0);
@@ -200,7 +203,7 @@ test('chat composer', async ({ page }) => {
   await page.getByRole('button', { name: /Згенерувати відповідь/ }).click();
   await expect(page.locator('.draftuk')).toBeVisible();
   const tops = await page.locator('#composer .tones .btn').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  expect(tops.length).toBe(3);
+  expect(tops.length).toBe(4);
   expect(new Set(tops).size).toBe(1);
 });
 

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { DB } from '../db/index.ts';
 import type { Config } from '../config.ts';
 import type { AiClient } from '../ai/client.ts';
+import type { JevClient } from '../ai/jev.ts';
 import { LidlSite, type Clock } from '../integrations/lidlSite.ts';
 import { LidlShoppingApi } from '../integrations/lidlShopping.ts';
 import { clientIp, csrfOk, securityHeaders } from './security.ts';
@@ -30,6 +31,8 @@ declare module 'fastify' {
 export interface Paths { dataDir: string; mediaDir: string; ledger: string }
 export interface AppDeps {
   db: DB; cfg: Config; ai: AiClient; paths: Paths; now?: () => number;
+  /** the Jev gate (null without TYPESAFE_API_KEY); fakes mode passes one wired to the in-process fake server */
+  jev?: JevClient | null;
   /** called after a chat message is queued, so a dev/test process can drain the outbox at once */
   onQueued?: () => void;
   /** lidl.pt client for «Знайти фото»; tests and fakes mode pass one that reads recorded pages */

@@ -54,3 +54,33 @@ test('no-slice screens', async ({ page, browser }) => {
   }
   await expect(page.locator('main')).not.toContainText(/шматоч/i);
 });
+
+// compound-v:design check for the Jev gate / reply language run: chat (translation, confidence, AI details, dictation),
+// the order's conversation and ingredients, and the Jev row in Підключення.
+test('jev and language screens', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { isoIn } = await import('./helpers.ts');
+  for (const [dir, text] of [['in', `Olá! Queria um napoleão de 1,5 kg para ${isoIn(12)} às 16:00, com uma vela`], ['out', 'Combinado! Fica 52 €']] as const) {
+    await page.request.post('/__test/ingest', { headers: { origin: 'http://localhost:3999' }, data: { channel: 'instagram', chat: 'ig-design-jev', title: 'Beatriz Design', text, dir } });
+  }
+  await page.goto('/chats');
+  await page.locator('a.chatrow', { hasText: 'Beatriz Design' }).click();
+  const chatUrl = new URL(page.url()).pathname;
+  await page.getByRole('link', { name: 'Створити замовлення' }).first().click();
+  await page.getByRole('button', { name: 'Створити замовлення' }).click();
+  await expect(page).toHaveURL(/t=created/);
+  const orderUrl = new URL(page.url()).pathname;
+  await page.request.post('/__test/ingest', { headers: { origin: 'http://localhost:3999' }, data: { channel: 'instagram', chat: 'ig-design-jev', title: 'Beatriz Design', text: 'Posso pagar amanhã por MB Way?' } });
+  for (const [w, h, tag] of [[1280, 800, 'laptop'], [390, 844, 'phone']] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const [name, url] of [['chat-jev', chatUrl], ['order-convo', orderUrl], ['connections-jev', '/more/connections#jev']] as const) {
+      await page.goto(url);
+      await page.evaluate(() => document.fonts.ready);
+      if (name === 'chat-jev') { await page.locator('#ai-details summary').click(); }
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 ? ''
+        : [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('.tones, .seg, .sr-only')).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.closest("[id]")?.id}`).join(' | '));
+      expect(wide, `${tag} ${name}: no sideways scroll`).toBe('');
+      await page.screenshot({ path: `test-results/design/${tag}-${name}.png`, fullPage: name !== 'chat-jev' });
+    }
+  }
+});

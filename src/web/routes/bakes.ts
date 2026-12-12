@@ -12,7 +12,8 @@ import { getCake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import { eur, kg, parseKgToGrams } from '../../lib/money.ts';
 import { localDate, localTime, ukDayLong, ukDayShort } from '../../lib/time.ts';
-import { orderAmount } from '../views/orders.ts';
+import { orderAmount, ingredientsBlock } from '../views/orders.ts';
+import { bakeIngredients } from '../../domain/cooking.ts';
 
 export function registerBakes(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
@@ -88,10 +89,10 @@ ${button('Відкрити', { href: `/orders/${o.id}`, sm: true, kind: 'ghost' 
     const body = html`${topbar(b.cake_name, { back: '/orders', sub: html`${chip('Один торт')} ${chip(b.status === 'open' ? 'Відкрито' : b.status === 'closed' ? 'Зважено' : 'Розʼєднано', b.status === 'open' ? '' : 'ok')}` })}
 ${errorSummary(errors)}
 <div class="cols"><div class="stack">
-${b.status === 'open' ? button(html`${icon('book', 20)} Приготування`, { href: `/cooking/bake/${id}`, block: true, cls: 'cookbtn' }) : ''}
 <div class="card pad stack"><div class="hstack">${cakeThumb(cake?.photo_url, b.cake_name, 'lg')}<div class="stack"><strong>${kg(b.real_weight_g ?? b.weight_g ?? 0)}${b.real_weight_g ? ' (зважено)' : ''}</strong>
 <span>${ukDayLong(b.due_date)}, ${b.due_time}${b.due_time_end ? `–${b.due_time_end}` : ''}</span></div></div>
 <div class="lines">${moneyLine('Виручка (сума замовлень)', sum.revenueCents)}${moneyLine('Собівартість торта', sum.costCents, { sub: 'ділиться між замовленнями за вагою' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>
+${b.status !== 'cancelled' ? ingredientsBlock(bakeIngredients(db, id)) : ''}
 ${section(`Клієнти (${live.length})`, html`<div class="list">${sum.lines.map(lineRow)}</div>`)}
 ${section('Історія', html`<ol class="list small">${bakeEvents(db, id).map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ol>`)}
 </div><div class="stack">

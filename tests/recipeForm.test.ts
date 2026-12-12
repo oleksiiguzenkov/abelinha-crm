@@ -217,7 +217,7 @@ test('cake_name_rules', async () => {
   }
   assert.equal(getCake(w.db, cake)!.name, n200);
   const page = await w.get(`/recipes/${cake}/edit`);
-  assert.match(page.body, /<textarea id="f-name" name="name" rows="1" class="grow1" data-oneline[^>]*maxlength="200"/);
+  assert.match(page.body, /<textarea id="f-name" name="name" rows="1" class="grow1" data-oneline[^>]*maxlength="400"/, "UTF-16 units: room for 200 emoji; the server caps 200 characters (review low 2)");
   // product name and order notes grow too
   assert.match((await w.get('/prices/new')).body, /<textarea id="f-name" name="name" rows="1" class="grow1" data-oneline/);
   assert.match((await w.get('/orders/new')).body, /<textarea id="f-notes" name="notes"[^>]*class="grow1"/);

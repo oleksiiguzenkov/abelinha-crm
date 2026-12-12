@@ -15,10 +15,12 @@ export interface Chat {
   id: number; channel: string; external_id: string; title: string; is_group: number; phone: string | null; handle: string | null;
   client_id: number | null; hidden: number; erased: number; prefilter_hit: number; last_message_at: number | null;
   last_inbound_at: number | null; unread: number; ai_checked_upto: number; lang: string | null;
+  jev_last: string | null; gate_skipped_on: string | null;
 }
 export interface Message {
   id: number; chat_id: number; external_id: string; direction: 'in' | 'out'; sender: string; text: string; media_kind: string | null;
   media_path: string | null; transcript: string | null; sent_at: number; edited_at: number | null; deleted_at: number | null; order_id: number | null; backfill: number;
+  handled: number; translation_uk: string | null; lang: string | null;
 }
 
 /** First connection keeps one calendar month: same wall time one month earlier, inclusive. */
@@ -48,7 +50,7 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
         return 'updated';
       }
       if (changedText && m.editedAt) {
-        db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(m.text, m.editedAt, existing.id);
+        db.prepare('UPDATE messages SET text = ?, edited_at = ?, translation_uk = NULL, lang = NULL WHERE id = ?').run(m.text, m.editedAt, existing.id);
         flagOrder(db, existing.order_id, 'edited');
         db.prepare('UPDATE chats SET ai_checked_upto = MIN(ai_checked_upto, ?) WHERE id = ?').run(existing.id - 1, chat.id);
         return 'updated';
@@ -56,10 +58,9 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
       return 'duplicate';
     }
     let mediaPath: string | null = null;
-    // a linked order picks up new messages too, so later changes are checked against it
-    const activeOrder = db.prepare(`SELECT id FROM orders WHERE chat_id = ? AND status NOT IN ('cancelled') ORDER BY id DESC LIMIT 1`).get(chat.id) as { id: number } | undefined;
-    const r = db.prepare(`INSERT INTO messages(chat_id, external_id, direction, sender, text, media_kind, sent_at, backfill, order_id)
-      VALUES (?,?,?,?,?,?,?,?,?)`).run(chat.id, m.externalId, m.direction, (m.sender ?? '').slice(0, 120), m.text, m.mediaKind ?? null, m.sentAt, o.backfill ? 1 : 0, activeOrder?.id ?? null);
+    // a new message belongs to no order until an order is created or a change / payment is confirmed (spec 2026-12-11 §2)
+    const r = db.prepare(`INSERT INTO messages(chat_id, external_id, direction, sender, text, media_kind, sent_at, backfill)
+      VALUES (?,?,?,?,?,?,?,?)`).run(chat.id, m.externalId, m.direction, (m.sender ?? '').slice(0, 120), m.text, m.mediaKind ?? null, m.sentAt, o.backfill ? 1 : 0);
     const msgId = Number(r.lastInsertRowid);
     if (m.media && o.mediaDir) {
       const dir = path.join(o.mediaDir, String(chat.id));

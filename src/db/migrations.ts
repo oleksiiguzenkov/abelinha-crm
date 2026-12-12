@@ -217,4 +217,21 @@ CREATE TABLE cooking_ticks(id INTEGER PRIMARY KEY,
 CREATE UNIQUE INDEX cooking_ticks_order ON cooking_ticks(order_id, item_key) WHERE order_id IS NOT NULL;
 CREATE UNIQUE INDEX cooking_ticks_bake ON cooking_ticks(bake_id, item_key) WHERE bake_id IS NOT NULL;
 `,
+  /* 12: messages belong to orders (owner, 2026-12-11): a message is linked only when an order is created from the chat,
+     a change or payment is confirmed, or the owner links it; «Ні» marks it handled. Jev gate scores per chat, the
+     proposal's confidence, and the stored Ukrainian translation of an incoming message (spec 2026-12-12).
+     Existing data: each message belongs to the earliest order of its chat created at or after it; later ones are free. */ `
+ALTER TABLE messages ADD COLUMN handled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN translation_uk TEXT;
+ALTER TABLE messages ADD COLUMN lang TEXT;
+ALTER TABLE chats ADD COLUMN jev_last TEXT;
+ALTER TABLE chats ADD COLUMN gate_skipped_on TEXT;
+ALTER TABLE proposals ADD COLUMN confidence REAL;
+UPDATE messages SET order_id = (SELECT o.id FROM orders o WHERE o.chat_id = messages.chat_id AND o.created_at >= messages.sent_at
+  ORDER BY o.created_at, o.id LIMIT 1);
+CREATE INDEX messages_order ON messages(order_id);
+`,
+  /* 13: no separate «Приготування» page and no ticks (owner, 2026-12-12): the ingredients live inside the order. */ `
+DROP TABLE cooking_ticks;
+`,
 ];

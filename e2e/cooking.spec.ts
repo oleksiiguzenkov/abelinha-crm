@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { isoIn } from './helpers.ts';
 
+// Owner, 2026-12-12: no separate «Приготування» page — the ingredients live inside the order and the merged cake.
 async function newOrder(page: Page, who: string, kg: string, days: number) {
   await page.goto('/orders/new');
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
@@ -12,59 +13,40 @@ async function newOrder(page: Page, who: string, kg: string, days: number) {
   return Number(/\/orders\/(\d+)/.exec(page.url())![1]);
 }
 
-const num = (s: string | null) => Number((s ?? '').replace(/[^\d,]/g, '').replace(',', '.'));
-
-test('ticks persist and what-if is live', async ({ page }) => {
-  const id = await newOrder(page, 'Cook Test', '1,5', 4);
-  // the order page opens the same view
-  await expect(page.getByRole('link', { name: 'Приготування' })).toHaveAttribute('href', `/cooking/order/${id}`);
+test('ingredients inside the order', async ({ page }) => {
+  test.setTimeout(60_000);
+  const day = 17;
+  const a = await newOrder(page, 'Ing One', '1,5', day);
+  await page.goto(`/orders/${a}`);
+  const block = page.locator('#ingredients');
+  await expect(block).toContainText('Інгредієнти на 1,5 кг');
+  await expect(block.locator('li', { hasText: 'Масло 82%' }).locator('.amt')).toHaveText('450 г');
+  await expect(page.getByRole('link', { name: /Приготування/ })).toHaveCount(0);
   await page.goto('/more');
-  await page.getByRole('link', { name: /Приготування/ }).click();
-  await expect(page).toHaveURL(/\/cooking$/);
-  await page.locator('a.cookrow', { hasText: 'Cook Test' }).click();
-  await expect(page).toHaveURL(new RegExp(`/cooking/order/${id}$`));
-  const first = page.locator('ul.cook > li').first();
-  const tick = first.locator('button.check');
-  await expect(tick).toHaveAttribute('aria-pressed', 'false');
-  await tick.click();
-  await expect(tick).toHaveAttribute('aria-pressed', 'true');
-  await expect(first).toHaveClass(/done/);
-  await page.reload();
-  await expect(page.locator('ul.cook > li').first().locator('button.check')).toHaveAttribute('aria-pressed', 'true');
-  // «Інша вага»: live, saves nothing
-  const amt = page.locator('ul.cook > li .amt').first();
-  const base = num(await amt.textContent());
-  await page.getByLabel(/Інша вага, кг/).fill('3');
-  await expect(page.locator('[data-cook-out]')).toContainText('нічого не збережено');
-  await expect.poll(async () => num(await amt.textContent())).toBe(base * 2);
-  await expect(page.locator('ul.cook > li').first().locator('button.check')).toHaveAttribute('aria-pressed', 'true');
-  await page.getByLabel(/Інша вага, кг/).fill('0');
-  await expect(page.locator('#e-w')).toBeVisible();
-  await page.reload();
-  await expect(page.getByLabel(/Інша вага, кг/)).toHaveValue('');
-  expect(num(await page.locator('ul.cook > li .amt').first().textContent())).toBe(base);
-  await expect(page.locator('[data-cook-out]')).not.toContainText('нічого не збережено');
-  // «Скинути» clears this cake's ticks
-  await page.getByRole('button', { name: 'Скинути' }).click();
-  await page.getByRole('button', { name: 'Так' }).click();
-  await expect(page.locator('ul.cook > li').first().locator('button.check')).toHaveAttribute('aria-pressed', 'false');
-  await page.reload();
-  await expect(page.locator('ul.cook button.check[aria-pressed="true"]')).toHaveCount(0);
-});
-
-test('cooking screens', async ({ page }) => {
-  test.setTimeout(90_000);
-  await page.goto('/cooking');
-  const href = await page.locator('a.cookrow').first().getAttribute('href');
-  expect(href).toMatch(/^\/cooking\/(order|bake)\/\d+$/);
-  const sizes = [[430, 932, 'phone430'], [390, 844, 'phone390'], [360, 780, 'phone360'], [820, 1180, 'tablet'], [1280, 800, 'laptop']] as const;
-  for (const [w, h, tag] of sizes) {
+  await expect(page.locator('main')).not.toContainText('Приготування');
+  expect((await page.request.get('/cooking')).status()).toBe(404);
+  // merged: each order shows the whole cake with a link to it
+  const b = await newOrder(page, 'Ing Two', '1', day);
+  await page.goto('/bakes/merge');
+  await page.locator('a.chip', { hasText: 'Наполеон класичний' }).click();
+  await page.locator('label.row', { hasText: 'Ing One' }).locator('input').check();
+  await page.locator('label.row', { hasText: 'Ing Two' }).locator('input').check();
+  await page.getByRole('button', { name: 'Порахувати' }).click();
+  await page.getByRole('button', { name: 'Обʼєднати', exact: true }).click();
+  await expect(page).toHaveURL(/\/bakes\/\d+/);
+  const bakeUrl = new URL(page.url()).pathname;
+  await expect(page.locator('#ingredients')).toContainText('Інгредієнти на 2,5 кг');
+  await expect(page.locator('#ingredients li', { hasText: 'Масло 82%' }).locator('.amt')).toHaveText('750 г');
+  await page.goto(`/orders/${b}`);
+  await expect(page.locator('#ingredients')).toContainText('Інгредієнти на 2,5 кг');
+  await expect(page.locator('#ingredients')).toContainText('Спільний торт');
+  await page.locator('#ingredients').getByRole('link', { name: /2,5 кг/ }).click();
+  await expect(page).toHaveURL(new RegExp(`${bakeUrl}$`));
+  for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 800, 'laptop']] as const) {
     await page.setViewportSize({ width: w, height: h });
-    for (const [name, url] of [['list', '/cooking'], ['cake', href!]] as const) {
-      await page.goto(url);
-      await page.evaluate(() => document.fonts.ready);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag} ${name}: no sideways scroll`).toBe(true);
-      if (name === 'cake' || tag === 'phone390' || tag === 'laptop') await page.screenshot({ path: `test-results/design/cooking-${tag}-${name}.png`, fullPage: true });
-    }
+    await page.goto(`/orders/${b}`);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: no sideways scroll`).toBe(true);
+    await page.locator('#ingredients').screenshot({ path: `test-results/design/${tag}-order-ingredients.png` });
   }
 });

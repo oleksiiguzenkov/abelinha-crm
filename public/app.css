@@ -619,6 +619,7 @@ figure.chart svg { max-height: 260px; }
 a.card, a.row, a.ocard, a.chatrow, a.tile { text-decoration: none; color: inherit; }
 .grid-cards { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (min-width: 768px) { .grid-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; } }
+@media (max-width: 767px) { .grid-cards.conn { grid-template-columns: minmax(0, 1fr); } } /* Підключення: one channel card per row on a phone (the status chip never overflows) */
 .grid-cards > a.card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .grid-cards > a.card:hover { border-color: #D9C8AE; box-shadow: 0 6px 18px rgba(46,30,26,.06); }
 .thumb.cover { width: 100%; height: 132px; border-radius: 0; }
@@ -752,22 +753,31 @@ details.newprod { border: 1px dashed #D9C8AE; border-radius: 16px; padding: 4px 
 details.newprod > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 details.newprod[open] { padding-bottom: 12px; }
 
-/* ---- «Приготування»: large type and 44 px ticks for a phone or a tablet on the kitchen counter (DESIGN.md › Components) */
-.cookhead { display: flex; gap: 14px; align-items: center; }
-.cookhead .thumb { width: 72px; height: 72px; border-radius: 14px; flex: none; }
-.cookhead .big { font-family: Lora, serif; font-size: 26px; font-weight: 600; }
-.whatif .hstack { flex-wrap: nowrap; gap: 8px; }
-.whatif input { flex: 1 1 auto; min-width: 0; }
-.whatif .btn { flex: none; }
-ul.shop.cook > li { padding: 10px 8px; min-height: 64px; gap: 10px; }
-ul.shop.cook .grow { min-width: 0; }
-ul.shop.cook .grow strong { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
-ul.shop.cook .amt { font-size: 22px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
-ul.shop.cook > li.done .amt { color: var(--honey-ink); }
-.cookfoot { gap: 12px; flex-wrap: wrap; }
-.cooknotes p, .cooknotes ol { margin: 0; }
-.cooknotes ol { padding-left: 22px; display: grid; gap: 6px; }
-.cookbtn { gap: 8px; }
-.cookrow .sub + .sub { margin-top: 0; }
-@media (min-width: 768px) { ul.shop.cook .grow strong { font-size: 20px; } ul.shop.cook .amt { font-size: 26px; } }
-@media (max-width: 360px) { ul.shop.cook .amt { font-size: 19px; } ul.shop.cook .thumb { display: none; } }
+/* ---- «Інгредієнти на …» inside the order and merged-cake pages: read-only, big amounts for a phone on the counter (DESIGN.md › Components) */
+ul.ings-ro { list-style: none; margin: 0; padding: 0; }
+ul.ings-ro > li { display: flex; align-items: center; gap: 10px; padding: 10px 0; min-height: 56px; }
+ul.ings-ro > li + li { border-top: 1px solid var(--line-soft); }
+ul.ings-ro .grow { min-width: 0; }
+ul.ings-ro .grow strong { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+ul.ings-ro .amt { font-size: 20px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+.ingnote { margin: 0 0 6px; }
+@media (max-width: 360px) { ul.ings-ro .amt { font-size: 18px; } ul.ings-ro .thumb { display: none; } }
+
+/* ---- chat: Jev confidence, AI details, message menu, dictation (spec 2026-12-11 Jev gate, 2026-12-12 reply language) */
+.ai .conf { margin-left: 6px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--honey-ink); }
+.aidetails summary { cursor: pointer; font-weight: 800; display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; }
+.aidetails summary::-webkit-details-marker { display: none; }
+.card code { overflow-wrap: anywhere; }
+.aidetails .stack { margin-top: 6px; }
+.msg .msgmenu { display: inline-block; vertical-align: middle; margin: -6px -8px -6px 2px; }
+.msg .msgmenu .iconbtn { width: 32px; height: 32px; border-color: transparent; background: transparent; color: var(--muted); }
+.msg .msgmenu .iconbtn::after { content: ''; position: absolute; inset: -6px; }
+.menuform { padding: 8px 12px; }
+.menuform label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.composer .tones .btn.dictate { background: var(--honey-tint); border-color: #F2D58A; color: var(--honey-ink); }
+@media (max-width: 420px) { .composer .tones .btn.dictate { width: 48px; padding: 0; } .composer .tones .btn.dictate .lbl { display: none; } }
+.composer .tones .btn.dictate[aria-pressed="true"] { background: var(--berry); border-color: var(--berry); color: #fff; }
+ol.ordermsgs { list-style: none; margin: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); max-height: 480px; overflow-y: auto; }
+ol.ordermsgs .om p { margin: 2px 0 0; overflow-wrap: anywhere; }
+ol.ordermsgs .om.out { padding-left: 12px; border-left: 3px solid var(--honey-tint); }
+ol.ordermsgs .tr { border-top: 1px dashed var(--line); padding-top: 4px; margin-top: 4px; }

@@ -23,6 +23,8 @@ export interface Config {
   instagramVerifyToken: string | null;
   trustedProxies: string[];
   backupTarget: string | null;
+  /** Jev decision-model gate (optional): without it OpenAI decides alone */
+  typesafeKey: string | null;
   fakes: boolean;
 }
 
@@ -46,6 +48,15 @@ export function placeholderApiKey(v: string): boolean {
 function apiKey(env: NodeJS.ProcessEnv, key: string, minLen: number, mode: Config['env']): string {
   const v = need(env, key, minLen);
   if (mode === 'production' && placeholderApiKey(v)) throw new ConfigError(`${key} has a placeholder value`);
+  return v;
+}
+
+/** Optional TYPESAFE_API_KEY: absent → gate off; present → no placeholder in production. */
+function typesafeKey(env: NodeJS.ProcessEnv, mode: Config['env']): string | null {
+  const v = (env.TYPESAFE_API_KEY ?? '').trim();
+  if (!v) return null;
+  if (/\s/.test(v) || v.length < 16) throw new ConfigError('TYPESAFE_API_KEY looks incomplete');
+  if (mode === 'production' && (PLACEHOLDER.test(v) || placeholderApiKey(v) || /change[-_ ]?me|placeholder/i.test(v))) throw new ConfigError('TYPESAFE_API_KEY has a placeholder value');
   return v;
 }
 
@@ -92,6 +103,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     instagramVerifyToken: env.INSTAGRAM_VERIFY_TOKEN?.trim() || null,
     trustedProxies: (env.TRUSTED_PROXIES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     backupTarget: env.BACKUP_TARGET?.trim() || null,
+    typesafeKey: typesafeKey(env, mode),
     fakes,
   };
 }

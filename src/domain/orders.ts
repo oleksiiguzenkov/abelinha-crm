@@ -1,4 +1,5 @@
 // Orders: the single validation and write path (R3). Every write runs in one transaction with a version check.
+import { linkUpTo, maxMessageId } from './messageLinks.ts';
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
 import { DomainError, getCake, cakePhoto } from './catalog.ts';
@@ -167,7 +168,7 @@ function packagingCost(s: Settings, i: OrderInput): number {
 
 export interface CreateResult { id: number; existed: boolean; loadWarning: string | null }
 
-export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: string | null; source?: 'manual' | 'ai'; proposalId?: number | null; expectedPriceCents?: number | null }): CreateResult {
+export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: string | null; source?: 'manual' | 'ai'; proposalId?: number | null; expectedPriceCents?: number | null; linkUpTo?: number }): CreateResult {
   return tx(db, () => {
     if (ctx.formToken) {
       const ex = db.prepare('SELECT id FROM orders WHERE form_token = ?').get(ctx.formToken) as { id: number } | undefined;
@@ -208,8 +209,9 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
     const id = Number(r.lastInsertRowid);
     event(db, id, ctx.now, 'created', ctx.source === 'ai' ? 'створено з чату. ШІ знайшов домовленість, ви підтвердили.' : 'створено вручну.');
     if (i.chatId) {
-      const n = db.prepare('UPDATE messages SET order_id = ? WHERE chat_id = ? AND order_id IS NULL').run(id, i.chatId).changes;
-      event(db, id, ctx.now, 'linked', `переписку прив'язано (${n} повід.). Нові повідомлення перевірятимуться лише на зміни.`);
+      // the conversation up to the moment of creation (a proposal's anchor) belongs to this order; later messages stay free
+      const n = linkUpTo(db, i.chatId, id, ctx.linkUpTo ?? maxMessageId(db, i.chatId));
+      event(db, id, ctx.now, 'linked', `переписку прив'язано (${n} повід.).`);
     }
     const load = weekLoad(db, i.dueDate, s);
     return { id, existed: false, loadWarning: load.over ? `Тиждень: ${kg(load.grams)} при нормі ${s.weeklyNormKg} кг` : null };

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { DB } from '../db/index.ts';
 import { recordUsage, type Task } from './budget.ts';
+import { detectLang, isUkOrRuText } from '../lib/lang.ts';
 
 export const Agreement = z.object({
   kind: z.enum(['none', 'new_order', 'change', 'paid']),
@@ -21,11 +22,16 @@ export const Agreement = z.object({
   separateFromLinked: z.boolean(),
   ownerAgreed: z.boolean(),
   clientLang: z.string(),
+  /** which of the listed open orders a change or payment refers to (null when unsure) */
+  orderId: z.number().int().nullable().optional(),
 });
 export type AgreementT = z.infer<typeof Agreement>;
 export const ReplyOut = z.object({ text: z.string(), translationUk: z.string(), lang: z.string() });
 export type ReplyT = z.infer<typeof ReplyOut>;
-export const TranslateOut = z.object({ text: z.string(), backUk: z.string() });
+export const TranslateOut = z.object({ text: z.string(), backUk: z.string(), lang: z.string().optional() });
+/** An incoming client message: its language and, unless it is Ukrainian or Russian, an exact Ukrainian translation. */
+export const TranslateInOut = z.object({ lang: z.string(), ukOrRu: z.boolean(), uk: z.string() });
+export type TranslateInT = z.infer<typeof TranslateInOut>;
 
 export const ReceiptOut = z.object({
   store: z.string(),
@@ -50,17 +56,31 @@ export type RecipesT = z.infer<typeof RecipesOut>;
 
 export interface ChatLine { dir: 'in' | 'out'; text: string; at: string }
 export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string }[]; linkedOrder: string | null; negatives: string[]; today: string; history: boolean }
+/** lang: an ISO 639-1 code, or 'auto' = the language of the client's messages after our last outgoing one. */
 export interface ReplyInput { lines: ChatLine[]; lang: string; tone: 'normal' | 'warmer' | 'shorter'; variant: number; clientName: string; orderSummary: string | null; intent?: string }
 
 export interface AiClient {
   agreement(i: AgreementInput, task?: Task): Promise<AgreementT>;
   reply(i: ReplyInput): Promise<ReplyT>;
-  translate(textUk: string, lang: string): Promise<{ text: string; backUk: string }>;
+  /** The owner's text (typed or dictated, any language) into `lang`, or 'auto' = the language of `clientLines`. */
+  translate(text: string, lang: string, clientLines?: ChatLine[]): Promise<{ text: string; backUk: string; lang: string }>;
+  translateIn(text: string): Promise<TranslateInT>;
   receipt(file: Buffer, mime: string, products: { id: number; name: string }[]): Promise<ReceiptT>;
   recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT>;
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
 }
 
+
+/** The client's messages after our last outgoing one (or all of hers when we never wrote). */
+export function latestClientLines(lines: ChatLine[]): ChatLine[] {
+  const lastOut = lines.map((l) => l.dir).lastIndexOf('out');
+  const after = lines.slice(lastOut + 1).filter((l) => l.dir === 'in' && l.text.trim());
+  return after.length ? after : lines.filter((l) => l.dir === 'in' && l.text.trim()).slice(-3);
+}
+function fakeClientLang(lines: ChatLine[]): string {
+  const t = latestClientLines(lines).map((l) => l.text).join(' ');
+  return t ? detectLang(t) : 'pt';
+}
 
 // ---------- deterministic fake (tests, local demo). Never used in production (config forbids fakes there).
 const NONE: AgreementT = { kind: 'none', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
@@ -75,10 +95,11 @@ export class FakeAi implements AiClient {
   async agreement(i: AgreementInput, task: Task = 'proposal'): Promise<AgreementT> {
     this.use(task, i, task === 'history');
     const all = i.lines.map((l) => l.text).join('\n');
+    const withCtx = `${all}\n${i.linkedOrder ?? ''}`;
     const lastOut = [...i.lines].reverse().find((l) => l.dir === 'out')?.text ?? '';
     const agreed = /\b(ok|combinado|sure|perfeito|домовились|так|claro)\b/i.test(lastOut);
     if (/paguei|paid|оплатила/i.test(all) && !/kg|кг/i.test(i.lines[i.lines.length - 1]?.text ?? '')) return { ...NONE, kind: 'paid', quote: i.lines.at(-1)?.text ?? '' };
-    const cake = i.catalog.find((c) => all.toLowerCase().includes(c.name.toLowerCase()) || (c.name_pt && all.toLowerCase().includes(c.name_pt.toLowerCase().split(' ')[0])));
+    const cake = i.catalog.find((c) => withCtx.toLowerCase().includes(c.name.toLowerCase()) || (c.name_pt && withCtx.toLowerCase().includes(c.name_pt.toLowerCase().split(' ')[0])));
     const w = /(\d+(?:[.,]\d+)?)\s?kg/i.exec([...i.lines].reverse().map((l) => l.text).join('\n'));
     const d = /(\d{4}-\d{2}-\d{2})/.exec([...i.lines].reverse().map((l) => l.text).join('\n'));
     const t = /\b(\d{1,2}:\d{2})\b/.exec(all);
@@ -97,11 +118,21 @@ export class FakeAi implements AiClient {
   }
   async reply(i: ReplyInput): Promise<ReplyT> {
     this.use('reply', i);
-    const base = i.lang === 'pt' ? 'Olá! Obrigada pela mensagem' : i.lang === 'uk' ? 'Вітаю! Дякую за повідомлення' : 'Hello! Thank you for your message';
+    const lang = i.lang === 'auto' ? fakeClientLang(i.lines) : i.lang;
+    const base = lang === 'pt' ? 'Olá! Obrigada pela mensagem' : lang === 'uk' ? 'Вітаю! Дякую за повідомлення' : lang === 'es' ? '¡Hola! Gracias por el mensaje' : 'Hello! Thank you for your message';
     const text = `${base}${i.tone === 'warmer' ? ', com carinho' : ''}${i.tone === 'shorter' ? '.' : ', vou confirmar tudo hoje.'} (v${i.variant})`;
-    return { text, translationUk: `Вітаю! Дякую за повідомлення${i.tone === 'shorter' ? '.' : ', підтверджу все сьогодні.'} (v${i.variant})`, lang: i.lang };
+    return { text, translationUk: `Вітаю! Дякую за повідомлення${i.tone === 'shorter' ? '.' : ', підтверджу все сьогодні.'} (v${i.variant})`, lang };
   }
-  async translate(textUk: string, lang: string) { this.use('translate', textUk); return { text: `[${lang}] ${textUk}`, backUk: textUk }; }
+  async translate(text: string, lang: string, clientLines: ChatLine[] = []) {
+    this.use('translate', text);
+    const to = lang === 'auto' ? fakeClientLang(clientLines) : lang;
+    return { text: to === 'uk' ? text : `[${to}] ${text}`, backUk: text, lang: to };
+  }
+  async translateIn(text: string): Promise<TranslateInT> {
+    this.use('translate', text);
+    if (isUkOrRuText(text)) return { lang: detectLang(text), ukOrRu: true, uk: '' };
+    return { lang: detectLang(text), ukOrRu: false, uk: `[uk] ${text}` };
+  }
   async receipt(_f: Buffer, _m: string, products: { id: number; name: string }[]): Promise<ReceiptT> {
     this.use('receipt', null);
     const eggs = products.find((p) => /Яйця/.test(p.name));
@@ -136,5 +167,6 @@ export class FakeAi implements AiClient {
     if (!ings.length) return { recipes: [] };
     return { recipes: [{ cakeName: cake?.name ?? title, cakeId: cake?.id ?? null, summary: title, bakeMinPerKg: 45, assemblyMinPerKg: 30, steps: ['Крок 1'], ingredients: ings }] };
   }
-  async transcribe(_a: Buffer, _m: string, lang?: string) { this.use('stt', lang); return { text: lang === 'uk' ? 'Дякую, торт буде готовий у суботу' : 'Queria um bolo de 2 kg', seconds: 5 }; }
+  /** a client voice note (ogg) is Portuguese; the owner's dictation (webm/mp4, no language: auto-detect) is Ukrainian */
+  async transcribe(_a: Buffer, m: string, lang?: string) { this.use('stt', lang); return { text: lang !== 'uk' && /ogg/.test(m) ? 'Queria um bolo de 2 kg' : 'Дякую, торт буде готовий у суботу', seconds: 5 }; }
 }
