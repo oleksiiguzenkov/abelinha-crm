@@ -209,4 +209,12 @@ ALTER TABLE bakes DROP COLUMN reserve_slices;
 ALTER TABLE bakes DROP COLUMN kg_price_cents;
 DELETE FROM settings WHERE key IN ('sliceGDefault', 'sliceContainerCents', 'slicePrepayFull');
 `,
+  /* 11: «Приготування» ticks, per physical cake: an order that is its own cake, or a merged bake. No personal data;
+     they go with their order or bake. item_key = p<product id> or n<free-text name>, with #2… for a repeated line. */ `
+CREATE TABLE cooking_ticks(id INTEGER PRIMARY KEY,
+  order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE, bake_id INTEGER REFERENCES bakes(id) ON DELETE CASCADE,
+  item_key TEXT NOT NULL, at INTEGER NOT NULL, CHECK ((order_id IS NULL) <> (bake_id IS NULL)));
+CREATE UNIQUE INDEX cooking_ticks_order ON cooking_ticks(order_id, item_key) WHERE order_id IS NOT NULL;
+CREATE UNIQUE INDEX cooking_ticks_bake ON cooking_ticks(bake_id, item_key) WHERE bake_id IS NOT NULL;
+`,
 ];

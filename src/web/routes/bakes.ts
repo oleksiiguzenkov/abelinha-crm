@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
+import { icon, topbar, section, button, postButton, field, errorSummary, banner, chip, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
 import {
   updateBake, mergeOrders, mergePreview, unmergeBake, closeBake, mustBake, bakeSummary, bakeEvents, mergeSuggestions, MERGEABLE_SQL,
 } from '../../domain/bakes.ts';
@@ -88,6 +88,7 @@ ${button('Відкрити', { href: `/orders/${o.id}`, sm: true, kind: 'ghost' 
     const body = html`${topbar(b.cake_name, { back: '/orders', sub: html`${chip('Один торт')} ${chip(b.status === 'open' ? 'Відкрито' : b.status === 'closed' ? 'Зважено' : 'Розʼєднано', b.status === 'open' ? '' : 'ok')}` })}
 ${errorSummary(errors)}
 <div class="cols"><div class="stack">
+${b.status === 'open' ? button(html`${icon('book', 20)} Приготування`, { href: `/cooking/bake/${id}`, block: true, cls: 'cookbtn' }) : ''}
 <div class="card pad stack"><div class="hstack">${cakeThumb(cake?.photo_url, b.cake_name, 'lg')}<div class="stack"><strong>${kg(b.real_weight_g ?? b.weight_g ?? 0)}${b.real_weight_g ? ' (зважено)' : ''}</strong>
 <span>${ukDayLong(b.due_date)}, ${b.due_time}${b.due_time_end ? `–${b.due_time_end}` : ''}</span></div></div>
 <div class="lines">${moneyLine('Виручка (сума замовлень)', sum.revenueCents)}${moneyLine('Собівартість торта', sum.costCents, { sub: 'ділиться між замовленнями за вагою' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>

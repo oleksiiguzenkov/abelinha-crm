@@ -148,7 +148,7 @@ ${button('Відкрити', { sm: true })}</form>`)}</div>` : empty('Спові
     const item = (href: string, ic: string, label: string, sub: string) => html`<a class="row" href="${href}"><span class="ico ok">${icon(ic, 18)}</span><span class="grow"><strong>${label}</strong><span class="sub">${sub}</span></span>${icon('chev', 18)}</a>`;
     const b = budgetState(db, ctx.now());
     const body = html`${topbar('Ще', { logo: true })}
-${section('Робота', html`<div class="list">${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
+${section('Робота', html`<div class="list">${item('/cooking', 'book', 'Приготування', 'Скільки чого брати на кожен торт')}${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
 ${item('/receipts', 'receipt', 'Чеки', 'Завантажити чек, Lidl Plus')}${item('/clients', 'people', 'Клієнти', 'Нотатки, обʼєднання, експорт і стирання')}${item('/analytics', 'chart', 'Аналітика', 'Прибуток, торти, місяці')}</div>`)}
 ${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus, lidl.pt')}
 ${item('/more/import', 'book', 'Імпорт рецептів з ChatGPT', 'conversations.json з експорту')}${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}

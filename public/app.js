@@ -128,6 +128,63 @@
     qf.addEventListener('change', later);
   }
 
+  // «Приготування»: a tick is stored on the server (fetch, JSON answer) and the row follows the stored answer;
+  // «Інша вага» re-renders the amounts from the server as you type (a GET: nothing is saved, the URL stays);
+  // the screen is kept awake where the browser allows (Wake Lock, best effort).
+  const cookOut = $('[data-cook-out]');
+  if (cookOut) {
+    cookOut.addEventListener('submit', async (e) => {
+      const f = e.target;
+      if (!(f instanceof HTMLFormElement) || !f.hasAttribute('data-tick')) return;
+      e.preventDefault();
+      const btn = f.querySelector('button.check'); const val = f.querySelector('input[name=value]');
+      if (btn) btn.disabled = true;
+      try {
+        const r = await fetch(f.action, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams(new FormData(f)) });
+        if (!r.ok) { location.reload(); return; }
+        const j = await r.json();
+        const on = !!j.ticked;
+        f.closest('li')?.classList.toggle('done', on);
+        if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.setAttribute('aria-label', `${on ? 'Зняти позначку' : 'Взято'}: ${btn.dataset.name || ''}`); btn.textContent = on ? '✓' : ''; }
+        if (val) val.value = on ? '0' : '1';
+      } catch { f.submit(); return; }
+      finally { if (btn) btn.disabled = false; }
+    });
+  }
+  const wf = $('form[data-cook-whatif]');
+  if (wf && cookOut) {
+    let timer = 0; let ctl = null;
+    const run = () => {
+      if (ctl) ctl.abort();
+      const mine = ctl = new AbortController();
+      const url = `${wf.action}?${new URLSearchParams(new FormData(wf))}`;
+      fetch(url, { credentials: 'same-origin', signal: mine.signal })
+        .then((r) => r.text())
+        .then((h) => {
+          if (ctl !== mine) return;
+          const doc = new DOMParser().parseFromString(h, 'text/html');
+          const out = doc.querySelector('[data-cook-out]'); if (out) cookOut.innerHTML = out.innerHTML;
+          const field = wf.querySelector('#f-w'); const nf = doc.querySelector('#f-w');
+          const inp = wf.querySelector('input[name=w]');
+          if (field && nf && inp) {
+            field.querySelector('.err')?.remove();
+            const ne = nf.querySelector('.err');
+            if (ne) { field.appendChild(ne); inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', 'e-w'); }
+            else { inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
+          }
+        })
+        .catch(() => {});
+    };
+    wf.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 300); });
+    wf.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); run(); });
+  }
+  if ($('[data-wakelock]') && 'wakeLock' in navigator) {
+    let lock = null;
+    const grab = async () => { try { if (document.visibilityState === 'visible' && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch { lock = null; } };
+    grab();
+    document.addEventListener('visibilitychange', grab);
+  }
+
   // A placeholder that would not fit its field gets the first shorter form that fits (data-ph-short="medium|short");
   // the long one comes back when the field is wide enough again.
   $$('textarea[data-ph-short], input[data-ph-short]').forEach((el) => {

@@ -21,6 +21,7 @@ import { periodRange, shoppingList } from '../../domain/shopping.ts';
 import { mergeSuggestions, mergeHint, mergeMarks, getBake, MERGEABLE_SQL } from '../../domain/bakes.ts';
 import { waitingWeight, waitingBakes } from '../../jobs/reminders.ts';
 import { registerBakes } from './bakes.ts';
+import { registerCooking } from './cooking.ts';
 import type { AgreementT } from '../../ai/client.ts';
 import { eur, kg, parseEur, parseKgToGrams } from '../../lib/money.ts';
 import { localDate, localTime, addDays, ukDayLong, ukDayShort, weekdayShort, monthEnd, addMonths, weekday, UK_MONTH, isValidDate } from '../../lib/time.ts';
@@ -236,6 +237,7 @@ ${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">$
 ${o.notes ? html`<p class="small card pad">${o.notes}</p>` : ''}</section>
 ${pay}
 ${primary}
+${open && o.status !== 'issued' ? button(html`${icon('book', 20)} Приготування`, { href: `/cooking/order/${o.id}`, block: true, cls: 'cookbtn' }) : ''}
 ${secondary}
 <div class="card pad lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}</div>
 ${section('Історія', html`<ul class="list small">${ev.map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ul>`)}
@@ -407,5 +409,6 @@ ${button('Закрити замовлення', { kind: 'primary', block: true }
   });
 
   registerBakes(app, ctx);
+  registerCooking(app, ctx);
   void wantsJson; void getOrder;
 }

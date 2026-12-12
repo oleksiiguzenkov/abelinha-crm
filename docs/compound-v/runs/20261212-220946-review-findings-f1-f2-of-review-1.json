@@ -1,0 +1,78 @@
+{
+  "snapshot": "e5de34480abaf94150fc6e5b30fd9d16cab81d79",
+  "summary": "Ship. The change meets the request. Scaled amounts equal the shopping list for a single order and for a merged bake whose weight was edited by hand (3,1 kg against 2,2 kg of orders, with the note shown). The rounding boundaries, the date groups, the what-if bounds and its no-write guarantee, the tick guards (CSRF, no session, unknown id, cancelled, closed, a line of a merged bake), F1 and F2 all hold, and the no-JS flow works at 360 px with no horizontal scroll. Only low-severity edge cases were found.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no public create or lookup added; single-owner authenticated tool, new routes need a session (checked: 401)",
+    "4",
+    "5 skipped: no new config value or secret in this change",
+    "6 skipped: sessions and login untouched by this change",
+    "7 skipped: no new personal field; tick cascade on order delete checked under 2",
+    "8",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "Page title reads 'Помилка: Помилка: ...' on a what-if error",
+      "evidence": "src/web/routes/cooking.ts:94 adds the 'Помилка: ' prefix and also passes error:true to shell(), which adds it again. Observed title in the no-JS browser probe: 'Помилка: Помилка: Приготування · Наполеон класичний · Abelinha CRM'.",
+      "reproduce": "cd CHECKOUT && npx playwright test -c .review-probes/pw.config.ts --reporter=line | grep 'whatif 0 err'",
+      "file": "src/web/routes/cooking.ts",
+      "line_start": 94,
+      "line_end": 94,
+      "confidence": 0.9,
+      "recommendation": "Drop the manual 'Помилка: ' prefix and rely on shell({ error: true })."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "The 200-character name cap counts UTF-16 code units: 150 emoji are refused",
+      "evidence": "src/web/routes/catalog.ts:71 checks name.length. A name of 150 '🍫' (300 code units) gets 400 on POST /prices, although the rule says 200 characters. Cyrillic names of 200 are accepted and 201 refused, as required.",
+      "reproduce": "cd CHECKOUT && node --import tsx --test .review-probes/p1.test.ts | grep 'F1 emoji'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 71,
+      "line_end": 71,
+      "confidence": 0.85,
+      "recommendation": "Count code points ([...name].length) for the cap and for maxlength parity."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Very small amounts show as '0 г', and the 'точно' value can contradict the rounding",
+      "evidence": "src/domain/cooking.ts:28-32: practical(0.04,'g') gives '0 г' (a pinch of an ingredient reads as none). practical(9.949999,'g') gives '9,9 г' with 'точно 9,95 г' because the exact value is formatted to 3 decimals. The A6 boundary values themselves pass.",
+      "reproduce": "cd CHECKOUT && node --import tsx --test .review-probes/p1.test.ts | grep 'round 0.04\\|round 9.949999'",
+      "file": "src/domain/cooking.ts",
+      "line_start": 28,
+      "line_end": 32,
+      "confidence": 0.8,
+      "recommendation": "Show a positive need below 0,05 as '<0,1 г' or with more decimals, and format 'точно' with enough digits not to round onto the threshold."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "A bad ?w= on a cake with no recipe returns 400 with an error title but no visible message",
+      "evidence": "src/web/routes/cooking.ts:90 renders the what-if form (and so the inline error) only when hasRecipe || whatIf. For a seeded piece cake with no recipe, ?w=0 and ?w=1001 return status 400, but the body has no #e-w error.",
+      "reproduce": "cd CHECKOUT && node --import tsx --test .review-probes/p1.test.ts | grep 'PROBE piece'",
+      "file": "src/web/routes/cooking.ts",
+      "line_start": 90,
+      "line_end": 90,
+      "confidence": 0.6,
+      "recommendation": "Skip what-if parsing (answer 200) when there is no recipe, or render the error banner whenever errors is non-empty."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "A tick on an ingredient later removed from the recipe cannot be unticked and comes back if the ingredient is re-added",
+      "evidence": "src/domain/cooking.ts setTick refuses value=0 for a key no longer in the recipe (400), so the stored cooking_ticks row stays until 'Скинути'. Probe: tick butter, save the recipe without butter, untick butter: 400, and the row is still present.",
+      "reproduce": "cd CHECKOUT && node --import tsx --test .review-probes/p1.test.ts | grep 'tick removed ingredient'",
+      "file": "src/domain/cooking.ts",
+      "line_start": 172,
+      "line_end": 178,
+      "confidence": 0.7,
+      "recommendation": "Allow value=0 for any key (a delete is harmless), or clear the ticks of a cake's removed keys when its recipe is saved."
+    }
+  ]
+}

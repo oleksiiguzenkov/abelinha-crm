@@ -238,7 +238,7 @@ test('quick_product_guarded', async () => {
 test('quick_product_validation_boundaries', async () => {
   const w = await web(); const n0 = productCount(w);
   const bad: [Record<string, string>, string][] = [
-    [{ name: '', unit: 'g' }, 'name'], [{ name: 'Н'.repeat(81), unit: 'g' }, 'name'], [{ name: 'X', unit: 'kg' }, 'unit'], [{ name: 'X' }, 'unit'],
+    [{ name: '', unit: 'g' }, 'name'], [{ name: 'Н'.repeat(201), unit: 'g' }, 'name'], [{ name: 'X', unit: 'kg' }, 'unit'], [{ name: 'X' }, 'unit'],
     [{ name: 'X', unit: 'g', pack: '0' }, 'pack'], [{ name: 'X', unit: 'g', pack: '100001' }, 'pack'], [{ name: 'X', unit: 'g', pack: '100', price: '-1' }, 'price'],
     [{ name: 'X', unit: 'g', price: '2' }, 'pack'], [{ name: 'Цук\u0007ор', unit: 'g' }, 'name'], [{ name: 'X', unit: 'g', pack: '1e3' }, 'pack'],
   ];
@@ -248,14 +248,14 @@ test('quick_product_validation_boundaries', async () => {
     assert.equal(JSON.parse(r.body).errors[0].field, field, JSON.stringify(f));
   }
   assert.equal(productCount(w), n0, 'nothing created');
-  const ok = await w.post('/products/quick', { name: 'Н'.repeat(80), unit: 'pcs', pack: '100000', price: '0' });
+  const ok = await w.post('/products/quick', { name: 'Н'.repeat(200), unit: 'pcs', pack: '100000', price: '0' });
   assert.equal(ok.status, 201);
   const j = JSON.parse(ok.body);
-  assert.deepEqual([j.name.length, j.unit, j.unitLabel, j.existed], [80, 'pcs', 'шт', false]);
+  assert.deepEqual([j.name.length, j.unit, j.unitLabel, j.existed], [200, 'pcs', 'шт', false]);
   const row = w.db.prepare('SELECT pack_qty, price_cents, store, price_date FROM products WHERE id = ?').get(j.id);
   assert.deepEqual(row, { pack_qty: 100000, price_cents: 0, store: 'Lidl', price_date: TODAY });
-  // the product page uses the same rules (81 chars refused, not cut)
-  assert.equal((await w.post('/prices', { name: 'Н'.repeat(81), unit: 'g', pack: '100', store: 'Lidl' })).status, 400);
+  // the product page uses the same rules (201 chars refused, not cut; review F1 moved the cap from 80 to 200)
+  assert.equal((await w.post('/prices', { name: 'Н'.repeat(201), unit: 'g', pack: '100', store: 'Lidl' })).status, 400);
 });
 
 test('quick_product_creates_and_dedupes', async () => {

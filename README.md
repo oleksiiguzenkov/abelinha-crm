@@ -1,6 +1,6 @@
 # Abelinha CRM
 
-Private CRM for the Abelinha Feliz cake kitchen (abelinhafeliz.pt): Telegram, WhatsApp and Instagram chats in one place, AI-proposed orders, prices from store receipts, shopping lists, merging small orders of the same cake into one bake, monthly analytics. One owner account, Ukrainian interface, Europe/Lisbon time.
+Private CRM for the Abelinha Feliz cake kitchen (abelinhafeliz.pt): Telegram, WhatsApp and Instagram chats in one place, AI-proposed orders, prices from store receipts, shopping lists, a «Приготування» page with each recipe scaled to the cake's weight, merging small orders of the same cake into one bake, monthly analytics. One owner account, Ukrainian interface, Europe/Lisbon time.
 
 ## Run locally
 

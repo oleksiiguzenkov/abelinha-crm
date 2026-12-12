@@ -44,7 +44,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "outcomes": [
     {
       "at": "2026-12-11T21:11:25+00:00",
@@ -191,7 +191,8 @@
   "stage": "verify",
   "stop_refusals": [
     "a4f118cf47f822db12f285c16068916b3e017186:build",
-    "6761c09bdf123c48416c25569a4587ca8c332213:verify"
+    "6761c09bdf123c48416c25569a4587ca8c332213:verify",
+    "0c96895f8b06bab79226c3d7d442c909626f1927:verify"
   ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {

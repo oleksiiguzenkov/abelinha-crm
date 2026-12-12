@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 // Every button and link on the main screens leads somewhere or does something.
 test('no dead buttons', async ({ page }) => {
-  const pages = ['/', '/chats', '/orders', '/orders/new', '/shopping', '/more', '/recipes', '/prices', '/receipts', '/analytics', '/more/settings', '/more/connections', '/bakes/merge', '/clients', '/notifications'];
+  const pages = ['/', '/chats', '/orders', '/orders/new', '/shopping', '/more', '/recipes', '/prices', '/receipts', '/analytics', '/more/settings', '/more/connections', '/bakes/merge', '/clients', '/notifications', '/cooking'];
   const bad: string[] = [];
   for (const url of pages) {
     await page.goto(url);

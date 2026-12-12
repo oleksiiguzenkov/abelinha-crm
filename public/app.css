@@ -751,3 +751,23 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 details.newprod { border: 1px dashed #D9C8AE; border-radius: 16px; padding: 4px 12px; }
 details.newprod > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 details.newprod[open] { padding-bottom: 12px; }
+
+/* ---- «Приготування»: large type and 44 px ticks for a phone or a tablet on the kitchen counter (DESIGN.md › Components) */
+.cookhead { display: flex; gap: 14px; align-items: center; }
+.cookhead .thumb { width: 72px; height: 72px; border-radius: 14px; flex: none; }
+.cookhead .big { font-family: Lora, serif; font-size: 26px; font-weight: 600; }
+.whatif .hstack { flex-wrap: nowrap; gap: 8px; }
+.whatif input { flex: 1 1 auto; min-width: 0; }
+.whatif .btn { flex: none; }
+ul.shop.cook > li { padding: 10px 8px; min-height: 64px; gap: 10px; }
+ul.shop.cook .grow { min-width: 0; }
+ul.shop.cook .grow strong { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+ul.shop.cook .amt { font-size: 22px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+ul.shop.cook > li.done .amt { color: var(--honey-ink); }
+.cookfoot { gap: 12px; flex-wrap: wrap; }
+.cooknotes p, .cooknotes ol { margin: 0; }
+.cooknotes ol { padding-left: 22px; display: grid; gap: 6px; }
+.cookbtn { gap: 8px; }
+.cookrow .sub + .sub { margin-top: 0; }
+@media (min-width: 768px) { ul.shop.cook .grow strong { font-size: 20px; } ul.shop.cook .amt { font-size: 26px; } }
+@media (max-width: 360px) { ul.shop.cook .amt { font-size: 19px; } ul.shop.cook .thumb { display: none; } }

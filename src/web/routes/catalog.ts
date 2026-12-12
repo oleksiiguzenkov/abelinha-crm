@@ -41,8 +41,13 @@ export function parseQty(s: string): number | null {
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 }
 
-/** One validation for every product write (product page, recipe picker, no-JS panel). `prefix` names the form fields (`new_name` …). */
-export function productInput(b: Record<string, string>, o: { prefix?: string; create?: boolean; defaultPack?: boolean; defaultStore: string }) {
+/** A product name is up to 200 characters (review F1); a stored longer name may be kept unchanged. */
+export const PRODUCT_NAME_MAX = 200;
+/** A package price is up to 10 000 € (review F2); a stored higher price may be kept unchanged. */
+export const PRODUCT_PRICE_MAX_CENTS = 1_000_000;
+
+/** One validation for every product write (product page, recipe picker, no-JS panel). `prefix` names the form fields (`new_name` …); `current` is the stored product on an edit. */
+export function productInput(b: Record<string, string>, o: { prefix?: string; create?: boolean; defaultPack?: boolean; defaultStore: string; current?: { name: string; price_cents: number | null } }) {
   const k = (n: string) => (o.prefix ?? '') + n;
   let unit: 'g' | 'ml' | 'pcs' | undefined;
   if (o.create) {
@@ -60,9 +65,10 @@ export function productInput(b: Record<string, string>, o: { prefix?: string; cr
   }
   const price = priceTxt ? parseEur(priceTxt) : null;
   if (priceTxt && (price === null || price < 0)) throw new DomainError('price', 'Перевірте ціну', 400, k('price'));
+  if (price !== null && price > PRODUCT_PRICE_MAX_CENTS && price !== o.current?.price_cents) throw new DomainError('price', 'Ціна упаковки — до 10 000 €', 400, k('price'));
   const name = oneLine(b[k('name')]);
   if (!name) throw new DomainError('name', 'Вкажіть назву', 400, k('name'));
-  if (name.length > 80) throw new DomainError('name', 'Назва до 80 символів', 400, k('name'));
+  if (name.length > PRODUCT_NAME_MAX && !(o.current && name === oneLine(o.current.name))) throw new DomainError('name', `Назва до ${PRODUCT_NAME_MAX} символів`, 400, k('name'));
   if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, k('name'));
   return { name, unit, pack, price, store: (b[k('store')] ?? '').trim().slice(0, 40) || o.defaultStore };
 }
@@ -122,7 +128,7 @@ ${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">
 <div class="hstack">${button(html`${icon('plus', 18)} Додати інгредієнт`, { name: 'op', value: 'addrow', sm: true, attrs: 'data-add-row formnovalidate' })}</div>
 <details class="newprod" id="f-new" ${newErr || o.openNew ? raw('open') : ''}><summary>Немає в списку? Новий продукт</summary>
 <div class="stack" data-newprod><div role="alert" class="err" data-newprod-err hidden></div>
-${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: 'maxlength="80"' })}
+${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: `maxlength="${PRODUCT_NAME_MAX}"` })}
 ${chipRadios({ name: 'new_unit', legend: 'Одиниця', options: [['g', 'грами'], ['ml', 'мілілітри'], ['pcs', 'штуки']], selected: ['g', 'ml', 'pcs'].includes(b.new_unit) ? b.new_unit : 'g', id: 'f-new_unit' })}
 <div class="grid2">${field({ name: 'new_pack', label: 'Упаковка', value: b.new_pack ?? '', inputmode: 'decimal', errors, optional: true, hint: 'г, мл або шт в одній упаковці' })}${field({ name: 'new_price', label: 'Ціна упаковки, €', value: b.new_price ?? '', inputmode: 'decimal', errors, optional: true })}</div>
 <p class="small muted">Магазин — Lidl. Фото з lidl.pt знайдеться саме за кілька хвилин.</p>
@@ -254,7 +260,7 @@ ${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
-${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: 'maxlength="80"' })}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(PRODUCT_NAME_MAX, p?.name.length ?? 0)}"` })}
 <div class="grid2">${p ? '' : html`<div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}">${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select></div>`}
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
@@ -294,7 +300,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.post('/prices/:id', async (req, reply) => {
     const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
     const b = body(req);
-    try { const x = productInput(b, { defaultStore: 'Інше' }); updateProduct(db, p.id, { name: x.name, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
+    try { const x = productInput(b, { defaultStore: 'Інше', current: p }); updateProduct(db, p.id, { name: x.name, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
