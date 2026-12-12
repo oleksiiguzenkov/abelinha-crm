@@ -75,7 +75,7 @@ export function quote(i: QuoteInput): Quote {
   const missing: string[] = [];
   const bake = i.recipe?.bakeMinPerUnit ?? null;
   const ovenMinutes = i.ovenMinutes ?? (bake !== null ? bake * factor : null);
-  if (ovenMinutes === null) missing.push('час випікання');
+  // no «час випікання» in `missing`: the recipe form no longer has the field (owner, 2026-12-11); the oven estimate uses stored minutes when there are any
   const kwh = ovenKwh(ovenMinutes ?? 0, s);
   const ovenCostCents = Math.round(kwh * s.tariffEurPerKwh * 100);
   const ovenClientCents = ovenSurchargeCents(ovenCostCents, s, i.ovenSurcharge ?? OVEN_SURCHARGE_TO_CLIENT);

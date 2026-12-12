@@ -64,17 +64,21 @@ export function deleteCake(db: DB, id: number): void {
 
 // ---- recipes
 export interface RecipeInput {
-  summary: string; bakeMinPerUnit: number | null; assemblyMinPerUnit: number; steps: string[];
+  /** bake / assembly minutes: no longer on the form (owner, 2026-12-11); undefined keeps the stored values */
+  summary: string; bakeMinPerUnit?: number | null; assemblyMinPerUnit?: number; steps: string[];
   items: { productId: number | null; rawName: string; qty: number }[]; source?: string;
 }
 export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manual: boolean }, now = Date.now()): void {
   if (!getCake(db, cakeId)) throw new DomainError('not_found', 'Торт не знайдено', 404);
   db.transaction(() => {
+    const cur = getRecipeRow(db, cakeId);
+    const bake = r.bakeMinPerUnit === undefined ? (cur?.bake_min_per_unit ?? null) : r.bakeMinPerUnit;
+    const asm = r.assemblyMinPerUnit === undefined ? (cur?.assembly_min_per_unit ?? 0) : r.assemblyMinPerUnit;
     db.prepare(`INSERT INTO recipes(cake_id, summary, bake_min_per_unit, assembly_min_per_unit, steps, source, manual, updated_at)
       VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(cake_id) DO UPDATE SET summary=excluded.summary, bake_min_per_unit=excluded.bake_min_per_unit,
       assembly_min_per_unit=excluded.assembly_min_per_unit, steps=excluded.steps, source=COALESCE(NULLIF(excluded.source,''), recipes.source),
       manual=MAX(recipes.manual, excluded.manual), updated_at=excluded.updated_at`)
-      .run(cakeId, r.summary, r.bakeMinPerUnit, r.assemblyMinPerUnit, JSON.stringify(r.steps), r.source ?? '', opts.manual ? 1 : 0, now);
+      .run(cakeId, r.summary, bake, asm, JSON.stringify(r.steps), r.source ?? '', opts.manual ? 1 : 0, now);
     db.prepare('DELETE FROM recipe_items WHERE cake_id = ?').run(cakeId);
     const ins = db.prepare('INSERT INTO recipe_items(cake_id, product_id, raw_name, qty, manual, position) VALUES (?,?,?,?,?,?)');
     r.items.forEach((it, i) => ins.run(cakeId, it.productId, it.rawName, it.qty, opts.manual ? 1 : 0, i));

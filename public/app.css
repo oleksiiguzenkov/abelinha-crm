@@ -713,3 +713,41 @@ form:has(> .sticky-actions, .sticky-actions) :is(input, select, textarea, button
 .cands .small { overflow-wrap: anywhere; }
 .cands .chip { align-self: flex-start; }
 @media (max-width: 480px) { .prodphoto .thumb.lg { width: 88px; height: 88px; } .cands { grid-template-columns: 1fr 1fr; } }
+
+/* ---- Auto-growing text (names, notes): field-sizing where supported, app.js grows it elsewhere; a long name is always fully visible */
+textarea.grow1 { field-sizing: content; resize: none; overflow-wrap: anywhere; }
+textarea.grow1[data-oneline] { min-height: 48px; }
+@supports not (field-sizing: content) { textarea.grow1[data-oneline] { min-height: 4.2em; } }
+
+/* ---- Recipe ingredients: unlimited rows (product picker + quantity + ×) */
+ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ing { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.ing-p { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ing-q { display: flex; align-items: center; gap: 4px; }
+.ing-q input { width: 96px; }
+.ing-u { min-width: 24px; font-size: 13px; font-weight: 700; color: var(--muted); }
+@media (max-width: 520px) {
+  .ing { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ing + .ing { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .ing-q input { flex: 1; width: auto; min-width: 0; }
+}
+/* the searchable picker (app.js turns each select[data-picker] into a combobox; without JS the select stays) */
+.picker { position: relative; min-width: 0; }
+.picker.chosen input[role=combobox] { padding-left: 52px; }
+.picker:not(.chosen) .pk-face { display: none; }
+.picker .pk-face { position: absolute; left: 8px; top: 8px; width: 34px; height: 34px; border-radius: 9px; pointer-events: none; font-size: 11px; }
+.pk-list { position: absolute; z-index: 15; left: 0; right: 0; top: calc(100% + 4px); max-height: min(340px, 52vh); overflow: auto; overscroll-behavior: contain; margin: 0; padding: 6px; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+.pk-list [role=option] { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 8px; border-radius: 12px; cursor: pointer; }
+.pk-list [role=option]:hover { background: var(--sand); }
+.pk-list [role=option][aria-selected=true] { background: var(--honey-tint); box-shadow: inset 0 0 0 2px var(--honey); }
+.pk-list .thumb { width: 40px; height: 40px; border-radius: 10px; }
+.pk-list .pk-n { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pk-list .pk-n strong { font-size: 15px; overflow-wrap: anywhere; }
+.pk-list .pk-n span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.pk-list .pk-new { font-weight: 800; color: var(--honey-ink); }
+.pk-list .pk-new .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--honey-tint); flex: none; }
+.pk-none { padding: 10px 8px; color: var(--muted); font-size: 14px; }
+/* «Немає в списку? Новий продукт» panel inside the recipe form */
+details.newprod { border: 1px dashed #D9C8AE; border-radius: 16px; padding: 4px 12px; }
+details.newprod > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+details.newprod[open] { padding-bottom: 12px; }

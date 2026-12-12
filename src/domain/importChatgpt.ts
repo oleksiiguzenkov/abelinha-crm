@@ -50,12 +50,11 @@ export async function importChatgpt(db: DB, ai: AiClient, buf: Buffer, now: numb
   return res;
 }
 
-/** "Бракує складу": cakes without a recipe, without bake time, or with products lacking a price. */
+/** "Бракує складу": cakes without a recipe, without ingredients, or with products lacking a price. */
 export function missingRecipes(db: DB): { id: number; name: string; reason: string }[] {
   return (db.prepare(`SELECT c.id, c.name,
       CASE WHEN r.cake_id IS NULL THEN 'немає рецепта'
            WHEN NOT EXISTS (SELECT 1 FROM recipe_items i WHERE i.cake_id = c.id) THEN 'немає складу'
-           WHEN r.bake_min_per_unit IS NULL THEN 'немає часу випікання'
            WHEN EXISTS (SELECT 1 FROM recipe_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.cake_id = c.id AND (p.id IS NULL OR p.price_cents IS NULL)) THEN 'немає ціни продукту'
            ELSE '' END AS reason
     FROM cakes c LEFT JOIN recipes r ON r.cake_id = c.id WHERE c.archived = 0 ORDER BY c.name`).all() as { id: number; name: string; reason: string }[]).filter((r) => r.reason);

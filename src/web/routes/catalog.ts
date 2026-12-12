@@ -6,9 +6,9 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
+import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
-import { findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
+import { localPhoto, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
 import {
@@ -26,6 +26,46 @@ import { heicToJpeg } from '../../lib/heic.ts';
 import { readUpload } from '../upload.ts';
 
 const RECEIPT_MAX_BYTES = 31 * 1024 * 1024;
+/** Ingredient rows per recipe: a protective cap (builder's call), far above any real recipe. */
+export const MAX_ROWS = 200;
+export const UNIT_LABEL = { g: 'г', ml: 'мл', pcs: 'шт' } as const;
+interface IngRow { product: string; qty: string; raw: string }
+const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '' };
+const isEmptyRow = (r: IngRow) => !r.product && !r.raw;
+/** Names come from auto-growing textareas: any line break or run of spaces becomes one space. */
+export const oneLine = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+const hasControl = (s: string) => /[\u0000-\u001f\u007f]/.test(s);
+/** «1 000,5» / «0,001» → number; anything else → null. */
+export function parseQty(s: string): number | null {
+  const t = s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+}
+
+/** One validation for every product write (product page, recipe picker, no-JS panel). `prefix` names the form fields (`new_name` …). */
+export function productInput(b: Record<string, string>, o: { prefix?: string; create?: boolean; defaultPack?: boolean; defaultStore: string }) {
+  const k = (n: string) => (o.prefix ?? '') + n;
+  let unit: 'g' | 'ml' | 'pcs' | undefined;
+  if (o.create) {
+    const u = b[k('unit')] ?? '';
+    if (u !== 'g' && u !== 'ml' && u !== 'pcs') throw new DomainError('unit', 'Оберіть одиницю: грами, мілілітри або штуки', 400, k('unit'));
+    unit = u;
+  }
+  const priceTxt = (b[k('price')] ?? '').trim();
+  const packTxt = (b[k('pack')] ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  let pack: number;
+  if (!packTxt && o.defaultPack && !priceTxt) pack = unit === 'pcs' ? 10 : 1000;
+  else {
+    pack = /^\d+(\.\d+)?$/.test(packTxt) ? Number(packTxt) : NaN;
+    if (!(pack > 0 && pack <= 100000)) throw new DomainError('pack', !packTxt && priceTxt ? 'Вкажіть розмір упаковки — без нього ціна не рахується' : 'Вкажіть розмір упаковки (більше 0, до 100 000)', 400, k('pack'));
+  }
+  const price = priceTxt ? parseEur(priceTxt) : null;
+  if (priceTxt && (price === null || price < 0)) throw new DomainError('price', 'Перевірте ціну', 400, k('price'));
+  const name = oneLine(b[k('name')]);
+  if (!name) throw new DomainError('name', 'Вкажіть назву', 400, k('name'));
+  if (name.length > 80) throw new DomainError('name', 'Назва до 80 символів', 400, k('name'));
+  if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, k('name'));
+  return { name, unit, pack, price, store: (b[k('store')] ?? '').trim().slice(0, 40) || o.defaultStore };
+}
 
 export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
@@ -49,10 +89,9 @@ ${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costInco
     return sendHtml(reply, shell(db, { title: 'Рецепти', active: 'more', body, toast: qs.t }));
   });
 
-  const recipePage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, edit = false) => {
+  const recipePage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, edit = false, o: { rows?: IngRow[]; focusRow?: number; notice?: string; openNew?: boolean } = {}) => {
     const c = getCake(db, id); if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
     const row = getRecipeRow(db, id); const r = loadRecipe(db, id); const s = getSettings(db);
-    const products = listProducts(db);
     const items = db.prepare('SELECT * FROM recipe_items WHERE cake_id = ? ORDER BY position, id').all(id) as { product_id: number | null; raw_name: string; qty: number }[];
     const qt = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, ovenMinutes: null, recipe: r, settings: s }) : null;
     const steps = row ? (JSON.parse(row.steps) as string[]) : [];
@@ -65,43 +104,126 @@ ${steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) =>
 ${button('Змінити рецепт', { href: `/recipes/${id}/edit`, kind: 'primary' })}${button('Нове замовлення', { href: `/orders/new?cake=${id}` })}
 ${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з архіву' : 'В архів', { fields: { archived: c.archived ? 0 : 1 }, kind: 'ghost', sm: true })}</div></div>`;
     const b = req.method === 'POST' ? body(req) : {};
-    const rows = Array.from({ length: Math.max(items.length + 3, 6) }, (_, i) => items[i] ?? { product_id: null, raw_name: '', qty: 0 });
-    const editForm = html`<form method="post" action="/recipes/${id}" class="card pad stack">${errorSummary(errors)}
-<div class="grid2">${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors })}${field({ name: 'price', label: `Ціна, € ${c.unit === 'kg' ? 'за кг' : 'за шт'}`, value: b.price ?? num(c.price_cents / 100), inputmode: 'decimal', errors })}
-${field({ name: 'bakeMin', label: 'Випікання, хв на 1 кг', value: b.bakeMin ?? (row?.bake_min_per_unit ?? ''), inputmode: 'numeric', errors, optional: true })}${field({ name: 'assemblyMin', label: 'Збирання, хв на 1 кг', value: b.assemblyMin ?? (row?.assembly_min_per_unit ?? 0), inputmode: 'numeric', errors })}</div>
-<div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500">${b.summary ?? row?.summary ?? ''}</textarea></div>
-<fieldset class="field" id="f-items"><legend>Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}</legend><div class="stack">${rows.map((it, i) => html`<div class="hstack">
-<label class="sr-only" for="p-${i}">Продукт ${i + 1}</label><select id="p-${i}" name="product"><option value="">—</option>${products.map((p) => html`<option value="${p.id}" ${it.product_id === p.id ? raw('selected') : ''}>${p.name} (${p.base_unit})</option>`)}</select>
-<label class="sr-only" for="q-${i}">Кількість ${i + 1}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${it.qty ? num(it.qty, it.qty % 1 ? 2 : 0) : ''}" placeholder="к-сть" size="6"></div>`)}</div></fieldset>
+    const rows = o.rows ?? [...items.map((it) => ({ product: it.product_id ? String(it.product_id) : '', qty: it.qty ? num(it.qty, 3) : '', raw: it.product_id ? '' : it.raw_name })), EMPTY_ROW];
+    if (!rows.some(isEmptyRow)) rows.push(EMPTY_ROW);
+    const opts = pickerOptions();
+    const per = c.unit === 'kg' ? 'кг' : 'шт';
+    const newErr = errors.some((e) => e.field.startsWith('new_'));
+    const editForm = html`<form method="post" action="/recipes/${id}" class="card pad stack recipe-form">${errorSummary(errors)}
+<button type="submit" name="op" value="save" class="vh" tabindex="-1" aria-hidden="true">Зберегти</button>
+${o.notice ? banner('ok', o.notice) : ''}
+${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors, multiline: true, attrs: 'maxlength="200"' })}
+<div class="grid2">${field({ name: 'price', label: `Ціна, € ${c.unit === 'kg' ? 'за кг' : 'за шт'}`, value: b.price ?? num(c.price_cents / 100), inputmode: 'decimal', errors })}</div>
+<div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500" class="grow1">${b.summary ?? row?.summary ?? ''}</textarea></div>
+<fieldset class="field" id="f-items"><legend>Склад на 1 ${per}</legend>
+${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">${errors.find((e) => e.field === 'items')!.message}</span>` : ''}
+<ol class="ings" data-ings>${rows.map((r, i) => ingRow(r, i, opts, o.focusRow === i))}</ol>
+<template id="ing-tpl">${ingRow(EMPTY_ROW, '__I__', opts, false)}</template>
+<div class="hstack">${button(html`${icon('plus', 18)} Додати інгредієнт`, { name: 'op', value: 'addrow', sm: true, attrs: 'data-add-row formnovalidate' })}</div>
+<details class="newprod" id="f-new" ${newErr || o.openNew ? raw('open') : ''}><summary>Немає в списку? Новий продукт</summary>
+<div class="stack" data-newprod><div role="alert" class="err" data-newprod-err hidden></div>
+${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: 'maxlength="80"' })}
+${chipRadios({ name: 'new_unit', legend: 'Одиниця', options: [['g', 'грами'], ['ml', 'мілілітри'], ['pcs', 'штуки']], selected: ['g', 'ml', 'pcs'].includes(b.new_unit) ? b.new_unit : 'g', id: 'f-new_unit' })}
+<div class="grid2">${field({ name: 'new_pack', label: 'Упаковка', value: b.new_pack ?? '', inputmode: 'decimal', errors, optional: true, hint: 'г, мл або шт в одній упаковці' })}${field({ name: 'new_price', label: 'Ціна упаковки, €', value: b.new_price ?? '', inputmode: 'decimal', errors, optional: true })}</div>
+<p class="small muted">Магазин — Lidl. Фото з lidl.pt знайдеться саме за кілька хвилин.</p>
+${button('Створити продукт', { name: 'op', value: 'newproduct', sm: true, attrs: 'data-new-product formnovalidate' })}</div></details>
+</fieldset>
 <div class="field"><label for="f-steps">Кроки (кожен з нового рядка)</label><textarea id="f-steps" name="steps" rows="5" maxlength="5000">${b.steps ?? steps.join('\n')}</textarea></div>
-${button('Зберегти рецепт', { kind: 'primary' })}</form>`;
+<p class="sr-only" role="status" aria-live="polite" data-live></p>
+${button('Зберегти рецепт', { kind: 'primary', name: 'op', value: 'save' })}</form>`;
     const body2 = html`${topbar(c.name, { back: edit ? `/recipes/${id}` : '/recipes' })}${edit ? editForm : view}`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.name, active: 'more', body: body2, toast: q(req).t, error: errors.length > 0 }), status);
   };
+
+  /** All products as picker options: name, unit, Portuguese receipt name and the local photo ride on data-attributes (app.js builds the combobox from them). */
+  const pickerOptions = () => listProducts(db).map((p) => ({ id: String(p.id), name: p.name, unit: p.base_unit, pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '' }));
+  type Opt = ReturnType<typeof pickerOptions>[number];
+  const ingRow = (r: IngRow, i: number | '__I__', opts: Opt[], focus: boolean) => {
+    const n = typeof i === 'number' ? String(i + 1) : '__N__';
+    const chosen = opts.find((x) => x.id === r.product);
+    return html`<li class="ing" data-ing><div class="ing-p">
+<label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label><select id="p-${i}" name="product" data-picker ${focus ? raw('autofocus') : ''}><option value="">— оберіть продукт —</option>${opts.map((x) => html`<option value="${x.id}" data-name="${x.name}" data-unit="${x.unit}" data-pt="${x.pt}" data-photo="${x.photo}" ${x.id === r.product ? raw('selected') : ''}>${x.name} (${UNIT_LABEL[x.unit]})${x.pt ? ` · ${x.pt}` : ''}</option>`)}</select>
+${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>` : ''}<input type="hidden" name="raw" value="${r.raw}"></div>
+<div class="ing-q"><label class="sr-only" for="q-${i}" data-n="Кількість">Кількість ${n}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${r.qty}" placeholder="к-сть" autocomplete="off"><span class="ing-u" data-unit-out>${chosen ? UNIT_LABEL[chosen.unit] : ''}</span>
+<button type="submit" class="iconbtn ghost" name="remove" value="${i}" formnovalidate aria-label="Прибрати рядок ${n}" data-remove-row>${icon('x', 18)}</button></div></li>`;
+  };
+
   app.get('/recipes/:id', async (req, reply) => recipePage(req, reply, idParam(req)));
   app.get('/recipes/:id/edit', async (req, reply) => recipePage(req, reply, idParam(req), [], 200, true));
   app.post('/recipes/:id', async (req, reply) => {
     const id = idParam(req); const b = body(req); const c = getCake(db, id);
     if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
+    const prods = bodyAll(req, 'product'); const qtys = bodyAll(req, 'qty'); const raws = bodyAll(req, 'raw');
+    const rows: IngRow[] = prods.map((p, i) => ({ product: p.trim(), qty: (qtys[i] ?? '').slice(0, 30), raw: (raws[i] ?? '').slice(0, 200) }));
+    // no-JS row edits: «+ Додати інгредієнт», «×», «Створити продукт» re-render the form with every value kept and save nothing
+    if (b.op === 'addrow') {
+      if (rows.length >= MAX_ROWS + 1) return recipePage(req, reply, id, [{ field: 'items', message: `Не більше ${MAX_ROWS} інгредієнтів` }], 400, true, { rows });
+      rows.push(EMPTY_ROW);
+      return recipePage(req, reply, id, [], 200, true, { rows, focusRow: rows.length - 1 });
+    }
+    if (b.remove !== undefined && b.op !== 'save' && b.op !== 'newproduct') {
+      const k = Number(b.remove);
+      if (Number.isInteger(k) && k >= 0 && k < rows.length) rows.splice(k, 1);
+      return recipePage(req, reply, id, [], 200, true, { rows });
+    }
+    if (b.op === 'newproduct') {
+      try {
+        const r = quickProduct(b, 'new_');
+        const k = rows.findIndex(isEmptyRow);
+        const at = k >= 0 ? k : rows.push(EMPTY_ROW) - 1;
+        rows[at] = { ...rows[at], product: String(r.product.id) };
+        for (const f of ['new_name', 'new_pack', 'new_price']) delete (req.body as Record<string, unknown>)[f];
+        return recipePage(req, reply, id, [], 200, true, { rows, focusRow: at, notice: r.existed ? `Продукт «${r.product.name}» уже є — його обрано. Вкажіть кількість.` : `Продукт «${r.product.name}» додано. Вкажіть кількість.` });
+      } catch (e) { const f = fieldErrors(e, 'new_name'); return recipePage(req, reply, id, f.errors, f.status, true, { rows, openNew: true }); }
+    }
     try {
+      const name = oneLine(b.name);
+      if (!name) throw new DomainError('name', 'Вкажіть назву', 400, 'name');
+      if (name.length > 200) throw new DomainError('name', 'Назва до 200 символів', 400, 'name');
+      if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, 'name');
       const price = parseEur(b.price);
       if (price === null || price <= 0) throw new DomainError('price', 'Вкажіть ціну', 400, 'price');
-      const prods = bodyAll(req, 'product'); const qtys = bodyAll(req, 'qty');
       const items: { productId: number | null; rawName: string; qty: number }[] = [];
-      prods.forEach((p, i) => {
-        if (!p) return;
-        const qv = Number((qtys[i] ?? '').replace(',', '.'));
-        if (!(qv > 0) || qv > 100000) throw new DomainError('qty', `Вкажіть кількість для рядка ${i + 1}`, 400, 'items');
-        if (!getProduct(db, Number(p))) throw new DomainError('product', 'Продукт не знайдено', 400, 'items');
-        items.push({ productId: Number(p), rawName: '', qty: qv });
+      rows.forEach((r, i) => {
+        if (!r.product && !r.raw) return;
+        const qv = parseQty(r.qty);
+        if (qv === null || !(qv > 0) || qv > 100000) throw new DomainError('qty', `Вкажіть кількість для рядка ${i + 1} (більше 0, до 100 000)`, 400, 'items');
+        if (r.product) {
+          const pid = Number(r.product);
+          if (!Number.isInteger(pid) || !getProduct(db, pid)) throw new DomainError('product', `Продукт у рядку ${i + 1} не знайдено — оберіть інший`, 400, 'items');
+          items.push({ productId: pid, rawName: '', qty: qv });
+        } else items.push({ productId: null, rawName: r.raw, qty: qv });
       });
-      const bake = b.bakeMin?.trim() ? Number(b.bakeMin) : null; const asm = Number(b.assemblyMin || 0);
-      if ((bake !== null && !(bake >= 0 && bake < 2000)) || !(asm >= 0 && asm < 2000)) throw new DomainError('minutes', 'Хвилини від 0 до 2000', 400, 'bakeMin');
-      saveCake(db, { id, name: b.name || c.name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
-      saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), bakeMinPerUnit: bake, assemblyMinPerUnit: asm, steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());
+      if (items.length > MAX_ROWS) throw new DomainError('items', `Не більше ${MAX_ROWS} інгредієнтів`, 400, 'items');
+      saveCake(db, { id, name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
+      // bake / assembly minutes are not on the form any more: saveRecipe keeps the stored values
+      saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());
       return see(reply, `/recipes/${id}?t=saved`);
-    } catch (e) { const f = fieldErrors(e, 'items'); return recipePage(req, reply, id, f.errors, f.status, true); }
+    } catch (e) { const f = fieldErrors(e, 'items'); return recipePage(req, reply, id, f.errors, f.status, true, { rows }); }
   });
+
+  // ---------- Inline new product (recipe picker, JS): same validation and write path as «Новий продукт», JSON answer
+  app.post('/products/quick', async (req, reply) => {
+    try {
+      const r = quickProduct(body(req), '');
+      const p = r.product;
+      return reply.code(r.existed ? 200 : 201).send({ id: p.id, name: p.name, unit: p.base_unit, unitLabel: UNIT_LABEL[p.base_unit], pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '', existed: r.existed });
+    } catch (e) {
+      if (!(e instanceof DomainError)) throw e;
+      return reply.code(e.status).send({ errors: [{ field: e.field ?? 'name', message: e.message }] });
+    }
+  });
+  /** Creates a product from the picker (store Lidl unless given, so the background lidl.pt search finds its photo); the same name and unit again returns the existing one. */
+  const quickProduct = (b: Record<string, string>, prefix: string): { product: Product; existed: boolean } => {
+    const x = productInput(b, { prefix, create: true, defaultPack: true, defaultStore: 'Lidl' });
+    return db.transaction(() => {
+      const key = x.name.toLocaleLowerCase('uk');
+      const ex = listProducts(db).find((p) => p.base_unit === x.unit && oneLine(p.name).toLocaleLowerCase('uk') === key);
+      if (ex) return { product: ex, existed: true };
+      const pid = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
+      return { product: getProduct(db, pid)!, existed: false };
+    })();
+  };
   app.post('/recipes/:id/archive', async (req, reply) => {
     const id = idParam(req); setCakeArchived(db, id, body(req).archived === '1');
     return see(reply, `/recipes/${id}?t=saved`);
@@ -132,7 +254,7 @@ ${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
-${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors })}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: 'maxlength="80"' })}
 <div class="grid2">${p ? '' : html`<div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}">${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select></div>`}
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
@@ -161,26 +283,18 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   };
   app.get('/prices/new', async (_req, reply) => productForm(reply, null, []));
   app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return productForm(reply, p, [], 200, {}, q(req).t); });
-  const pv = (b: Record<string, string>) => {
-    const pack = Number((b.pack ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
-    if (!(pack > 0 && pack <= 100000)) throw new DomainError('pack', 'Вкажіть розмір упаковки', 400, 'pack');
-    const price = b.price?.trim() ? parseEur(b.price) : null;
-    if (b.price?.trim() && (price === null || price < 0)) throw new DomainError('price', 'Перевірте ціну', 400, 'price');
-    if (!b.name?.trim()) throw new DomainError('name', 'Вкажіть назву', 400, 'name');
-    return { pack, price, store: (b.store ?? '').trim().slice(0, 40) || 'Інше' };
-  };
   app.post('/prices', async (req, reply) => {
     const b = body(req);
     try {
-      const x = pv(b); const unit = (['g', 'ml', 'pcs'].includes(b.unit) ? b.unit : 'g') as 'g';
-      const id = createProduct(db, { name: b.name.trim().slice(0, 80), base_unit: unit, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
+      const x = productInput(b, { create: true, defaultStore: 'Інше' });
+      const id = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
       return see(reply, `/prices/${id}?t=added`);
     } catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, null, f.errors, f.status, b); }
   });
   app.post('/prices/:id', async (req, reply) => {
     const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
     const b = body(req);
-    try { const x = pv(b); updateProduct(db, p.id, { name: b.name.trim().slice(0, 80), pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
+    try { const x = productInput(b, { defaultStore: 'Інше' }); updateProduct(db, p.id, { name: x.name, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });

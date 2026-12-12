@@ -124,3 +124,17 @@
 {"at": "2026-12-11T21:02:19+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3617}
 {"at": "2026-12-11T21:07:10+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
 {"at": "2026-12-11T21:07:10+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1003}
+{"at": "2026-12-11T21:08:00+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "question", "prompt_chars": 10}
+{"at": "2026-12-11T21:34:16+00:00", "event": "subagent_stop", "agent_type": "compound-v:builder", "recorded": false}
+{"at": "2026-12-11T21:34:16+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 3539}
+{"at": "2026-12-11T21:38:30+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1048}
+{"at": "2026-12-11T21:59:58+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "nudges spent", "prompt_chars": 465}
+{"at": "2026-12-12T22:00:46+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "unclassified", "prompt_chars": 9}
+{"at": "2026-12-12T22:01:37+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-12T22:01:49+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "unclassified", "prompt_chars": 9}
+{"at": "2026-12-12T22:01:56+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-12T22:03:24+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
+{"at": "2026-12-12T22:03:24+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1562}
+{"at": "2026-12-12T22:03:55+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-12T22:09:30+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": false}
+{"at": "2026-12-12T22:09:30+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1153}

@@ -153,6 +153,196 @@
     inp.value = String(next).replace('.', ','); inp.dispatchEvent(new Event('input', { bubbles: true }));
   });
 
+  // Auto-growing names and notes (textarea.grow1): CSS field-sizing where supported, else grow to the content here.
+  // A one-line field (data-oneline) never takes a line break: Enter is ignored (in the new-product panel it creates the product).
+  const growFallback = !(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content'));
+  const grow = (el) => { if (!growFallback) return; el.style.minHeight = '0'; el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
+  const initGrow = (root) => $$('textarea.grow1', root).forEach((el) => { grow(el); el.addEventListener('input', () => grow(el)); });
+  initGrow(document);
+  if (growFallback) addEventListener('resize', () => $$('textarea.grow1').forEach(grow));
+  document.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (e.key !== 'Enter' || !el.matches || !el.matches('textarea[data-oneline]')) return;
+    e.preventDefault();
+    const np = el.closest('[data-newprod]'); if (np) { const b = np.querySelector('[data-new-product]'); if (b) b.click(); }
+  });
+
+  // Recipe ingredients: unlimited rows (add / remove without a reload) and a searchable product picker with photos.
+  // Without JS the same buttons are form submits the server answers (rows kept, nothing saved), and each row is a plain select.
+  const ings = $('[data-ings]');
+  if (ings) {
+    const form = ings.closest('form'); const tpl = $('#ing-tpl'); const live = $('[data-live]', form);
+    const say = (t) => { if (live) { live.textContent = ''; setTimeout(() => { live.textContent = t; }, 50); } };
+    let seq = $$('[data-ing]', ings).length + 1000;
+    const norm = (s) => String(s || '').toLocaleLowerCase('uk').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+    const thumb = (photo, name) => {
+      if (photo && photo.startsWith('/media/')) { const i = document.createElement('img'); i.className = 'thumb prod'; i.src = photo; i.alt = ''; i.loading = 'lazy'; return i; }
+      const s = document.createElement('span'); s.className = 'thumb ini'; s.setAttribute('aria-hidden', 'true'); s.textContent = String(name || '').slice(0, 2).toUpperCase(); return s;
+    };
+    const renumber = () => $$('[data-ing]', ings).forEach((row, k) => {
+      const n = k + 1;
+      $$('label[data-n]', row).forEach((l) => { l.textContent = `${l.getAttribute('data-n')} ${n}`; });
+      const rm = $('[data-remove-row]', row); if (rm) { rm.setAttribute('aria-label', `Прибрати рядок ${n}`); rm.value = String(k); }
+    });
+    let pending = null; // the row whose picker asked for a new product
+    const newPanel = $('#f-new');
+
+    const enhance = (sel) => {
+      if (sel.dataset.enhanced) return; sel.dataset.enhanced = '1';
+      const row = sel.closest('[data-ing]');
+      const id = sel.id; const lbId = `${id}-lb`;
+      const wrap = document.createElement('div'); wrap.className = 'picker';
+      const inp = document.createElement('input');
+      Object.assign(inp, { type: 'text', id: `${id}-cb`, autocomplete: 'off', placeholder: 'Почніть вводити назву' });
+      inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
+      inp.setAttribute('aria-controls', lbId); inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('spellcheck', 'false');
+      const lab = $(`label[for="${id}"]`, row); if (lab) lab.htmlFor = inp.id;
+      const list = document.createElement('ul'); list.id = lbId; list.className = 'pk-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Продукти'); list.hidden = true;
+      let face = thumb('', '');
+      face.classList.add('pk-face');
+      sel.hidden = true; sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+      sel.after(wrap); wrap.append(face, inp, list);
+      const unitOut = $('[data-unit-out]', row); const qty = $('input[name=qty]', row);
+      const opt = () => sel.options[sel.selectedIndex];
+      const showChosen = () => {
+        const o = opt(); const has = o && o.value;
+        inp.value = has ? o.dataset.name : '';
+        const f = thumb(has ? o.dataset.photo : '', has ? o.dataset.name : ''); f.classList.add('pk-face'); face.replaceWith(f); face = f;
+        wrap.classList.toggle('chosen', !!has);
+        if (unitOut) unitOut.textContent = has ? ({ g: 'г', ml: 'мл', pcs: 'шт' })[o.dataset.unit] || '' : '';
+      };
+      showChosen();
+      let active = -1; let shown = [];
+      const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); active = -1; };
+      const setActive = (k) => {
+        const items = $$('[role=option]', list); if (!items.length) return;
+        active = (k + items.length) % items.length;
+        items.forEach((li, j) => li.setAttribute('aria-selected', j === active ? 'true' : 'false'));
+        inp.setAttribute('aria-activedescendant', items[active].id);
+        items[active].scrollIntoView({ block: 'nearest' });
+      };
+      const render = () => {
+        const q = norm(inp.value);
+        const all = [...sel.options].filter((o) => o.value);
+        shown = q ? all.filter((o) => norm(o.dataset.name).includes(q) || norm(o.dataset.pt).includes(q)) : all;
+        shown = shown.slice(0, 60);
+        list.textContent = '';
+        shown.forEach((o, k) => {
+          const li = document.createElement('li'); li.setAttribute('role', 'option'); li.id = `${lbId}-o${k}`; li.dataset.value = o.value; li.setAttribute('aria-selected', 'false');
+          const n = document.createElement('span'); n.className = 'pk-n';
+          const b = document.createElement('strong'); b.textContent = o.dataset.name; n.append(b);
+          const sub = document.createElement('span'); sub.lang = 'pt'; sub.textContent = [o.dataset.pt, ({ g: 'г', ml: 'мл', pcs: 'шт' })[o.dataset.unit]].filter(Boolean).join(' · '); n.append(sub);
+          li.append(thumb(o.dataset.photo, o.dataset.name), n); list.append(li);
+        });
+        const typed = inp.value.replace(/\s+/g, ' ').trim();
+        if (!shown.length) { const none = document.createElement('li'); none.className = 'pk-none'; none.setAttribute('role', 'presentation'); none.textContent = 'Нічого не знайдено'; list.append(none); }
+        if (typed && !all.some((o) => norm(o.dataset.name) === q)) {
+          const li = document.createElement('li'); li.setAttribute('role', 'option'); li.id = `${lbId}-new`; li.dataset.new = typed; li.className = 'pk-new'; li.setAttribute('aria-selected', 'false');
+          const ic = document.createElement('span'); ic.className = 'ico'; ic.setAttribute('aria-hidden', 'true'); ic.textContent = '+';
+          const t = document.createElement('span'); t.textContent = `Новий продукт «${typed}»`;
+          li.append(ic, t); list.append(li);
+        }
+        list.hidden = false; inp.setAttribute('aria-expanded', 'true'); active = -1; inp.removeAttribute('aria-activedescendant');
+      };
+      const choose = (li) => {
+        if (!li) return;
+        if (li.dataset.new !== undefined) { close(); openNew(row, li.dataset.new); return; }
+        sel.value = li.dataset.value; showChosen(); close();
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        if (qty) qty.focus();
+      };
+      inp.addEventListener('input', render);
+      inp.addEventListener('click', () => { if (list.hidden) render(); });
+      inp.addEventListener('keydown', (e) => {
+        const items = () => $$('[role=option]', list);
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) { render(); if (!e.altKey) setActive(0); } else setActive(active + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) render(); setActive(active < 0 ? -1 : active - 1); }
+        else if (e.key === 'Enter') { if (!list.hidden) { e.preventDefault(); choose(items()[active >= 0 ? active : 0]); } else e.preventDefault(); }
+        else if (e.key === 'Escape') { if (!list.hidden) { e.preventDefault(); close(); } }
+        else if (e.key === 'Tab') close();
+      });
+      list.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the input
+      list.addEventListener('click', (e) => { const li = e.target.closest('[role=option]'); if (li) choose(li); });
+      inp.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (document.activeElement === inp) return;
+          close();
+          if (!inp.value.trim()) { if (sel.value) { sel.value = ''; sel.dispatchEvent(new Event('change', { bubbles: true })); } }
+          showChosen();
+        }, 120);
+      });
+      sel._picker = { showChosen, focus: () => inp.focus() };
+    };
+
+    // a new product: open the panel prefilled; «Створити продукт» posts it (same validation as the product page) and the row picks it
+    const openNew = (row, text) => {
+      pending = row;
+      if (!newPanel) return;
+      newPanel.open = true;
+      const nm = $('#f-new_name'); if (nm) { nm.value = text; grow(nm); }
+      const u = $('input[name=new_unit]:checked', newPanel) || $('input[name=new_unit]', newPanel); if (u) u.focus();
+      newPanel.scrollIntoView({ block: 'nearest' });
+    };
+    const addOption = (p) => {
+      const mk = () => { const o = document.createElement('option'); o.value = String(p.id); o.textContent = `${p.name} (${p.unitLabel})`; Object.assign(o.dataset, { name: p.name, unit: p.unit, pt: p.pt || '', photo: p.photo || '' }); return o; };
+      $$('select[data-picker]', form).forEach((s) => { if (![...s.options].some((o) => o.value === String(p.id))) s.append(mk()); });
+      if (tpl) { const s = tpl.content.querySelector('select'); if (s && ![...s.options].some((o) => o.value === String(p.id))) s.append(mk()); }
+    };
+    const errBox = newPanel && $('[data-newprod-err]', newPanel);
+    const createBtn = $('[data-new-product]', form);
+    if (createBtn) createBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const f = (n) => { const el = $(`[name=${n}]${n === 'new_unit' ? ':checked' : ''}`, newPanel); return el ? el.value : ''; };
+      const body = new URLSearchParams({ name: f('new_name'), unit: f('new_unit'), pack: f('new_pack'), price: f('new_price') });
+      $$('[aria-invalid]', newPanel).forEach((x) => x.removeAttribute('aria-invalid'));
+      if (errBox) errBox.hidden = true;
+      createBtn.disabled = true;
+      try {
+        const r = await fetch('/products/quick', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const er = (j.errors && j.errors[0]) || { field: 'name', message: 'Не вдалося створити продукт — спробуйте ще раз' };
+          if (errBox) { errBox.textContent = er.message; errBox.hidden = false; }
+          const el = $(`[name=new_${er.field}]`, newPanel); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); }
+          return;
+        }
+        addOption(j);
+        let row = pending && pending.isConnected ? pending : $$('[data-ing]', ings).find((x) => !$('select', x).value) || addRow(false);
+        const sel = $('select[data-picker]', row); sel.value = String(j.id); if (sel._picker) sel._picker.showChosen();
+        ['new_name', 'new_pack', 'new_price'].forEach((n) => { const el = $(`[name=${n}]`, newPanel); if (el) el.value = ''; });
+        newPanel.open = false; pending = null;
+        say(j.existed ? `Продукт «${j.name}» уже є — його обрано` : `Продукт «${j.name}» додано`);
+        const q = $('input[name=qty]', row); if (q) q.focus();
+      } catch { if (errBox) { errBox.textContent = 'Немає звʼязку — спробуйте ще раз'; errBox.hidden = false; } }
+      finally { createBtn.disabled = false; }
+    });
+
+    const addRow = (focus = true) => {
+      const html = tpl.innerHTML.split('__I__').join(String(seq++)).split('__N__').join('');
+      const box = document.createElement('ol'); box.innerHTML = html;
+      const row = box.firstElementChild; ings.append(row);
+      const sel = $('select[data-picker]', row); enhance(sel); renumber(); initGrow(row);
+      if (focus && sel._picker) sel._picker.focus();
+      return row;
+    };
+    $$('select[data-picker]', ings).forEach(enhance);
+    const af = $('select[data-picker][autofocus]', ings); if (af && af._picker) af._picker.focus();
+    form.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-add-row]');
+      if (add) { e.preventDefault(); addRow(); say('Рядок додано'); return; }
+      const rm = e.target.closest('[data-remove-row]');
+      if (rm) {
+        e.preventDefault();
+        const row = rm.closest('[data-ing]'); const rows = $$('[data-ing]', ings); const k = rows.indexOf(row);
+        if (rows.length > 1) row.remove();
+        else { const s = $('select', row); s.value = ''; if (s._picker) s._picker.showChosen(); $('input[name=qty]', row).value = ''; const r = $('input[name=raw]', row); if (r) r.value = ''; }
+        renumber(); say('Рядок прибрано');
+        const next = $$('[data-ing]', ings)[Math.min(k, $$('[data-ing]', ings).length - 1)];
+        const s2 = next && $('select', next); if (s2 && s2._picker) s2._picker.focus();
+      }
+    });
+  }
+
   // Push notifications: explicit button only.
   const pb = $('[data-push-enable]');
   const ps = $('[data-push-state]');

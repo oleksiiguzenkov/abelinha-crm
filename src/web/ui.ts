@@ -145,10 +145,14 @@ export function errorSummary(errors: FieldErr[]): Raw {
   if (!errors.length) return html``;
   return html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка: перевірте форму</h2><ul>${errors.map((e) => html`<li><a href="#f-${e.field}">${e.message}</a></li>`)}</ul></div>`;
 }
-export function field(o: { name: string; label: string; value?: string | number | null; type?: string; errors?: FieldErr[]; optional?: boolean; attrs?: string; inputmode?: string; hint?: string; autocomplete?: string; cls?: string; wrap?: string }): Raw {
+/** `multiline`: a one-line text (a name) shown as a full-width textarea that grows with its content (CSS field-sizing, app.js fallback),
+ *  so a long name is fully visible on a phone; line breaks are not typed (Enter) and the server folds any into spaces. */
+export function field(o: { name: string; label: string; value?: string | number | null; type?: string; errors?: FieldErr[]; optional?: boolean; attrs?: string; inputmode?: string; hint?: string; autocomplete?: string; cls?: string; wrap?: string; multiline?: boolean }): Raw {
   const err = o.errors?.find((e) => e.field === o.name);
+  const aria = err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : '';
   return html`<div class="field${o.cls ? ` ${o.cls}` : ''}" ${raw(o.wrap ?? '')}><label for="f-${o.name}">${o.label}${o.optional ? html` <span class="opt">· необовʼязково</span>` : ''}</label>
-<input id="f-${o.name}" name="${o.name}" type="${o.type ?? 'text'}" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="${o.autocomplete ?? 'off'}" ${err ? raw(`aria-invalid="true" aria-describedby="e-${o.name}"`) : ''} ${raw(o.attrs ?? '')}>
+${o.multiline ? html`<textarea id="f-${o.name}" name="${o.name}" rows="1" class="grow1" data-oneline autocomplete="${o.autocomplete ?? 'off'}" ${aria} ${raw(o.attrs ?? '')}>${o.value ?? ''}</textarea>`
+    : html`<input id="f-${o.name}" name="${o.name}" type="${o.type ?? 'text'}" value="${o.value ?? ''}" ${o.inputmode ? html`inputmode="${o.inputmode}"` : ''} autocomplete="${o.autocomplete ?? 'off'}" ${aria} ${raw(o.attrs ?? '')}>`}
 ${o.hint ? html`<span class="small muted">${o.hint}</span>` : ''}${err ? html`<span class="err" id="e-${o.name}">${err.message}</span>` : ''}</div>`;
 }
 /** A number field with − / + buttons (app.js steps it by `step`); the field still accepts typed values and posts the same name. */

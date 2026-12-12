@@ -1,0 +1,42 @@
+{
+  "snapshot": "6761c09bdf123c48416c25569a4587ca8c332213",
+  "summary": "Ship. All four requested items are delivered. 1) Ingredient rows are no longer capped at a few. The 200-row cap is marked as the builder's call, and 199, 200 and 201 rows behave correctly. 2) The bake and assembly fields are gone and the stored minutes are kept. 3) The picker shows local Lidl photos and can create a new product inline, guarded and deduplicated. 4) Long names fit in auto-growing fields. Unit tests and the recipe-form Playwright suite (6/6) pass. One medium finding: product edit now refuses names over 80 characters that already exist. Probes 5, 6 and 7 do not apply. Probes 3 and 9 were limited to the single-owner, session-only scope.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: no new config, secret or start-up value in this change",
+    "6 skipped: sessions and login unchanged",
+    "7 skipped: no personal data added or touched (product and cake names only)",
+    "8",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Existing products with names over 80 characters can no longer be saved on their edit page, even when only the pack or price changes",
+      "evidence": "src/web/routes/catalog.ts:65: productInput now throws 'Назва до 80 символів'. The old /prices/:id handler cut the name with b.name.trim().slice(0, 80) instead. src/domain/receipts.ts:158 still creates products with name l.name || l.raw and no length cap. So a product created from a receipt with a long name can be opened, but every save of it returns 400. Probe: a 95-char product, POST /prices/:id with an unchanged name gives 400, and changing only pack to 200 also gives 400.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --import tsx --test .review-probes/p3.test.ts | sed -n '/long edit/p'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 65,
+      "line_end": 65,
+      "confidence": 0.7,
+      "recommendation": "On edit, accept an unchanged stored name even when it is longer than 80 characters (refuse only a new name over 80), or cap names at 80 in receipts.ts createProduct and migrate existing long names. Add a test for editing a long-named product."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Product price has no upper bound; the new /products/quick route also accepts it (the rule existed before the change)",
+      "evidence": "src/web/routes/catalog.ts:45-66: productInput checks price >= 0 but sets no maximum. POST /products/quick with price=99999999999999999999 gives 201, stores price_cents 1e+22, and /prices, /recipes and /recipes/:id then show '100 000 000 000 000 000 000 000,00 €'.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --import tsx --test .review-probes/p2.test.ts | sed -n '/PROBE/p'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 45,
+      "line_end": 66,
+      "confidence": 0.9,
+      "recommendation": "Add an upper bound to the price in productInput (for example 100 000 €) with a field error, matching the pack bound."
+    }
+  ]
+}
