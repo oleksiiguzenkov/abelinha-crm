@@ -16,6 +16,7 @@ test('compose_valid_no_80_443', () => {
   assert.match(y, /aliases: \[abelinha-web\]/);
   assert.match(y, /external: true/);
   assert.match(y, /max-size: "10m"/, 'container logs capped');
+  assert.match(y, /worker:[\s\S]*healthcheck:[\s\S]*web:3000\/healthz[\s\S]*j\.worker==='ok'/, 'worker has its own healthcheck (no web server inside)');
   // docker compose config, when docker is available here
   let out = '';
   try { out = execFileSync('docker', ['compose', '-f', 'docker-compose.yml', '--env-file', '/dev/null', 'config', '--no-interpolate', '--quiet'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1' } }).toString(); }
