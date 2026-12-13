@@ -284,3 +284,28 @@ test('discount_line_marked_ingredient_never_becomes_product', async () => {
   applyReceipt(w.db, id, NOW);
   assert.ok(listProducts(w.db).every((p) => (p.price_cents ?? 0) > 0), 'no product with a negative or zero price');
 });
+
+test('lidl_branch_name_is_the_chain', async () => {
+  // owner 2026-12-13: «Відправити в Lidl Plus» was missing — products said «LIDL & Cia - Setubal - Sao Juliao», not «Lidl»
+  const { createDraft, applyReceipt, canonicalStore } = await import('../src/domain/receipts.ts');
+  const { freshDb, NOW } = await import('./helpers.ts');
+  assert.equal(canonicalStore('LIDL & Cia - Setubal - Sao Juliao'), 'Lidl');
+  assert.equal(canonicalStore('Continente Modelo'), 'Continente Modelo');
+  const db = freshDb();
+  const rid = createDraft(db, { source: 'upload', store: 'LIDL & Cia - Setubal - Sao Juliao', date: '2026-12-10', totalCents: null, lines: [{ raw: 'CHANTILLY', name: 'Збиті вершки', priceCents: 159, packQty: 200, baseUnit: 'g', isIngredient: true, productId: null }] }, NOW);
+  applyReceipt(db, rid, NOW);
+  assert.equal((db.prepare("SELECT store FROM products WHERE name = 'Збиті вершки'").get() as { store: string }).store, 'Lidl');
+  assert.equal((db.prepare('SELECT store FROM receipts WHERE id = ?').get(rid) as { store: string }).store, 'Lidl');
+});
+
+test('lidl_branch_typed_on_the_product_page_is_the_chain', async () => {
+  // review F3: a product created or edited by hand with a Lidl branch name is «Lidl» too (same rule as migration 18)
+  const { createProduct, updateProduct, canonicalStore } = await import('../src/domain/catalog.ts');
+  const { freshDb, NOW, TODAY } = await import('./helpers.ts');
+  assert.equal(canonicalStore('Lidl&Cia Setubal'), 'Lidl', 'substring, like the migration');
+  const db = freshDb();
+  const id = createProduct(db, { name: 'Цукор', base_unit: 'g', pack_qty: 1000, store: 'LIDL & Cia - Setubal', price_cents: 99 }, NOW);
+  assert.equal((db.prepare('SELECT store FROM products WHERE id = ?').get(id) as { store: string }).store, 'Lidl');
+  updateProduct(db, id, { store: 'lidl setubal' }, TODAY, NOW);
+  assert.equal((db.prepare('SELECT store FROM products WHERE id = ?').get(id) as { store: string }).store, 'Lidl');
+});

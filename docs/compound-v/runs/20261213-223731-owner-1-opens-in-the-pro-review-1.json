@@ -1,0 +1,66 @@
+{
+  "snapshot": "9b44fb757cf5e8b9aeff19e4f7225ed92fd3d753",
+  "summary": "Mostly meets the request. Part at home, toBuy/packs/price, the Lidl Plus quantity, the bought-tick lapse, the receipt store canonicalisation and the unit-switch 1000 rule all behave correctly under probes, and the five suites are green. Three gaps remain. «Усе є» is stored as 1e9 and silently covers any future need, so nothing is bought. The product page still accepts a Lidl branch name, which brings back the missing «Відправити в Lidl Plus» button. The request's unit-switch rule has no acceptance row or test. Ship after the high and medium findings are fixed.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app with no public create/lookup or multi-identity flow touched by this change",
+    "4",
+    "5 skipped: no config/start-up change in this diff",
+    "6 skipped: no session or credential code touched; new routes refuse a missing cookie (401)",
+    "7 skipped: no personal data added (product amounts only)",
+    "8",
+    "9 skipped: single-owner app, no second user or roles"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Request item 'switching шт→г/мл on the product page with pack left at 1 gives 1000' has no acceptance row and no test",
+      "evidence": "src/web/routes/catalog.ts:360 adds the rule, but the acceptance table has no row for it and no test posts to /prices/:id with a unit change (grep of tests/ for it finds nothing). The behaviour works: probe2 pcs(pack 1) to g with pack 1 gives pack_qty 1000, and to ml also gives 1000.",
+      "reproduce": "cd rev-11 && grep -rn \"unit: 'g', pack: '1'\" tests/ ; bash scripts/n22.sh node --test --import tsx .review-probes/probe2.test.ts | grep pcs",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 360,
+      "line_end": 360,
+      "confidence": 0.9,
+      "recommendation": "Add a web test: a pcs product with pack 1 switched to g or ml with pack 1 saves 1000. Also check that an explicit pack of 1 on a product with a pack other than 1 is kept. Add it as an acceptance row."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "«Усе є» stores home_qty = 1e9, so it covers every future order forever and the product is never bought again (inference about intent)",
+      "evidence": "src/domain/shopping.ts:27 ALL_HOME = 1e9, and line 86 caps homeQty at need. Probe2: after «Усе є» on butter at a need of 300 g, five more orders bring the need to 4800 g. The item stays atHome=true with packs 0 and is left out of the Lidl Plus send. The request asks that the amount be kept until changed, not that «усе є» cover unlimited future quantities. A numeric «є вдома» amount would have flagged the shortfall.",
+      "reproduce": "cd rev-11 && bash scripts/n22.sh node --test --import tsx .review-probes/probe2.test.ts | grep 'after 5 more'",
+      "file": "src/domain/shopping.ts",
+      "line_start": 27,
+      "line_end": 27,
+      "confidence": 0.6,
+      "recommendation": "Have «Усе є» store the current need (or the current toBuy) as a number, so that new orders bring the item back with only the missing amount. Or store the need at tick time, the way bought_need does, and lapse when the need grows."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Same-rule gap: the product create/edit form does not canonicalise a Lidl branch store, so «Відправити в Lidl Plus» can go missing again",
+      "evidence": "canonicalStore is applied only in receipts.ts (ensureStore, createDraft, editDraft). The productInput store at src/web/routes/catalog.ts:84 keeps the raw text. Probe: POST /prices/:id with store 'LIDL & Cia - Setubal' saved products.store = 'LIDL & Cia - Setubal'. That is the exact state that hid the button in owner message (2).",
+      "reproduce": "cd rev-11 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts | grep 'product store edit'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 84,
+      "line_end": 84,
+      "confidence": 0.85,
+      "recommendation": "Run canonicalStore (or ensureStore) on the product form's store in productInput. The migration also uses LIKE '%lidl%' while the code uses /\\blidl\\b/i, so use one rule for both."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Changing a product's unit keeps home_qty in the old unit (3 шт becomes 3 g at home)",
+      "evidence": "Probe2: a product with home_qty 3 switched from pcs to g still has home_qty 3. src/web/routes/catalog.ts:360-361 updates the unit and pack but leaves home_qty unchanged.",
+      "reproduce": "cd rev-11 && bash scripts/n22.sh node --test --import tsx .review-probes/probe2.test.ts | grep 'home_qty kept'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 360,
+      "line_end": 361,
+      "confidence": 0.8,
+      "recommendation": "Clear home_qty (set it to NULL) when base_unit changes in updateProduct, unless it is ALL_HOME."
+    }
+  ]
+}

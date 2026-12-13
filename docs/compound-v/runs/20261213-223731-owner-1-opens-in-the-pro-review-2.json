@@ -1,0 +1,24 @@
+{
+  "snapshot": "efdd38dccab3d3eab6fe3be3e15379d984172be3",
+  "summary": "Round 2: F1, F3 and F4 are fixed, and each now has a test (lidlWeb product_page_pcs_to_grams_with_pack_one_saves_1000 plus an acceptance row; receipts.test.ts canonicalStore on createProduct/updateProduct; shopping.test.ts all_at_home..._unit_change_clears_it). The relevant test files pass. F2 is fixed for the real UI: the hidden need is posted, «Усе є» stores 300 and a later order shows 900 to buy. Two leftover paths still store 1e9, so F2 stays open as low. Ship.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4"
+  ],
+  "findings": [
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "«Усе є» still falls back to ALL_HOME (1e9) when need is missing, invalid or over 1e6, and /shopping/mark field=at_home still writes 1e9",
+      "evidence": "src/web/routes/catalog.ts:551 falls back to ALL_HOME. src/domain/shopping.ts:117 setMark('at_home') calls setHome(ALL_HOME), and /shopping/mark (catalog.ts:537) still accepts field=at_home. No template posts either path; the real form at catalog.ts:500 sends need. Probe output in .review-probes/r2.out: all=1 without need gives home_qty 1000000000; need=2000000 gives 1000000000; /shopping/mark at_home=1 gives 1000000000.",
+      "reproduce": "cd rev-11b && bash scripts/n22.sh node --test --import tsx .review-probes/r2.test.ts | grep 'F2 regress'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 551,
+      "line_end": 551,
+      "confidence": 0.8,
+      "recommendation": "When all=1 comes without a valid need, compute the current need on the server (or refuse with 400) instead of storing ALL_HOME. Drop the at_home branch from /shopping/mark and setMark."
+    }
+  ]
+}

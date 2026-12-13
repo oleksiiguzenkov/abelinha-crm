@@ -14,7 +14,7 @@ import { getSettings } from '../../domain/settings.ts';
 import {
   draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, listStores, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
 } from '../../domain/receipts.ts';
-import { periodRange, shoppingList, setMark, ALL_TO, PERIODS } from '../../domain/shopping.ts';
+import { periodRange, shoppingList, setMark, setHome, ALL_TO, ALL_HOME, PERIODS, type ShopList } from '../../domain/shopping.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
 import { sniff, IMAGE_OR_PDF, MIME } from '../security.ts';
@@ -354,7 +354,12 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.post('/prices/:id', async (req, reply) => {
     const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
     const b = body(req);
-    try { const x = productInput(b, { defaultStore: 'Інше', current: p }); updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
+    try {
+      const x = productInput(b, { defaultStore: 'Інше', current: p });
+      // switched from шт to г/мл with the pack left at «1»: a 1 g pack is never meant, 1 kg / 1 l is
+      const pack = x.unit !== p.base_unit && x.unit !== 'pcs' && x.pack === 1 && p.pack_qty === 1 ? 1000 : x.pack;
+      updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`);
+    }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
   // bulk delete (owner 2026-12-13): products used in recipes are kept and named on the list
@@ -486,6 +491,16 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
   });
 
   // ---------- Shopping
+  const UNIT_WORD: Record<string, string> = { g: 'г', ml: 'мл', pcs: 'шт' };
+  /** «Є вдома» on a shopping row: a disclosure with the amount at home (works without JS) */
+  function homeForm(i: ShopList['groups'][number]['items'][number], kind: string, r: { from: string; to: string }) {
+    const shown = i.homeQty <= 0 ? '' : String(Math.round(i.homeQty * 100) / 100).replace('.', ',');
+    const label = i.homeQty <= 0 ? 'Є вдома' : i.atHome ? 'Вдома: усе' : `Вдома: ${fmtNeed(i.homeQty, i.baseUnit)}`;
+    return html`<details class="home"><summary class="btn sm ghost">${label}</summary><form method="post" action="/shopping/home" class="stack">
+<input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="need" value="${i.need}"><input type="hidden" name="back" value="${kind}">${kind === 'custom' ? html`<input type="hidden" name="from" value="${r.from}"><input type="hidden" name="to" value="${r.to}">` : ''}
+<div class="field"><label for="home-${i.productId}">Скільки є вдома, ${UNIT_WORD[i.baseUnit] ?? ''}</label><input id="home-${i.productId}" name="qty" type="text" inputmode="decimal" autocomplete="off" value="${shown}"></div>
+<div class="row">${button('Зберегти', { sm: true, kind: 'primary' })}<button class="btn sm" type="submit" name="all" value="1">Усе є</button>${i.homeQty > 0 ? html`<button class="btn sm ghost" type="submit" name="none" value="1">Нічого</button>` : ''}</div></form></details>`;
+  }
   app.get('/shopping', async (req, reply) => {
     const qs = q(req); const kind = (PERIODS as readonly string[]).includes(qs.period) ? qs.period : 'all';
     const r = periodRange(kind, today(), qs.from, qs.to);
@@ -496,13 +511,13 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
 <p class="muted small">${r.to === ALL_TO ? `Усі замовлення з ${ukDayShort(r.from)}` : `${ukDayShort(r.from)} – ${ukDayShort(r.to)}`} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
 ${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
 ${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
-${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="back" value="${kind}">
+${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="need" value="${i.toBuy}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
 ${productThumb(i.photo, i.name)}
-<span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.packs ? ` · купити ${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
+<span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.homeQty > 0 ? ` · вдома ${i.atHome ? 'усе' : fmtNeed(i.homeQty, i.baseUnit)}` : ''}${i.packs ? ` · купити ${i.homeQty > 0 ? `${fmtNeed(i.toBuy, i.baseUnit)}: ` : ''}${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
 <ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}">${x.orderIds.map((id) => `#${id}`).join(' + ')} ${x.label}, ${ukDayShort(x.dueDate)}</a> — ${fmtNeed(x.need, i.baseUnit)}</li>`)}</ul></span>
 <span class="shop-r"><span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
-${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є вдома', { sm: true, kind: 'ghost', fields: { product: i.productId, period: l.period, field: 'at_home', value: i.atHome ? 0 : 1, back: kind } }) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
+${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
     // the Lidl Plus result comes from the stored state, never from the URL (A31)
     const last = qs.lidl === '1' ? lastSend(db) : null;
     const m = last ? sendMessage(last) : null;
@@ -515,13 +530,32 @@ ${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є в�
     await sendToLidl(db, ctx.secretKey, ctx.lidlPlus(), { from: r.from, to: r.to, now: ctx.now() });
     return see(reply, kind === 'custom' ? `/shopping?period=custom&from=${r.from}&to=${r.to}&lidl=1` : `/shopping?period=${kind}&lidl=1`);
   });
+  const shopBack = (b: Record<string, string>) => b.back === 'custom' && isValidDate(b.from ?? '') && isValidDate(b.to ?? '') ? `/shopping?period=custom&from=${b.from}&to=${b.to}`
+    : `/shopping?period=${b.back === 'week' || b.back === 'sunday' ? b.back : 'all'}`;
   app.post('/shopping/mark', async (req, reply) => {
     const b = body(req);
     const field2 = b.field === 'at_home' ? 'at_home' : 'bought';
     if (!getProduct(db, Number(b.product))) throw new DomainError('product', 'Продукт не знайдено', 404);
-    try { setMark(db, Number(b.product), b.period ?? '', field2, b.value === '1'); } catch { throw new DomainError('period', 'Невірний період', 400); }
+    const need = Number(b.need); const boughtNeed = Number.isFinite(need) && need >= 0 && need <= ALL_HOME ? need : null;
+    try { setMark(db, Number(b.product), b.period ?? '', field2, b.value === '1', boughtNeed); } catch { throw new DomainError('period', 'Невірний період', 400); }
     const [from, to] = (b.period ?? '').split('_');
-    return see(reply, b.back === 'custom' && isValidDate(from) ? `/shopping?period=custom&from=${from}&to=${to}` : `/shopping?period=${b.back === 'week' || b.back === 'sunday' ? b.back : 'all'}`);
+    return see(reply, shopBack({ ...b, from: b.from ?? from, to: b.to ?? to }));
+  });
+  // «Є вдома»: how much of the product is at home, in its unit (owner 2026-12-13: «А что если есть только часть?»)
+  app.post('/shopping/home', async (req, reply) => {
+    const b = body(req);
+    const p = getProduct(db, Number(b.product));
+    if (!p) throw new DomainError('product', 'Продукт не знайдено', 404);
+    let qty: number | null;
+    // «Усе є»: what the orders need now; a later order shows the rest to buy (review F2)
+    if (b.all === '1') { const need = Number(b.need); qty = Number.isFinite(need) && need > 0 && need <= 1_000_000 ? need : ALL_HOME; }
+    else if (b.none === '1' || !(b.qty ?? '').trim()) qty = null;
+    else {
+      qty = Number((b.qty ?? '').trim().replace(/\s/g, '').replace(',', '.'));
+      if (!Number.isFinite(qty) || qty < 0 || qty > 1_000_000) throw new DomainError('qty', `Скільки є вдома: число від 0 до 1 000 000 ${UNIT_WORD[p.base_unit]}`, 400);
+    }
+    setHome(db, p.id, qty);
+    return see(reply, shopBack(b));
   });
 
   // ---------- ChatGPT import

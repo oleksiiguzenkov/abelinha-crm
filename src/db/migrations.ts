@@ -251,4 +251,20 @@ DELETE FROM settings WHERE key IN ('ovenPreheatKwh', 'ovenKwhPerHour', 'tariffEu
 UPDATE orders SET oven_surcharge = 0, oven_minutes = NULL;
 UPDATE bakes SET oven_minutes = NULL;
 `,
+  /* 17: «Є вдома» takes an amount (owner, 2026-12-13: «А что если есть только часть?»): kept per product until changed;
+     ALL_HOME (1e9) = «усе є». A «Куплено» tick remembers how much was left to buy then. */ `
+ALTER TABLE products ADD COLUMN home_qty REAL;
+ALTER TABLE shopping_marks ADD COLUMN bought_need REAL;
+`,
+  /* 18: a Lidl branch name from a receipt is the chain «Lidl» (owner, 2026-12-13: «Відправити в Lidl Plus» was missing because
+     products said «LIDL & Cia - Setubal - Sao Juliao»); a g/ml product with a 1 g/ml pack (left from a unit change) gets 1 kg/l. */ `
+INSERT OR IGNORE INTO stores(name, online, created_at) SELECT 'Lidl', 0, 0 WHERE EXISTS (SELECT 1 FROM stores WHERE name LIKE '%lidl%');
+DELETE FROM stores WHERE name LIKE '%lidl%' AND name <> 'Lidl';
+UPDATE OR IGNORE product_names SET store = 'Lidl' WHERE store LIKE '%lidl%';
+DELETE FROM product_names WHERE store LIKE '%lidl%' AND store <> 'Lidl';
+UPDATE products SET store = 'Lidl' WHERE store LIKE '%lidl%';
+UPDATE receipts SET store = 'Lidl' WHERE store LIKE '%lidl%';
+UPDATE price_history SET store = 'Lidl' WHERE store LIKE '%lidl%';
+UPDATE products SET pack_qty = 1000 WHERE base_unit IN ('g', 'ml') AND pack_qty = 1;
+`,
 ];

@@ -194,3 +194,21 @@ test('migration_15_marks_receipt_one_piece_products_guessed', async () => {
   const g = (id: number) => (db.prepare('SELECT unit_guessed FROM products WHERE id = ?').get(id) as { unit_guessed: number }).unit_guessed;
   assert.deepEqual([g(a), g(b), g(c)], [1, 0, 0], 'only a receipt «1 шт» product is a guess');
 });
+
+test('migration_18_lidl_branch_and_one_gram_pack', async () => {
+  const Database = (await import('better-sqlite3')).default;
+  const { MIGRATIONS } = await import('../src/db/migrations.ts');
+  const db = new Database(':memory:');
+  for (let i = 0; i < 17; i++) db.exec(MIGRATIONS[i]);
+  const br = 'LIDL & Cia - Setubal - Sao Juliao';
+  db.prepare("INSERT INTO stores(name, online, created_at) VALUES (?, 0, 0)").run(br);
+  const ins = db.prepare("INSERT INTO products(name, base_unit, pack_qty, store, created_at) VALUES (?,?,?,?,0)");
+  const a = Number(ins.run('Вершки', 'g', 1, br).lastInsertRowid); const b = Number(ins.run('Яйця', 'pcs', 1, br).lastInsertRowid);
+  db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, ?, 'CHANTILLY')").run(a, br);
+  db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, 'Lidl', 'CHANTILLY')").run(a); // both: no clash
+  db.exec(MIGRATIONS[17]);
+  const p = (id: number) => db.prepare('SELECT store, pack_qty FROM products WHERE id = ?').get(id);
+  assert.deepEqual([p(a), p(b)], [{ store: 'Lidl', pack_qty: 1000 }, { store: 'Lidl', pack_qty: 1 }]);
+  assert.deepEqual(db.prepare('SELECT store FROM product_names').all(), [{ store: 'Lidl' }]);
+  assert.deepEqual((db.prepare("SELECT name FROM stores WHERE name LIKE '%lidl%'").all() as { name: string }[]).map((r) => r.name), ['Lidl']);
+});

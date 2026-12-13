@@ -26,8 +26,8 @@ test('lidl_button_shown_only_with_sendable_items', async () => {
   assert.match(page, /<form class="inline" method="post" action="\/shopping\/lidl"[^>]*><input type="hidden" name="period" value="all"><button[^>]*>Відправити в Lidl Plus<\/button>/);
   const empty = await shop({ order: false });
   assert.doesNotMatch((await empty.get('/shopping')).body, /Відправити в Lidl Plus/);
-  setMark(w.db, w.butter, `${TODAY}_9999-12-31`, 'bought', true); // the default «Усі замовлення»
-  setMark(w.db, w.eggs, `${TODAY}_9999-12-31`, 'at_home', true);
+  setMark(w.db, w.butter, 'all', 'bought', true); // the default «Усі замовлення»
+  setMark(w.db, w.eggs, 'all', 'at_home', true);
   const after = (await w.get('/shopping')).body;
   assert.doesNotMatch(after, /Відправити в Lidl Plus/, 'all Lidl items ticked or at home');
   assert.match(after, /Вершки 35%/, 'the rest of the list is still there');
@@ -176,4 +176,17 @@ test('home_shopping_row_counts_every_open_order', async () => {
   const home = (await w.get('/')).body;
   assert.match(home, /<a class="row" href="\/shopping">.*?<strong>Закупи<\/strong><span class="sub">3 позицій/s, 'an order two months ahead counts');
   assert.doesNotMatch(home, /Закупитись до неділі/);
+});
+
+test('product_page_pcs_to_grams_with_pack_one_saves_1000', async () => {
+  // owner 2026-12-13 screenshot «купити 750 уп. по 1 г»: шт → г with the pack left at 1 means 1 kg (review F1)
+  const w = await shop({ order: false, token: false });
+  const { createProduct } = await import('../src/domain/catalog.ts');
+  const id = createProduct(w.db, { name: 'Збиті вершки', base_unit: 'pcs', pack_qty: 1, store: 'Lidl', price_cents: null }, NOW);
+  const r = await w.post(`/prices/${id}`, { name: 'Збиті вершки', unit: 'g', pack: '1', store: 'Lidl', price: '' });
+  assert.equal(r.status, 303, r.body.slice(0, 300));
+  assert.deepEqual(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(id), { base_unit: 'g', pack_qty: 1000 });
+  // an explicit pack is kept, and staying in шт keeps 1
+  await w.post(`/prices/${id}`, { name: 'Збиті вершки', unit: 'g', pack: '200', store: 'Lidl', price: '' });
+  assert.equal((w.db.prepare('SELECT pack_qty FROM products WHERE id = ?').get(id) as { pack_qty: number }).pack_qty, 200);
 });

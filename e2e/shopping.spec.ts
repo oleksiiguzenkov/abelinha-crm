@@ -9,9 +9,22 @@ test('tick and have at home', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.shop li', { hasText: 'Яйця L' })).toHaveClass(/done/);
   const before = await page.locator('main p.muted').first().textContent();
-  await page.locator('.shop li', { hasText: 'Масло 82%' }).getByRole('button', { name: 'Є вдома' }).click();
-  await expect(page.locator('.shop li', { hasText: 'Масло 82%' }).getByRole('button', { name: 'Купити' })).toBeVisible();
+  const butter = () => page.locator('.shop > li', { hasText: 'Масло 82%' });
+  // part at home (owner 2026-12-13: «А что если есть только часть?»)
+  await butter().locator('summary', { hasText: 'Є вдома' }).click();
+  await butter().getByLabel('Скільки є вдома, г').fill('300');
+  await butter().getByRole('button', { name: 'Зберегти' }).click();
+  await expect(butter().locator('summary')).toHaveText('Вдома: 300 г');
+  await expect(butter().locator('.sub').first()).toContainText('вдома 300 г');
   expect(await page.locator('main p.muted').first().textContent()).not.toBe(before);
+  // everything at home, then nothing again
+  await butter().locator('summary').click();
+  await butter().getByRole('button', { name: 'Усе є' }).click();
+  await expect(butter().locator('summary')).toHaveText('Вдома: усе');
+  await butter().locator('summary').click();
+  await butter().getByRole('button', { name: 'Нічого' }).click();
+  await expect(butter().locator('summary')).toHaveText('Є вдома');
+  expect(await page.locator('main p.muted').first().textContent()).toBe(before);
 });
 
 test('a new order far ahead is in Закупи straight away (default «Усі замовлення»)', async ({ page }) => {

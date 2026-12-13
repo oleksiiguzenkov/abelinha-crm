@@ -40,6 +40,18 @@
   "request": "Worker container shows unhealthy: it inherits the image HEALTHCHECK that fetches 127.0.0.1:3000/healthz, but the worker runs no web server. Give the worker its own healthcheck: ask web's /healthz over the app network and pass only when worker heartbeat is ok.",
   "review_round": 0,
   "reviewer": "claude",
+  "reviewer_stops": [
+    {
+      "agent_id": "ae88fc2ceebe41554",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-13T22:46:48.586082+00:00"
+    },
+    {
+      "agent_id": "aab884cd22d29337d",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-13T22:53:09.237418+00:00"
+    }
+  ],
   "sessions": [
     "8cca2bc0-a000-4dec-b385-f8651b5661eb"
   ],

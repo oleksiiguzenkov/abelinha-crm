@@ -59,7 +59,7 @@ test('send_adds_only_open_lidl_items', async () => {
 });
 
 test('title_and_quantity_rules', () => {
-  const item = (p: Partial<ShopList['groups'][0]['items'][0]>) => ({ ptName: null, productId: 1, name: 'Масло', need: 1, baseUnit: 'g', packQty: 250, packs: 1, priceCents: 1, totalCents: 1, store: 'Lidl', photo: null, bought: false, atHome: false, orders: [], perOrder: [], priceDate: null, ...p });
+  const item = (p: Partial<ShopList['groups'][0]['items'][0]>) => ({ ptName: null, productId: 1, name: 'Масло', need: 1, baseUnit: 'g', packQty: 250, packs: 1, priceCents: 1, totalCents: 1, store: 'Lidl', photo: null, bought: false, atHome: false, orders: [], perOrder: [], homeQty: 0, toBuy: 1, priceDate: null, ...p });
   const list = (items: ReturnType<typeof item>[], store = 'Lidl'): ShopList => ({ from: TODAY, to: TODAY, period: '', groups: [{ store, items, totalCents: 0 }], totalCents: 0, count: 0, missingPrice: 0, extras: [] });
   assert.deepEqual(lidlItemsFor(list([item({ packs: 0, packQty: null })])), [{ productId: 1, title: 'Масло', quantity: 1 }], 'no pack size: no ×, quantity 1');
   assert.deepEqual(lidlItemsFor(list([item({ packs: 1 })])), [{ productId: 1, title: 'Масло ×1', quantity: 1 }]);
