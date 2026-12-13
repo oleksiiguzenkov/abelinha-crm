@@ -31,7 +31,9 @@ export async function sendPending(db: DB, send: PushSender): Promise<number> {
 }
 
 export async function webPushSender(vapid: { publicKey: string; privateKey: string; subject: string }): Promise<PushSender> {
-  const wp = (await import('web-push')).default;
+  // web-push 4 is ESM with named exports only; older versions are CJS behind `default`.
+  const mod = (await import('web-push')) as unknown as { default?: typeof import('web-push') } & typeof import('web-push');
+  const wp = mod.default ?? mod;
   wp.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   return async (sub, payload) => {
     try {
