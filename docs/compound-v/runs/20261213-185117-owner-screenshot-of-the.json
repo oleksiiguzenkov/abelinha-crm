@@ -13,7 +13,14 @@
     "e2e/new-order.spec.ts"
   ],
   "created_at": "2026-12-13T18:51:17.493010+00:00",
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-12-13T18:55:58.330729+00:00",
+      "reasons": [
+        "upload"
+      ]
+    }
+  ],
   "external": {},
   "id": "20261213-185117-owner-screenshot-of-the",
   "is_web": true,
@@ -22,54 +29,7 @@
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
   "outcome": null,
   "plan": null,
-  "receipts": {
-    "live": {
-      "acceptance_rev": null,
-      "at": "2026-12-13T18:55:04.933410+00:00",
-      "cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-      "duration_s": 161.952,
-      "exit": 0,
-      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "e34c2246d06eadc26cf82aa4011ef37dfdab3432100c718a5a018cce7f8fe56a",
-      "result": "pass",
-      "run": "20261213-185117-owner-screenshot-of-the",
-      "snapshot": "72ddecf4b402ec755a1dc1ad9faff00d9cf8d27c",
-      "step": "live",
-      "tail": "[59/76] [laptop] › e2e/settings.spec.ts:3:1 › push button present\n[60/76] [laptop] › e2e/settings.spec.ts:12:1 › change prepay percent\n[61/76] [laptop] › e2e/shopping.spec.ts:3:1 › tick and have at home\n[62/76] [laptop] › e2e/visual.spec.ts:56:1 › no native controls\n[63/76] [laptop] › e2e/visual.spec.ts:71:1 › targets 44\n[64/76] [laptop] › e2e/visual.spec.ts:91:1 › focus visible\n[65/76] [laptop] › e2e/visual.spec.ts:115:1 › tab bar never covers content\n[66/76] [laptop] › e2e/visual.spec.ts:133:1 › tab focus never hides under the sticky action bar\n[67/76] [laptop] › e2e/visual.spec.ts:171:1 › chat composer\n[68/76] [laptop] › e2e/visual.spec.ts:210:1 › chat menu\n[69/76] [laptop] › e2e/visual.spec.ts:235:1 › chat split\n[70/76] [laptop] › e2e/visual.spec.ts:249:1 › order actions\n[71/76] [laptop] › e2e/visual.spec.ts:266:1 › new order layout\n[72/76] [laptop] › e2e/visual.spec.ts:284:1 › receipt drop zone\n[73/76] [laptop] › e2e/visual.spec.ts:296:1 › merge rows\n[74/76] [laptop] › e2e/visual.spec.ts:319:1 › shopping row tick\n[75/76] [laptop] › e2e/visual.spec.ts:341:1 › analytics legend\n[76/76] [laptop] › e2e/visual.spec.ts:360:1 › screenshots\n  76 passed (2.7m)\n",
-      "tier": "light"
-    },
-    "scope": {
-      "acceptance_rev": null,
-      "at": "2026-12-13T18:52:22.789897+00:00",
-      "cmd": "scope",
-      "duration_s": null,
-      "exit": 0,
-      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "36e7ce81dd2bcca8f2a1bd2d0039e2aa8ce09bdcebc1befd726ae8f7e756463f",
-      "result": "pass",
-      "run": "20261213-185117-owner-screenshot-of-the",
-      "snapshot": "72ddecf4b402ec755a1dc1ad9faff00d9cf8d27c",
-      "step": "scope",
-      "tail": "",
-      "tier": "light",
-      "violations": []
-    },
-    "tests": {
-      "acceptance_rev": null,
-      "at": "2026-12-13T18:52:22.634405+00:00",
-      "cmd": "bash scripts/n22.sh npm test",
-      "duration_s": 30.974,
-      "exit": 0,
-      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "8a7ef733da2e6c288c182c2f6c712ed1e8cffceb3c999f5df4bca67f104ad720",
-      "result": "pass",
-      "run": "20261213-185117-owner-screenshot-of-the",
-      "snapshot": "72ddecf4b402ec755a1dc1ad9faff00d9cf8d27c",
-      "step": "tests",
-      "tail": "\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n......\n",
-      "tier": "light"
-    }
-  },
+  "receipts": {},
   "request": "Owner (screenshot of the new-order form): raw HTML Порахувати button shown as text next to the save button; Клієнт and Упаковка half-width on separate rows — put them on one row.",
   "review_round": 0,
   "reviewer": "claude",
@@ -167,7 +127,7 @@
     "**/*test*.*",
     "**/*.spec.*"
   ],
-  "tier": "light",
+  "tier": "full",
   "timeout_s": 900,
   "transcripts": {
     "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"

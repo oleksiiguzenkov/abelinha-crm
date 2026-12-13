@@ -187,3 +187,9 @@ test('no markup text in the action bar; client and packaging share a row', async
   expect(Math.abs(client!.y - pack!.y), 'same row on desktop').toBeLessThan(4);
   expect(pack!.x).toBeGreaterThan(client!.x + client!.width - 1);
 });
+
+test('no «Від 15,00 €» under decor', async ({ page }) => {
+  // owner 2026-12-13: no decor minimum by default, so no hint
+  await page.goto('/orders/new');
+  await expect(page.locator('main')).not.toContainText('Від 15,00');
+});

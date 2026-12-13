@@ -1,0 +1,90 @@
+{
+  "snapshot": "16f742cd7d384f716793ec1e85995afb0f314493",
+  "summary": "The three asks are met: the receipt button shows the loader, the decor hint and minimum are gone by default, and unknown ingredient lines are pre-ticked so a first receipt fills an empty catalog. Unit tests and the e2e specs pass. Ship is reasonable, but the new default-tick rule has edge gaps (lines the owner marks «Це інгредієнт» stay unticked, a repeated line makes duplicate products, a bad pack size from the AI now breaks apply), and a fully discounted item writes a 0 € price.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no new public route or identity-based limit; single-owner app, receipt routes unchanged and still need a session (401 no-auth, 403 cross-site)",
+    "4",
+    "5 skipped: no config, secret or startup change in the diff",
+    "6 skipped: no auth or session change in the diff",
+    "7 skipped: no personal-data fields or erasure touched",
+    "8 skipped: no identifier normaliser; the discount fold is covered under probe 1",
+    "9 skipped: single-owner app, no roles or per-user objects"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A line the owner marks «Це інгредієнт» (unskip) is not pre-ticked as a new product, so it still never reaches «Ціни продуктів»",
+      "evidence": "src/web/routes/catalog.ts:411 sets addNew only when the line was not skipped before this POST, so an unskip leaves add_new=0. The probe unskipped the AI-skipped line 'NATAS 35': the redirect was 303, the row came back with skipped=0, add_new=0, and the re-rendered checkbox was `name=\"new_3\" value=\"1\" >` (not checked). An AI line classed as non-ingredient that the owner fixes therefore hits the same 'nothing appeared' bug from message (3).",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-3 && bash scripts/n22.sh node --import tsx --test-name-pattern='web: unskip' .review-probes/p1.test.ts 2>&1 | grep -A14 'natas'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 410,
+      "line_end": 411,
+      "confidence": 0.85,
+      "recommendation": "When `b.unskip === String(l.id)` and the line has no product_id, set e.addNew = true (or give editDraft the same rule as createDraft: an unskipped line with no product gets add_new=1)."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "With new products ticked by default, the same unknown item on two receipt lines creates two duplicate products",
+      "evidence": "src/domain/receipts.ts:84 marks every unmatched ingredient line add_new=1, and applyReceipt (src/domain/receipts.ts:176-181) calls createProduct once per line. products.name has no unique constraint. The probe used the lines OVOS, FARINHA T65, FARINHA T65; apply returned created:3 and the catalog listed ['FARINHA T65',89] twice.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-3 && bash scripts/n22.sh node --import tsx --test-name-pattern='free item' .review-probes/p1.test.ts 2>&1 | grep 'PROBE apply'",
+      "file": "src/domain/receipts.ts",
+      "line_start": 176,
+      "line_end": 181,
+      "confidence": 0.85,
+      "recommendation": "In applyReceipt, keep a map of the products created in this receipt keyed by the trimmed lower-case name. Point later lines with the same name at that product and record them as price history only."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Inference: a pack size of 0 or less from the AI now makes «Оновити ціни» fail with a SQLite CHECK error on the default path",
+      "evidence": "src/ai/client.ts:42 accepts packQty as z.number().nullable() (0 and negatives pass). src/domain/receipts.ts:177 uses `l.pack_qty ?? 1`, which keeps 0, and products has CHECK(pack_qty > 0). This code path used to need an opt-in tick; it is now the default, so one bad line blocks the whole receipt. The probe threw `SqliteError CHECK constraint failed: pack_qty > 0`. Whether the model ever returns 0 is not shown here.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-3 && bash scripts/n22.sh node --import tsx --test-name-pattern='free item' .review-probes/p1.test.ts 2>&1 | grep pack0",
+      "file": "src/domain/receipts.ts",
+      "line_start": 177,
+      "line_end": 177,
+      "confidence": 0.6,
+      "recommendation": "Use `l.pack_qty && l.pack_qty > 0 ? l.pack_qty : 1` in applyReceipt, or reject packQty <= 0 in the AI schema (z.number().positive().nullable())."
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "title": "A discount equal to the item price folds the item to 0 €, and that 0 € becomes the product's current price",
+      "evidence": "src/domain/receipts.ts:96 folds when item + discount >= 0, so a full discount leaves price_cents 0. That line is then created, or updates its matched product, at 0 €. The probe used OVOS 300 + Promoção -300: the catalog showed ['OVOS', 0]. Recipe costing then uses 0 € for that product. Folding at -199, -1 and -201 behaved as designed.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-3 && bash scripts/n22.sh node --import tsx --test-name-pattern='fold boundaries|free item' .review-probes/p1.test.ts 2>&1 | grep PROBE",
+      "file": "src/domain/receipts.ts",
+      "line_start": 89,
+      "line_end": 99,
+      "confidence": 0.8,
+      "recommendation": "When the folded price is 0, mark the item skipped (or record it as history only), so it neither sets nor creates a product price."
+    },
+    {
+      "id": "F5",
+      "severity": "medium",
+      "title": "Acceptance row 1 claims the loader clears on bfcache restore and leaves fetch forms alone, but no test checks either",
+      "evidence": "e2e/receipts.spec.ts:20-37 only asserts is-busy, aria-busy, the busy text and the spinner on a navigating submit. Nothing asserts the pageshow(persisted) reset in public/app.js:45-49, or that a preventDefault/fetch form stays un-busy. Reading the code, both look correct; the claim is just untested.",
+      "reproduce": "grep -n 'pageshow\\|persisted\\|defaultPrevented' /tmp/claude-1000/s/034061615795/scratchpad/rev-3/e2e/*.spec.ts",
+      "file": "e2e/receipts.spec.ts",
+      "line_start": 20,
+      "line_end": 37,
+      "confidence": 0.7,
+      "recommendation": "Add one e2e case that goes back to the page with page.goBack() after submit and asserts no .is-busy, and one that submits a fetch-driven form and asserts its button never gets is-busy."
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "title": "Inference: Lidl Plus ticket sync marks every line as an ingredient, so every unmatched item (bags, non-food) is now pre-ticked as a new product",
+      "evidence": "src/integrations/lidlPlus.ts:120 hard-codes isIngredient: true. Combined with the new default at src/domain/receipts.ts:84, each unmatched Lidl Plus line gets add_new=1, and applying a synced ticket without unticking would put non-food items into «Ціни продуктів». This is from reading the code; no Lidl Plus sync was run.",
+      "reproduce": "sed -n 120p /tmp/claude-1000/s/034061615795/scratchpad/rev-3/src/integrations/lidlPlus.ts",
+      "file": "src/integrations/lidlPlus.ts",
+      "line_start": 120,
+      "line_end": 120,
+      "confidence": 0.5,
+      "recommendation": "Keep add_new default-off for source 'lidlplus' (where nothing classifies the lines), or run those lines through the same ingredient check as uploads."
+    }
+  ]
+}

@@ -46,7 +46,7 @@ export const DEFAULTS: Settings = {
     { label: 'Коробка', priceCents: 400, costCents: 140 },
     { label: 'Коробка велика', priceCents: 800, costCents: 300 },
   ],
-  decorMinCents: 1500,
+  decorMinCents: 0, // owner 2026-12-13: no decor minimum by default (any price); settable in Налаштування
   decorCostPct: 30,
   prepayPct: 50,
   ovenPreheatKwh: 0.3,

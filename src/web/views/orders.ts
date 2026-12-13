@@ -89,7 +89,7 @@ ${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging,
 ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">` : ''}${v.chatId ? html`<input type="hidden" name="chatId" value="${v.chatId}">` : ''}
 <div class="grid2">
 ${field({ name: 'decorLabel', label: 'Декор', value: v.decorLabel, errors, optional: true, hint: 'Напр. квіти, напис' })}
-${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: `Від ${eur(s.decorMinCents)}` })}
+${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: s.decorMinCents > 0 ? `Від ${eur(s.decorMinCents)}` : undefined })}
 </div>
 <div class="field"><label for="f-notes">Нотатки <span class="opt">· необовʼязково</span></label><textarea id="f-notes" name="notes" rows="2" maxlength="2000" class="grow1">${v.notes}</textarea></div>`;
 }

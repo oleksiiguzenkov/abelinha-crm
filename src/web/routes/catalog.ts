@@ -349,7 +349,7 @@ ${r.status === 'draft' ? chip('перевірити', 'warn') : r.status === 'ap
 <form method="post" action="/receipts" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(errors)}
 <p class="small muted">Будь-який магазин або онлайн-замовлення: фото, скан, PDF, скриншот чи лист-підтвердження. Доставка й сервісний збір записуються окремою витратою.</p>
 ${fileDrop({ id: 'rf', name: 'file', accept: 'image/*,application/pdf,.eml,.txt', title: 'Чек з будь-якого магазину або онлайн-замовлення', text: 'Фото паперового чека, скан, PDF, скриншот чи лист-підтвердження. Можна перетягнути файл сюди.', camera: 'Сфотографувати чек', choose: 'Обрати файл (фото, PDF, скриншот)', errors })}
-${button('Розпізнати', { kind: 'dark', block: true })}</form>` }), status);
+${button('Розпізнати', { kind: 'dark', block: true, attrs: 'data-busy="Розпізнаю чек…"' })}</form>` }), status);
   app.get('/receipts/new', async (_req, reply) => uploadPage(reply, []));
   app.post('/receipts', async (req, reply) => {
     const up = await readUpload(req, RECEIPT_MAX_BYTES);

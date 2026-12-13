@@ -17,7 +17,7 @@ test('defaults', () => {
   const s = getSettings(openDb(':memory:'));
   assert.equal(s.ovenPreheatKwh, 0.3); assert.equal(s.ovenKwhPerHour, 0.9); assert.equal(s.tariffEurPerKwh, 0.207);
   assert.deepEqual(s.packaging.map((p) => p.priceCents), [200, 400, 800]);
-  assert.equal(s.decorMinCents, 1500); assert.equal(s.prepayPct, 50); assert.equal(s.weightPushTime, '20:00');
+  assert.equal(s.decorMinCents, 0); assert.equal(s.prepayPct, 50); assert.equal(s.weightPushTime, '20:00');
   assert.equal(s.weeklyNormKg, 12); assert.equal(s.aiBudgetEur, 15); assert.equal(s.staleDays, 60);
 });
 test('settings_apply_live', () => {

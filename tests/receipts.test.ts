@@ -67,19 +67,47 @@ test('newer_date_rule_boundary', () => {
   assert.deepEqual(apply('2026-12-02', 239, 'Lidl'), { updated: 0, historyOnly: 1, created: 0 }, 'any store counts');
 });
 
-test('new_products_only_ticked', async () => {
+test('new_products_by_default_untick_to_skip', async () => {
+  // owner 2026-12-13: a receipt on an empty catalog put nothing into «Ціни продуктів» — unknown ingredients are now
+  // ticked as new products by default; unticking one keeps it out
   const db = freshDb();
   const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
-  const masc = getReceipt(db, id).lines.find((l) => l.raw.startsWith('MASCARPONE'))!;
-  editDraft(db, id, { lines: [{ id: masc.id, addNew: true }] });
+  const lines = getReceipt(db, id).lines;
+  const used = lines.filter((l) => !l.skipped && !l.is_fee);
+  assert.ok(used.length >= 2);
+  assert.ok(used.every((l) => l.add_new === 1 || l.product_id), 'every unknown ingredient is ticked');
+  const masc = used.find((l) => l.raw.startsWith('MASCARPONE'))!;
+  const other = used.filter((l) => l.id !== masc.id && !l.product_id);
+  for (const o of other) editDraft(db, id, { lines: [{ id: o.id, addNew: false }] });
   const res = applyReceipt(db, id, NOW);
   assert.equal(res.created, 1);
-  const names = listProducts(db).map((p) => p.name);
-  assert.ok(names.includes('Маскарпоне'));
-  assert.equal(names.includes('Вершки 35%'), false);
-  assert.equal(names.includes('Яйця'), false);
   const m = listProducts(db).find((p) => p.name === 'Маскарпоне')!;
   assert.deepEqual([m.price_cents, m.pack_qty, m.base_unit, m.store], [199, 250, 'g', 'Continente']);
+  assert.equal(listProducts(db).length, 1, 'unticked lines created nothing');
+});
+
+test('first_receipt_fills_empty_catalog', async () => {
+  const db = freshDb();
+  assert.equal(listProducts(db).length, 0);
+  const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
+  const res = applyReceipt(db, id, NOW);
+  assert.ok(res.created >= 2, `created ${res.created}`);
+  assert.equal(listProducts(db).length, res.created);
+});
+
+test('lidl_plus_discount_folded_into_item', () => {
+  const db = freshDb();
+  const L = (raw: string, priceCents: number, isIngredient = true) => ({ raw, name: raw, priceCents, packQty: null, baseUnit: null, isIngredient, productId: null });
+  const id = createDraft(db, { source: 'upload', store: 'Lidl', date: '2026-11-27', totalCents: null, lines: [
+    L('ACUCAR BRANCO XXL', 676), L('Promoção Lidl Plus', -338, false), L('MANTEIGA SEM SAL', 199), L('Promoção Lidl Plus', -50, false), L('OVOS', 300),
+  ] }, NOW);
+  const lines = getReceipt(db, id).lines;
+  const price = (raw: string) => lines.find((l) => l.raw === raw)!.price_cents;
+  assert.deepEqual([price('ACUCAR BRANCO XXL'), price('MANTEIGA SEM SAL'), price('OVOS')], [338, 149, 300]);
+  assert.ok(lines.filter((l) => l.price_cents < 0).every((l) => l.skipped === 1 && l.add_new === 0), 'discount lines kept, skipped');
+  applyReceipt(db, id, NOW);
+  const sugar = listProducts(db).find((p) => p.name === 'ACUCAR BRANCO XXL')!;
+  assert.equal(sugar.price_cents, 338, 'the price actually paid');
 });
 
 test('manual_product', () => {

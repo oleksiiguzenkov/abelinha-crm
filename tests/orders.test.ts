@@ -5,7 +5,7 @@ import {
   orderQuote, orderEvents, addReference, previewQuote, previewEditQuote,
 } from '../src/domain/orders.ts';
 import { updateProduct, DomainError } from '../src/domain/catalog.ts';
-import { getSettings } from '../src/domain/settings.ts';
+import { getSettings, saveSettings } from '../src/domain/settings.ts';
 import { createClient } from '../src/domain/clients.ts';
 import { freshDb, cakeId, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
 import { MIGRATIONS } from '../src/db/migrations.ts';
@@ -14,8 +14,16 @@ const ctx = { now: NOW, today: TODAY };
 const base = (db: any, extra: object = {}) => ({ cakeId: cakeId(db, 'kyivskiy'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', ...extra });
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
 
+test('decor_any_price_by_default', () => {
+  // owner 2026-12-13: «Від 15,00 €» removed — no minimum unless set in settings
+  const db = freshDb();
+  assert.equal(getSettings(db).decorMinCents, 0);
+  for (const c of [1, 500, 1499]) assert.ok(createOrder(db, base(db, { decorCents: c }), ctx).id);
+});
+
 test('decor_min_boundary', () => {
   const db = freshDb();
+  saveSettings(db, { decorMinCents: 1500 });
   assert.throws(() => createOrder(db, base(db, { decorCents: 1499 }), ctx), code('decor_min'));
   assert.ok(createOrder(db, base(db, { decorCents: 1500 }), ctx).id);
   assert.ok(createOrder(db, base(db, { decorCents: 1501 }), ctx).id);

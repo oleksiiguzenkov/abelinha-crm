@@ -32,6 +32,21 @@
     if (f.dataset.sending) { e.preventDefault(); return; }
     f.dataset.sending = '1';
     setTimeout(() => { delete f.dataset.sending; }, 4000);
+    // loader: when no other handler took the submit over (fetch forms prevent it), the page is navigating — spin the pressed button
+    setTimeout(() => {
+      if (e.defaultPrevented) return;
+      const b = e.submitter || f.querySelector('button[type=submit], button:not([type])');
+      if (!b || b.classList.contains('is-busy')) return;
+      b.classList.add('is-busy'); b.setAttribute('aria-busy', 'true');
+      const t = b.getAttribute('data-busy');
+      if (t) { b.dataset.idle = b.textContent; b.textContent = t; }
+    }, 0);
+  });
+  // back/forward cache brings the page back as it was left: drop the loaders
+  window.addEventListener('pageshow', (ev) => {
+    if (!ev.persisted) return;
+    document.querySelectorAll('.is-busy').forEach((b) => { b.classList.remove('is-busy'); b.removeAttribute('aria-busy'); if (b.dataset.idle) { b.textContent = b.dataset.idle; delete b.dataset.idle; } });
+    document.querySelectorAll('form[data-sending]').forEach((f) => { delete f.dataset.sending; });
   });
 
   // Form dialogs (close an order, weigh a merged cake): a link with data-dialog opens its native <dialog> as a modal

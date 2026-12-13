@@ -67,16 +67,35 @@ export function createDraft(db: DB, d: { source: string; externalId?: string | n
     const fees = d.lines.filter((l) => l.isFee).reduce((t, l) => t + l.priceCents, 0);
     const id = Number(db.prepare('INSERT INTO receipts(source, external_id, store, purchased_at, file_path, total_cents, created_at, online, fees_cents) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(d.source, d.externalId ?? null, store, d.date && isValidDate(d.date) ? d.date : null, d.filePath ?? null, d.totalCents, now, d.online ? 1 : 0, fees).lastInsertRowid);
-    const ins = db.prepare('INSERT INTO receipt_lines(receipt_id, raw, name, product_id, price_cents, pack_qty, base_unit, skipped, photo_url, is_fee) VALUES (?,?,?,?,?,?,?,?,?,?)');
-    for (const l of d.lines.slice(0, 300)) {
+    const ins = db.prepare('INSERT INTO receipt_lines(receipt_id, raw, name, product_id, price_cents, pack_qty, base_unit, skipped, photo_url, is_fee, add_new) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+    const lines = foldDiscounts(d.lines.slice(0, 300));
+    for (const l of lines) {
       // fees are an expense line, never an ingredient price (A116)
-      if (l.isFee) { ins.run(id, l.raw.slice(0, 120), l.name.slice(0, 120), null, l.priceCents, null, null, 1, null, 1); continue; }
+      if (l.isFee) { ins.run(id, l.raw.slice(0, 120), l.name.slice(0, 120), null, l.priceCents, null, null, 1, null, 1, 0); continue; }
+      // a discount already folded into its item stays visible among the skipped lines
+      if (l.priceCents < 0) { ins.run(id, l.raw.slice(0, 120), l.name.slice(0, 120), null, l.priceCents, null, null, 1, null, 0, 0); continue; }
       const remembered = rememberedMatch(db, store, l.raw);
       const pid = remembered ?? (l.productId && products.some((p) => p.id === l.productId) ? l.productId : matchProduct(products, l.name, l.raw));
-      ins.run(id, l.raw.slice(0, 120), l.name.slice(0, 120), pid, l.priceCents, l.packQty, l.baseUnit, remembered ? 0 : l.isIngredient ? 0 : 1, l.photoUrl ?? null, 0);
+      const skipped = remembered ? 0 : l.isIngredient ? 0 : 1;
+      // an ingredient with no known product becomes a new product unless the owner unticks it (an empty catalog must fill up)
+      ins.run(id, l.raw.slice(0, 120), l.name.slice(0, 120), pid, l.priceCents, l.packQty, l.baseUnit, skipped, l.photoUrl ?? null, 0, !skipped && !pid ? 1 : 0);
     }
     return id;
   });
+}
+
+/** A negative line right after an item (Lidl Plus «Promoção», «Desconto») is that item's discount: the item keeps the price
+ *  actually paid; the discount line stays as a skipped line. */
+export function foldDiscounts(lines: DraftLine[]): DraftLine[] {
+  const out = lines.map((l) => ({ ...l }));
+  for (let i = 1; i < out.length; i++) {
+    const l = out[i];
+    if (l.isFee || l.priceCents >= 0) continue;
+    let j = i - 1;
+    while (j >= 0 && (out[j].isFee || out[j].priceCents < 0)) j--;
+    if (j >= 0 && out[j].priceCents + l.priceCents >= 0) out[j].priceCents += l.priceCents;
+  }
+  return out;
 }
 
 export async function draftFromUpload(db: DB, ai: AiClient, file: Buffer, mime: string, filePath: string, now: number): Promise<number> {
