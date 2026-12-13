@@ -201,3 +201,7 @@
 {"at": "2026-12-13T17:42:58+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
 {"at": "2026-12-13T17:44:35+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
 {"at": "2026-12-13T17:44:35+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1458}
+{"at": "2026-12-13T17:47:26+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-13T17:47:28+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1387}
+{"at": "2026-12-13T17:47:42+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T17:57:44+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 385}

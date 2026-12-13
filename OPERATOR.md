@@ -7,7 +7,7 @@ The VPS already runs Caddy on ports 80/443, **inside Docker** (IIP's `iip-caddy-
 1. Copy the repository to the server (`/root/abelinha`), create `.env` from the table in README.md (real random secrets: `openssl rand -base64 36`). `TRUSTED_PROXIES` is set by docker-compose to the `iip_iip` range (override with `EDGE_SUBNET`; another Caddy network with `EDGE_NETWORK`).
 2. Off-site backups: put an SSH key for the Storage Box in `./secrets/ssh/` (`id_ed25519`, `known_hosts`), set `BACKUP_TARGET=uXXXX@uXXXX.your-storagebox.de:abelinha`.
 3. `docker compose build && docker compose up -d`
-4. `docker compose run --rm web npm run setup-account` — set the password (sign-in is the password alone; the printed recovery codes are no longer used).
+4. `docker compose run --rm web npm run setup-account` — set the password (sign-in is the password alone).
 5. Add `deploy/Caddyfile.snippet` to `/root/iip/deployment/environments/production/Caddyfile`, then `docker exec iip-caddy-1 caddy reload --config /etc/caddy/Caddyfile` (graceful, IIP stays up). DNS: `crm.abelinhafeliz.pt` → the VPS.
 6. Open the site, log in, then **Ще → Підключення**: Telegram (QR code or phone code), WhatsApp (QR in Linked devices), Instagram (paste the long-lived token of the professional account; set the webhook URL `https://crm.abelinhafeliz.pt/webhooks/instagram` and the verify token in the Meta app).
 7. **Ще → Налаштування → Увімкнути сповіщення** on each phone (on iPhone: first "Add to Home Screen").

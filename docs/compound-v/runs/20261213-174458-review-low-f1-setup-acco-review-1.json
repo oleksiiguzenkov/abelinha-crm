@@ -1,0 +1,17 @@
+{
+  "snapshot": "998e3a92b81bd8f3fa92d8a03dd24fb166e29d37",
+  "summary": "Ship. I ran scripts/setup-account.ts against a temporary DATA_DIR. It sets the password, prints no recovery codes and refuses without --reset once an account exists. It also rejects mismatched and short passwords, and --reset replaces the password. OPERATOR.md:10 no longer mentions recovery codes. tests/auth.test.ts passes. Outside the change: setupAccount in src/web/auth.ts:26-37 still writes 10 code hashes that nothing in src reads, so this is dead data and not a defect.",
+  "coverage": [
+    "0",
+    "1 skipped: no number or time rule changed (the existing 12-character minimum was rechecked: 'short' rejected)",
+    "2",
+    "3 skipped: offline CLI script, no network identity",
+    "4 skipped: no HTTP route changed",
+    "5 skipped: no config or default changed",
+    "6 skipped: session revocation in setupAccount unchanged",
+    "7 skipped: no personal data touched",
+    "8 skipped: no normaliser touched",
+    "9 skipped: single-owner CLI, no users or roles"
+  ],
+  "findings": []
+}
