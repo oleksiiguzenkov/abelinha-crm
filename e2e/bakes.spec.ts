@@ -34,8 +34,9 @@ test('merge into one cake', async ({ page }) => {
   await expect(page.locator('main')).toContainText('Один торт');
   await expect(page.locator('main')).not.toContainText(/шматоч/i);
   // the weigh-in keeps the prices and reshares the cost
+  await page.getByRole('link', { name: 'Зважити й закрити' }).click();
   await page.getByLabel('Реальна вага, кг').fill('2,3');
-  await page.getByRole('button', { name: 'Зберегти вагу' }).click();
+  await page.locator('#close-dlg').getByRole('button', { name: 'Закрити', exact: true }).click();
   await expect(page.locator('main')).toContainText('2,3 кг (зважено)');
 });
 

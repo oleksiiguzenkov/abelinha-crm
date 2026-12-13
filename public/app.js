@@ -34,6 +34,33 @@
     setTimeout(() => { delete f.dataset.sending; }, 4000);
   });
 
+  // Form dialogs (close an order, weigh a merged cake): a link with data-dialog opens its native <dialog> as a modal
+  // (the page behind is inert, Esc cancels); without JS the link goes to the same form as a page. A dialog rendered
+  // open (the no-JS page, the push link, an error answer) becomes the modal on load.
+  const openDlg = (d) => {
+    if (typeof d.showModal !== 'function') return false;
+    if (d.open) d.close();
+    d.showModal();
+    const first = $('.errsum', d) || $('input:not([type=hidden]):not([type=radio]), input[type=radio]:checked', d);
+    if (first) first.focus();
+    return true;
+  };
+  $$('dialog.dlg').forEach((d) => {
+    d.addEventListener('close', () => {
+      // a dialog opened from its own URL (/…/close) returns the address bar to the page behind it
+      if (d.dataset.back && location.pathname !== d.dataset.back) history.replaceState(null, '', d.dataset.back);
+    });
+    const cancel = $('[data-dialog-cancel]', d);
+    if (cancel) cancel.addEventListener('click', (e) => { e.preventDefault(); d.close(); });
+    if (d.hasAttribute('data-autoopen')) openDlg(d);
+  });
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[data-dialog]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const d = document.getElementById(a.dataset.dialog);
+    if (d && openDlg(d)) e.preventDefault();
+  });
+
   // Toast fades out.
   const t = $('.toast');
   if (t) setTimeout(() => t.classList.add('gone'), 3500);

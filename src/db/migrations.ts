@@ -234,4 +234,9 @@ CREATE INDEX messages_order ON messages(order_id);
   /* 13: no separate «Приготування» page and no ticks (owner, 2026-12-12): the ingredients live inside the order. */ `
 DROP TABLE cooking_ticks;
 `,
+  /* 14: «Непередбачені витрати» entered on close (owner, 2026-12-12): cost only, never the client price. Stored apart so
+     analytics can show them; a merged cake carries its own, split between its orders by weight. Old rows: 0. */ `
+ALTER TABLE orders ADD COLUMN extra_cost_cents INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bakes ADD COLUMN extra_cost_cents INTEGER NOT NULL DEFAULT 0;
+`,
 ];

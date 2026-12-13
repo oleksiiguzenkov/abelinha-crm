@@ -11,6 +11,8 @@ export const JEV_MODEL = 'jev-latest';
 export const JEV_TIMEOUT_MS = 5000;
 /** Back-off after 429/529 when the answer carries no retry-after (builder's call, plan O3). */
 export const JEV_DEFAULT_PAUSE_MS = 60_000;
+/** A huge retry-after never pauses Jev for longer than this (run 20261212-225149, low finding). */
+export const JEV_MAX_PAUSE_MS = 3_600_000;
 
 export interface GateScores { agreed: number; changeOrPaid: number; model: string; inputTokens: number }
 export interface JevClient {
@@ -76,7 +78,7 @@ export class JevHttp implements JevClient {
       throw new JevError(e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'jev_timeout' : 'jev_network');
     }
     if (r.status === 429 || r.status === 529) {
-      const ms = retryAfterMs(r.headers.get('retry-after'), this.now()) ?? JEV_DEFAULT_PAUSE_MS;
+      const ms = Math.min(retryAfterMs(r.headers.get('retry-after'), this.now()) ?? JEV_DEFAULT_PAUSE_MS, JEV_MAX_PAUSE_MS);
       kvSet(this.db, 'jev_pause_until', this.now() + ms, this.now());
       throw new JevError(`jev_http_${r.status}`, ms);
     }

@@ -5,16 +5,18 @@ import { tx } from '../db/index.ts';
 import { DomainError } from './catalog.ts';
 import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote } from './pricing.ts';
-import { getOrder, mustOrder, orderQuote, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
+import { getOrder, mustOrder, orderQuote, checkExtraCost, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
 import { isOpen } from './orderStates.ts';
 import { isValidDate, isValidTime, daysBetween } from '../lib/time.ts';
-import { kg } from '../lib/money.ts';
+import { kg, eur } from '../lib/money.ts';
 
 export interface Bake {
   id: number; cake_id: number | null; cake_name: string; unit: 'kg' | 'piece'; mode: 'single' | 'shared';
   weight_g: number | null; qty: number | null; real_weight_g: number | null; due_date: string; due_time: string; due_time_end: string | null;
   oven_minutes: number | null; status: 'open' | 'closed' | 'cancelled';
   final_cost_cents: number | null; snapshot: string | null; closed_at: number | null; weight_asks: number; created_at: number; updated_at: number; version: number;
+  /** «Непередбачені витрати» entered at the weigh-in (migration 14); split between the orders by weight */
+  extra_cost_cents: number;
 }
 
 export function getBake(db: DB, id: number): Bake | undefined { return db.prepare('SELECT * FROM bakes WHERE id = ?').get(id) as Bake | undefined; }
@@ -40,6 +42,8 @@ export interface BakeSummary {
   bake: Bake; lines: Order[]; quote: Quote; costCents: number; containersCents: number; revenueCents: number; profitCents: number; paidCents: number;
   /** order id → its share of the bake's product and oven cost, by ordered weight; the shares add up exactly to that cost */
   shares: Map<number, number>;
+  /** the cake's unexpected costs (in costCents) and each order's part of them, by ordered weight */
+  extraCents: number; extraShares: Map<number, number>;
 }
 
 /** Splits `total` cents by weight; the largest remainders get the leftover cents, so the parts add up exactly. */
@@ -66,17 +70,22 @@ export function bakeSummary(db: DB, b: Bake, settings?: Settings): BakeSummary {
   if (b.mode === 'single') {
     const o = lines[0];
     const q = o ? orderQuote(db, o, s) : bakeOnlyQuote(db, b, s);
-    return { bake: b, lines, quote: q, costCents: q.costCents, containersCents: 0, revenueCents, profitCents: revenueCents - q.costCents, paidCents,
-      shares: new Map(o ? [[o.id, q.costCents]] : []) };
+    const extra = o?.extra_cost_cents ?? 0;
+    const cost = q.costCents + extra;
+    return { bake: b, lines, quote: q, costCents: cost, containersCents: 0, revenueCents, profitCents: revenueCents - cost, paidCents,
+      shares: new Map(o ? [[o.id, cost]] : []), extraCents: extra, extraShares: new Map(o ? [[o.id, extra]] : []) };
   }
   // a cake closed under the old container-cost rule keeps the cost it was closed with
   const frozen = b.status === 'closed' && b.snapshot ? JSON.parse(b.snapshot) as { quote: Quote; containersCents?: number } : null;
   const q = frozen?.quote ?? bakeOnlyQuote(db, b, s);
   const containersCents = frozen?.containersCents ?? 0;
+  const extraCents = b.extra_cost_cents ?? 0;
   const ownLineCosts = live.reduce((t, o) => t + orderQuote(db, o, s).costCents, 0);
-  const costCents = q.costCents + containersCents + ownLineCosts;
-  const shares = splitByWeight(q.costCents + containersCents, live.map((o) => ({ id: o.id, grams: o.weight_g ?? 0 })));
-  return { bake: b, lines, quote: q, costCents, containersCents, revenueCents, profitCents: revenueCents - costCents, paidCents, shares };
+  const costCents = q.costCents + containersCents + extraCents + ownLineCosts;
+  const parts = live.map((o) => ({ id: o.id, grams: o.weight_g ?? 0 }));
+  const shares = splitByWeight(q.costCents + containersCents + extraCents, parts);
+  const extraShares = splitByWeight(extraCents, parts);
+  return { bake: b, lines, quote: q, costCents, containersCents, revenueCents, profitCents: revenueCents - costCents, paidCents, shares, extraCents, extraShares };
 }
 function lineRevenue(db: DB, o: Order, s: Settings): number {
   if (o.status === 'cancelled') return o.prepaid_cents - (o.refund_cents ?? 0);
@@ -177,18 +186,19 @@ export function unmergeBake(db: DB, bakeId: number, ctx: Ctx): number[] {
 }
 
 // ---- weigh-in (A112)
-export function closeBake(db: DB, bakeId: number, realWeightG: number, version: number, ctx: Ctx): BakeSummary {
+export function closeBake(db: DB, bakeId: number, realWeightG: number, version: number, ctx: Ctx, extraCostCents?: number | null): BakeSummary {
   return tx(db, () => {
     const b = mustBake(db, bakeId);
     if (b.version !== version) throw new DomainError('stale', 'Випічку змінено на іншому пристрої. Оновіть сторінку.', 409);
     if (b.mode === 'single') throw new DomainError('single', 'Звичайне замовлення закривається на його сторінці', 409);
     if (b.status !== 'open') throw new DomainError('closed', 'Випічку вже закрито', 409);
     checkBakeWeight(realWeightG, 'realWeight');
+    const extra = checkExtraCost(extraCostCents);
     const s = ctx.settings ?? getSettings(db);
     const q = bakeOnlyQuote(db, b, s, realWeightG);
-    db.prepare(`UPDATE bakes SET status = 'closed', real_weight_g = ?, final_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
-      .run(realWeightG, q.costCents, JSON.stringify({ quote: q, containersCents: 0, recipe: loadRecipe(db, b.cake_id), at: ctx.now }), ctx.now, ctx.now, bakeId);
-    bakeEvent(db, bakeId, ctx.now, 'closed', `зважено: ${kg(realWeightG)}. Ціни замовлень не змінюються, собівартість ділиться за вагою.`);
+    db.prepare(`UPDATE bakes SET status = 'closed', real_weight_g = ?, final_cost_cents = ?, extra_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .run(realWeightG, q.costCents + extra, extra, JSON.stringify({ quote: q, containersCents: 0, extraCostCents: extra, recipe: loadRecipe(db, b.cake_id), at: ctx.now }), ctx.now, ctx.now, bakeId);
+    bakeEvent(db, bakeId, ctx.now, 'closed', `зважено: ${kg(realWeightG)}${extra ? `, непередбачені витрати ${eur(extra)}` : ''}. Ціни замовлень не змінюються, собівартість ділиться за вагою.`);
     return bakeSummary(db, mustBake(db, bakeId), s);
   });
 }

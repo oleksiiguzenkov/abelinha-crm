@@ -3,14 +3,14 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { icon, topbar, section, button, postButton, field, errorSummary, banner, chip, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
+import { icon, topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
 import {
   updateBake, mergeOrders, mergePreview, unmergeBake, closeBake, mustBake, bakeSummary, bakeEvents, mergeSuggestions, MERGEABLE_SQL,
 } from '../../domain/bakes.ts';
 import { type Order, type Ctx as DCtx } from '../../domain/orders.ts';
 import { getCake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
-import { eur, kg, parseKgToGrams } from '../../lib/money.ts';
+import { eur, kg, parseEur, parseKgToGrams } from '../../lib/money.ts';
 import { localDate, localTime, ukDayLong, ukDayShort } from '../../lib/time.ts';
 import { orderAmount, ingredientsBlock } from '../views/orders.ts';
 import { bakeIngredients } from '../../domain/cooking.ts';
@@ -75,8 +75,11 @@ ${button('Порахувати', { name: 'op', value: 'preview' })}` : ''}</div>
   });
 
   // ---------- Bake page
-  const bakePage = async (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200) => {
+  const bakePage = async (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, close?: { vals: Record<string, string> }) => {
     const b = mustBake(db, id); const s = getSettings(db);
+    // the weigh-in dialog is open on GET /bakes/:id/close (no-JS page, Today link) and on its own errors
+    const closeErrors = close ? errors : [];
+    if (close) errors = [];
     if (b.mode === 'single') { const o = db.prepare('SELECT id FROM orders WHERE bake_id = ? LIMIT 1').get(id) as { id: number } | undefined; return see(reply, o ? `/orders/${o.id}` : '/orders'); }
     const sum = bakeSummary(db, b, s);
     const live = sum.lines.filter((o) => o.status !== 'cancelled');
@@ -87,24 +90,29 @@ ${button('Порахувати', { name: 'op', value: 'preview' })}` : ''}</div>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}</span></span>
 ${button('Відкрити', { href: `/orders/${o.id}`, sm: true, kind: 'ghost' })}</div>`;
     const body = html`${topbar(b.cake_name, { back: '/orders', sub: html`${chip('Один торт')} ${chip(b.status === 'open' ? 'Відкрито' : b.status === 'closed' ? 'Зважено' : 'Розʼєднано', b.status === 'open' ? '' : 'ok')}` })}
+${b.status === 'open' ? formDialog({ id: 'close-dlg', title: 'Зважити й закрити торт', action: `/bakes/${id}/close`, back: `/bakes/${id}`, submit: 'Закрити', open: !!close, errors: closeErrors,
+    body: html`<p><strong>${b.cake_name}</strong> · замовлено ${kg(b.weight_g ?? 0)} · ${live.length} замовлення</p>
+${field({ name: 'realWeight', label: 'Реальна вага, кг', value: close?.vals.realWeight ?? kg(b.weight_g ?? 0).replace(/\s?кг$/, ''), inputmode: 'decimal', errors: closeErrors, hint: 'Ціни замовлень не зміняться — перерахується собівартість кожного за його вагою.' })}
+${field({ name: 'extraCost', label: 'Непередбачені витрати, €', value: close?.vals.extraCost ?? '', inputmode: 'decimal', optional: true, errors: closeErrors, hint: 'напр. коржі не вдалися й довелося переробити. Ділиться між замовленнями за вагою.' })}
+<input type="hidden" name="version" value="${b.version}">` }) : ''}
 ${errorSummary(errors)}
 <div class="cols"><div class="stack">
 <div class="card pad stack"><div class="hstack">${cakeThumb(cake?.photo_url, b.cake_name, 'lg')}<div class="stack"><strong>${kg(b.real_weight_g ?? b.weight_g ?? 0)}${b.real_weight_g ? ' (зважено)' : ''}</strong>
 <span>${ukDayLong(b.due_date)}, ${b.due_time}${b.due_time_end ? `–${b.due_time_end}` : ''}</span></div></div>
-<div class="lines">${moneyLine('Виручка (сума замовлень)', sum.revenueCents)}${moneyLine('Собівартість торта', sum.costCents, { sub: 'ділиться між замовленнями за вагою' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>
+<div class="lines">${moneyLine('Виручка (сума замовлень)', sum.revenueCents)}${sum.extraCents > 0 ? moneyLine('Непередбачені витрати', sum.extraCents, { sub: 'у собівартості' }) : ''}${moneyLine('Собівартість торта', sum.costCents, { sub: 'ділиться між замовленнями за вагою' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>
 ${b.status !== 'cancelled' ? ingredientsBlock(bakeIngredients(db, id)) : ''}
 ${section(`Клієнти (${live.length})`, html`<div class="list">${sum.lines.map(lineRow)}</div>`)}
 ${section('Історія', html`<ol class="list small">${bakeEvents(db, id).map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ol>`)}
 </div><div class="stack">
-${b.status === 'open' ? html`<form method="post" action="/bakes/${id}/close" class="card pad stack" id="close"><h2 class="serif">Зважити торт</h2>
-${field({ name: 'realWeight', label: 'Реальна вага, кг', inputmode: 'decimal', errors, hint: 'Ціни замовлень не зміняться — перерахується собівартість кожного за його вагою.' })}
-<input type="hidden" name="version" value="${b.version}">${button('Зберегти вагу', { kind: 'primary' })}</form>
+${b.status === 'open' ? html`<div class="card pad stack" id="close"><h2 class="serif">Зважити торт</h2><p class="small muted">Реальна вага й непередбачені витрати закривають торт. Ціни замовлень не зміняться.</p>
+${button(html`${icon('check', 18)} Зважити й закрити`, { href: `/bakes/${id}/close`, kind: 'primary', attrs: 'data-dialog="close-dlg"' })}</div>
 <form method="post" action="/bakes/${id}" class="card pad stack" id="edit"><h2 class="serif">Параметри</h2><input type="hidden" name="version" value="${b.version}">
 ${field({ name: 'weight', label: 'Вага, кг', value: kg(b.weight_g ?? 0).replace(/\s?кг$/, ''), inputmode: 'decimal', errors })}
 ${button('Зберегти', {})}</form>
 ${postButton(`/bakes/${id}/unmerge`, 'Розʼєднати', { kind: 'ghost', confirm: 'Повернути кожне замовлення окремим тортом?' })}` : ''}
 </div></div>`;
-    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + b.cake_name, active: 'orders', body, toast: qs.t, error: errors.length > 0 }), status);
+    const bad = errors.length + closeErrors.length > 0;
+    return sendHtml(reply, shell(db, { title: (bad ? 'Помилка: ' : '') + b.cake_name, active: 'orders', body, toast: qs.t, error: bad }), status);
   };
   app.get('/bakes/:id', async (req, reply) => bakePage(req, reply, idParam(req)));
   const act = (fn: (req: Req, id: number) => string | void) => async (req: Req, reply: Rep) => {
@@ -116,9 +124,23 @@ ${postButton(`/bakes/${id}/unmerge`, 'Розʼєднати', { kind: 'ghost', co
     const b = body(req);
     updateBake(db, id, { weightG: b.weight?.trim() ? parseKgToGrams(b.weight) ?? NaN : undefined }, Number(b.version), dctx());
   }));
-  app.post('/bakes/:id/close', act((req, id) => {
-    const b = body(req);
-    closeBake(db, id, parseKgToGrams(b.realWeight) ?? NaN, Number(b.version), dctx());
-  }));
+  app.get('/bakes/:id/close', async (req, reply) => {
+    const id = idParam(req); const b = mustBake(db, id);
+    if (b.status !== 'open') return see(reply, `/bakes/${id}`);
+    return bakePage(req, reply, id, [], 200, { vals: {} });
+  });
+  app.post('/bakes/:id/close', async (req, reply) => {
+    const id = idParam(req); const b = body(req);
+    try {
+      // empty means 0; anything not a number of euros is refused by the one checker
+      const extra = b.extraCost?.trim() ? parseEur(b.extraCost) ?? NaN : null;
+      closeBake(db, id, parseKgToGrams(b.realWeight) ?? NaN, Number(b.version), dctx(), extra);
+      return see(reply, `/bakes/${id}?t=saved`);
+    } catch (e) {
+      const f = fieldErrors(e, 'realWeight');
+      if (mustBake(db, id).status !== 'open') throw e;
+      return bakePage(req, reply, id, f.errors, f.status, { vals: b });
+    }
+  });
   app.post('/bakes/:id/unmerge', act((_req, id) => { unmergeBake(db, id, dctx()); return '/orders?t=saved'; }));
 }

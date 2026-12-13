@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW, TEST_ENV } from './helpers.ts';
-import { JevHttp, JevError, JEV_URL, JEV_TIMEOUT_MS, JEV_DEFAULT_PAUSE_MS, jevPausedUntil } from '../src/ai/jev.ts';
+import { JevHttp, JevError, JEV_URL, JEV_TIMEOUT_MS, JEV_DEFAULT_PAUSE_MS, JEV_MAX_PAUSE_MS, jevPausedUntil } from '../src/ai/jev.ts';
 import { fakeJev } from '../src/ai/jevFake.ts';
 import { saveSettings, DEFAULTS } from '../src/domain/settings.ts';
 import { loadConfig, ConfigError } from '../src/config.ts';
@@ -73,6 +73,18 @@ test('jev_retry_after', async () => {
   f.state.script.push({ status: 529 });
   await assert.rejects(j.gate('x'), code('jev_http_529'));
   assert.equal(jevPausedUntil(db), t + JEV_DEFAULT_PAUSE_MS, 'no retry-after: 60 s');
+});
+
+test('jev_retry_after_cap', async () => {
+  assert.equal(JEV_MAX_PAUSE_MS, 3_600_000);
+  const cases: [string, number][] = [['3599', 3_599_000], ['3600', 3_600_000], ['3601', 3_600_000], ['1e12', 3_600_000],
+    [new Date(NOW + 2 * 3_600_000).toUTCString(), 3_600_000]];
+  for (const [h, ms] of cases) {
+    const db = freshDb(); const f = fakeJev();
+    f.state.script.push({ status: 429, retryAfter: h });
+    await assert.rejects(new JevHttp(db, f.state.key, () => NOW, f.fetch).gate('x'), (e) => e instanceof JevError && e.retryAfterMs === ms, h);
+    assert.equal(jevPausedUntil(db), NOW + ms, `retry-after ${h} → paused ${ms} ms`);
+  }
 });
 
 test('jev_cost_in_budget', async () => {

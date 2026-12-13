@@ -35,9 +35,9 @@ test('close with real weight', async ({ page }) => {
   await page.locator('a.ocard', { hasText: 'Olena Koval' }).first().click();
   const url = page.url();
   await page.getByRole('link', { name: 'Закрити' }).click();
-  await page.getByLabel('Скільки важив торт, кг').fill('1,62');
+  await page.getByLabel('Реальна вага, кг').fill('1,62');
   await page.getByRole('radio', { name: /Готівка/ }).check();
-  await page.getByRole('button', { name: 'Закрити замовлення' }).click();
+  await page.locator('#close-dlg').getByRole('button', { name: 'Закрити', exact: true }).click();
   await expect(page).toHaveURL(/t=closed/);
   await expect(page.locator('main')).toContainText('1,62');
   await expect(page.locator('main')).toContainText('Остаточна ціна');

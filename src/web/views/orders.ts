@@ -6,7 +6,7 @@ import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import type { Quote } from '../../domain/pricing.ts';
-import type { Order, OrderInput } from '../../domain/orders.ts';
+import { withExtra, type Order, type OrderInput } from '../../domain/orders.ts';
 import { ptNameFor } from '../../domain/receipts.ts';
 import { eur, kg, num, parseEur, parseKgToGrams } from '../../lib/money.ts';
 import { ukDayShort } from '../../lib/time.ts';
@@ -95,8 +95,11 @@ ${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging,
 }
 
 /** Price, cost and the shopping list for one order (spec: shown on confirm). */
-export function quotePanel(db: DB, q: Quote, opts: { unitLabel?: string } = {}): Raw {
+/** `extraCostCents`: «Непередбачені витрати» of a closed order (or its part of a merged cake's): a cost line; the price stays. */
+export function quotePanel(db: DB, q0: Quote, opts: { unitLabel?: string; extraCostCents?: number; extraLabel?: string } = {}): Raw {
   const s = getSettings(db);
+  const extra = opts.extraCostCents ?? 0;
+  const q = withExtra(q0, extra);
   return html`<div class="card pad stack quote">
 <h2 class="serif">Ціна для клієнта</h2>
 <div class="lines">
@@ -112,6 +115,7 @@ ${moneyLine('Передоплата', q.prepayCents, { sub: `${q.prepayPct ?? s.
 ${moneyLine('Продукти', q.ingredientsCents)}
 ${q.packagingCostCents ? moneyLine('Упаковка', q.packagingCostCents) : ''}
 ${q.decorCostCents ? moneyLine('Декор', q.decorCostCents) : ''}
+${extra > 0 ? moneyLine(opts.extraLabel ?? 'Непередбачені витрати', extra) : ''}
 ${moneyLine('Собівартість', q.costCents, { total: true })}
 ${moneyLine('Прибуток', q.profitCents, { sub: `${Math.round(q.marginPct)}%` })}
 </div>

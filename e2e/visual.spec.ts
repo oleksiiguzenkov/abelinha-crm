@@ -258,7 +258,7 @@ test('order actions', async ({ page }) => {
   expect(Math.abs((inp!.y + inp!.height) - (btn!.y + btn!.height))).toBeLessThanOrEqual(8);
   expect(btn!.x).toBeGreaterThan(inp!.x);
   // one honey primary; delete sits apart, below the actions
-  await expect(page.locator('main .btn.primary')).toHaveCount(1);
+  await expect(page.locator('main .btn.primary:visible')).toHaveCount(1);
   const del = await page.getByRole('button', { name: 'Видалити' }).boundingBox();
   expect(del!.y).toBeGreaterThan(boxes[0].t + boxes[0].h);
 });

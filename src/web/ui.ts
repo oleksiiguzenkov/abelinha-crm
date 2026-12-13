@@ -140,6 +140,15 @@ export function postButton(action: string, label: string | Raw, o: { kind?: 'pri
   return html`<form class="inline" method="post" action="${action}" ${o.confirm ? html`data-confirm="${o.confirm}"` : ''}>${Object.entries(o.fields ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}${button(label, { kind: o.kind, block: o.block, sm: o.sm })}</form>`;
 }
 
+/** A form in a native <dialog> (close order, weigh a merged cake). Closed: app.js opens it with showModal() from a link
+ *  carrying data-dialog="<id>". `open`: rendered open, so without JS it is a normal in-page form (the no-JS page) and
+ *  app.js turns it into a modal on load. «Скасувати» is a link back to `back`, which app.js turns into closing the dialog. */
+export function formDialog(o: { id: string; title: string; action: string; back: string; body: Raw; submit: string; open?: boolean; errors?: FieldErr[] }): Raw {
+  return html`<dialog id="${o.id}" class="dlg" aria-labelledby="${o.id}-h" data-back="${o.back}" ${o.open ? raw('open data-autoopen') : ''}>
+<form method="post" action="${o.action}" class="stack"><h2 class="serif" id="${o.id}-h">${o.title}</h2>${errorSummary(o.errors ?? [])}${o.body}
+<div class="dlg-actions">${button(o.submit, { kind: 'primary' })}${button('Скасувати', { href: o.back, attrs: 'data-dialog-cancel' })}</div></form></dialog>`;
+}
+
 export interface FieldErr { field: string; message: string }
 export function errorSummary(errors: FieldErr[]): Raw {
   if (!errors.length) return html``;

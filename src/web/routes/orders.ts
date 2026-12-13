@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, q, idParam, sendHtml, see, wantsJson, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
+import { topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
 import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals } from '../views/orders.ts';
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
@@ -18,7 +18,7 @@ import { getCake, DomainError } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import { weekLoad } from '../../domain/load.ts';
 import { periodRange, shoppingList } from '../../domain/shopping.ts';
-import { mergeSuggestions, mergeHint, mergeMarks, getBake, MERGEABLE_SQL } from '../../domain/bakes.ts';
+import { mergeSuggestions, mergeHint, mergeMarks, getBake, bakeSummary, MERGEABLE_SQL } from '../../domain/bakes.ts';
 import { waitingWeight, waitingBakes } from '../../jobs/reminders.ts';
 import { registerBakes } from './bakes.ts';
 import { orderIngredients } from '../../domain/cooking.ts';
@@ -65,7 +65,7 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
     };
     const tasks: Raw[] = [
       ...weight.map((o) => html`<a class="row" href="/orders/${o.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Вказати реальну вагу: ${o.cake_name}</strong><span class="sub">${ukDayShort(o.due_date)} · ${clientName(o.client_id) || 'без клієнта'}</span></span>${icon('chev', 18)}</a>`),
-      ...bakesW.map((b) => html`<a class="row" href="/bakes/${b.id}#close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Зважити ${b.cake_name} (спільний)</strong><span class="sub">${ukDayShort(b.due_date)}</span></span>${icon('chev', 18)}</a>`),
+      ...bakesW.map((b) => html`<a class="row" href="/bakes/${b.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Зважити ${b.cake_name} (спільний)</strong><span class="sub">${ukDayShort(b.due_date)}</span></span>${icon('chev', 18)}</a>`),
       ...prepay.map((o) => html`<a class="row" href="/orders/${o.id}"><span class="ico alert">${icon('card', 18)}</span><span class="grow"><strong>Передоплата не надійшла</strong><span class="sub">${clientName(o.client_id) || o.cake_name} · ${eur(orderQuote(db, o, s).prepayCents)}</span></span>${icon('chev', 18)}</a>`),
       ...(shop.count ? [html`<a class="row" href="/shopping"><span class="ico ok">${icon('shop', 18)}</span><span class="grow"><strong>Закупитись до неділі</strong><span class="sub">${shop.count} позицій · ≈ ${eur(shop.totalCents)}</span></span>${icon('chev', 18)}</a>`] : []),
       ...merges.map((m) => html`<a class="row" href="/bakes/merge?${raw(m.orderIds.map((i) => `ids=${i}`).join('&amp;'))}"><span class="ico ok">${icon('orders', 18)}</span><span class="grow"><strong>${m.orderIds.length} замовлення «${m.cakeName}» на близькі дати</strong><span class="sub">Можна спекти один торт · ${ukDayShort(m.from)}–${ukDayShort(m.to)}</span></span>${icon('chev', 18)}</a>`),
@@ -200,8 +200,26 @@ ${orderFields(db, v, errors)}
   });
 
   // ---------- Order card
-  app.get('/orders/:id', async (req, reply) => {
-    const o = mustOrder(db, idParam(req)); const qs = q(req); const s = getSettings(db);
+  app.get('/orders/:id', async (req, reply) => orderPage(reply, mustOrder(db, idParam(req)), q(req)));
+
+  // The close form: one dialog on the order page (closed until a «Закрити» link opens it), rendered open by
+  // GET/POST /orders/:id/close — the no-JS page, the push link and the error answer.
+  const closeDialog = (o: Order, open: boolean, errors: FieldErr[], vals: Record<string, string>) => {
+    const bake = o.bake_id ? getBake(db, o.bake_id) : undefined;
+    const shared = !!bake && bake.mode !== 'single';
+    const ordered = kg(o.weight_g ?? 0).replace(/\s?кг$/, '');
+    const body = html`<p><strong>${o.cake_name}</strong> · ${orderAmount(o)} · ${clientName(o.client_id) || 'без клієнта'}</p>
+${o.unit === 'kg' && !shared ? field({ name: 'realWeight', label: 'Реальна вага, кг', value: vals.realWeight ?? ordered, inputmode: 'decimal', errors, hint: `Замовлено ${kg(o.weight_g ?? 0)}. Ціну й собівартість буде перераховано.` }) : ''}
+${shared ? html`<p class="small muted" id="close-shared">Це частина спільного торта: реальну вагу й непередбачені витрати вводять, коли зважують увесь торт. Ціна цієї позиції не змінюється. <a href="/bakes/${bake!.id}/close">Зважити спільний торт</a></p>`
+    : field({ name: 'extraCost', label: 'Непередбачені витрати, €', value: vals.extraCost ?? '', inputmode: 'decimal', optional: true, errors, hint: 'напр. коржі не вдалися й довелося переробити' })}
+<fieldset class="field" id="f-method"><legend>Як отримали залишок</legend><div class="seg wrap">${Object.entries(PAY_METHODS).map(([k, l]) => html`<label><input type="radio" name="method" value="${k}" ${(vals.method ?? 'mbway') === k ? raw('checked') : ''}><span>${l}</span></label>`)}</div></fieldset>
+${field({ name: 'balance', label: 'Залишок отримано, €', value: vals.balance ?? '', inputmode: 'decimal', optional: true, errors, hint: 'Порожньо — повний залишок за перерахованою ціною' })}
+<input type="hidden" name="version" value="${o.version}">`;
+    return formDialog({ id: 'close-dlg', title: 'Закрити замовлення', action: `/orders/${o.id}/close`, back: `/orders/${o.id}`, body, submit: 'Закрити', open, errors });
+  };
+
+  function orderPage(reply: Rep, o: Order, qs: Record<string, string>, close?: { errors: FieldErr[]; vals: Record<string, string>; status: number }) {
+    const s = getSettings(db);
     const qt = orderQuote(db, o, s);
     const chat = o.chat_id ? chatById(db, o.chat_id) : undefined;
     const bake = o.bake_id ? getBake(db, o.bake_id) : undefined;
@@ -216,15 +234,18 @@ ${orderFields(db, v, errors)}
     const partner = canMerge && isOpen(o.status) ? mergeHint(db, { cakeId: o.cake_id, weightG: o.weight_g, dueDate: o.due_date, excludeId: o.id }, s) : undefined;
     const canDelete = o.prepaid_cents === 0 && !o.balance_paid_cents && o.status !== 'closed';
     const primary = stepNext ? postButton(`/orders/${o.id}/status`, html`Позначити: ${statusLabelFor(stepNext)}`, { fields: { to: stepNext, version: o.version }, kind: 'primary', block: true })
-      : closeIsPrimary ? button(html`${icon('check', 18)} Закрити замовлення`, { href: `/orders/${o.id}/close`, kind: 'primary', block: true }) : '';
-    const secondary = open ? html`<div class="actbar" role="group" aria-label="Інші дії">${button(html`${icon('edit', 20)}Змінити`, { href: `/orders/${o.id}/edit` })}${!closeIsPrimary ? button(html`${icon('check', 20)}Закрити`, { href: `/orders/${o.id}/close` }) : ''}${button(html`${icon('x', 20)}Скасувати`, { href: `/orders/${o.id}/cancel` })}${canMerge ? button(html`${icon('merge', 20)}Обʼєднати`, { href: `/bakes/merge?cake=${o.cake_id}&ids=${o.id}${partner ? `&ids=${partner.id}` : ''}` }) : ''}</div>` : '';
+      : closeIsPrimary ? button(html`${icon('check', 18)} Закрити замовлення`, { href: `/orders/${o.id}/close`, kind: 'primary', block: true, attrs: 'data-dialog="close-dlg"' }) : '';
+    const secondary = open ? html`<div class="actbar" role="group" aria-label="Інші дії">${button(html`${icon('edit', 20)}Змінити`, { href: `/orders/${o.id}/edit` })}${!closeIsPrimary ? button(html`${icon('check', 20)}Закрити`, { href: `/orders/${o.id}/close`, attrs: 'data-dialog="close-dlg"' }) : ''}${button(html`${icon('x', 20)}Скасувати`, { href: `/orders/${o.id}/cancel` })}${canMerge ? button(html`${icon('merge', 20)}Обʼєднати`, { href: `/bakes/merge?cake=${o.cake_id}&ids=${o.id}${partner ? `&ids=${partner.id}` : ''}` }) : ''}</div>` : '';
     const steps = FLOW.filter((s) => s !== 'closed');
     const at = FLOW.indexOf(o.status);
     const pay = o.status === 'new'
       ? html`<div class="paycard" id="pay"><div class="between"><span class="k">Передоплата ${qt.prepayPct ?? s.prepayPct}% очікується</span><span class="money num">${eur(qt.prepayCents)}</span></div>
 <form method="post" action="/orders/${o.id}/prepaid" class="inlineform">${field({ name: 'amount', label: 'Отримано, €', value: (qt.prepayCents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal' })}<input type="hidden" name="version" value="${o.version}">${button('Записати передоплату', { kind: 'primary' })}</form></div>`
       : o.prepaid_cents ? html`<div class="paycard ok"><div class="between"><span class="k">Передоплату отримано</span><span class="money num">${eur(o.prepaid_cents)}</span></div></div>` : '';
+    const shareExtra = o.status === 'closed' && bake && bake.mode !== 'single' ? bakeSummary(db, bake, s).extraShares.get(o.id) ?? 0 : 0;
+    const ownExtra = o.status === 'closed' && !(bake && bake.mode !== 'single') ? o.extra_cost_cents ?? 0 : 0;
     const body = html`${topbar(o.cake_name, { back: '/orders', sub: html`${statusChip(o.status)} ${o.channel ? channelTag(o.channel) : ''}` })}
+${open ? closeDialog(o, !!close, close?.errors ?? [], close?.vals ?? {}) : ''}
 ${qs.w === 'load' ? banner('warn', 'Тиждень перевантажено — перевірте, чи встигаєте.') : ''}
 ${o.message_flag ? banner('warn', html`Нове в чаті: «${o.message_flag}»`, chat ? { href: `/chats/${chat.id}`, label: 'Відкрити чат' } : undefined) : ''}
 ${bake && bake.mode !== 'single' ? banner('ok', html`Частина спільного торта · ${kg(bake.weight_g ?? 0)}`, { href: `/bakes/${bake.id}`, label: 'Випічка' }) : ''}
@@ -241,13 +262,14 @@ ${pay}
 ${primary}
 ${secondary}
 ${o.status !== 'cancelled' ? ingredientsBlock(orderIngredients(db, o), { fromOrder: true }) : ''}
-<div class="card pad lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}</div>
+<div class="card pad lines">${moneyLine('Оплачено', paid)}${o.status !== 'closed' ? moneyLine('Залишок', qt.priceCents - paid) : moneyLine('Остаточна ціна', o.final_price_cents)}${ownExtra > 0 ? moneyLine('Непередбачені витрати', ownExtra, { sub: 'у собівартості, не в ціні' }) : ''}${shareExtra > 0 ? moneyLine('Непередбачені витрати', shareExtra, { sub: 'частка спільного торта за вагою' }) : ''}</div>
 ${convo.length ? section('Переписка щодо замовлення', html`<ol class="ordermsgs" aria-label="Переписка щодо замовлення">${convo.map((m) => html`<li class="om ${m.direction}"><span class="who small muted">${m.direction === 'in' ? 'Клієнт' : 'Ми'} · ${ukDayShort(localDate(m.sent_at))} ${localTime(m.sent_at)}</span><p>${m.deleted_at ? html`<s>${m.text}</s>` : m.text || (m.media_kind === 'voice' ? `голосове${m.transcript ? `: «${m.transcript}»` : ''}` : m.media_kind === 'photo' ? 'фото' : '')}</p>${m.translation_uk ? html`<p class="tr small muted" lang="uk">Переклад: ${m.translation_uk}</p>` : ''}</li>`)}</ol>${chat ? html`<a class="small" href="/chats/${chat.id}">Відкрити чат</a>` : ''}`) : ''}
 ${section('Історія', html`<ul class="list small">${ev.map((e) => html`<li class="row"><span class="grow">${e.text}</span><span class="muted">${ukDayShort(localDate(e.at))} ${localTime(e.at)}</span></li>`)}</ul>`)}
 ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`, html`${icon('trash', 18)} Видалити`, { fields: { version: o.version }, kind: 'danger', confirm: 'Видалити замовлення назавжди?', sm: true })}</div>` : ''}
-</div><div class="sumcol">${quotePanel(db, qt, { unitLabel: `${o.cake_name} · ${orderAmount(o)}` })}</div></div>`;
-    return sendHtml(reply, shell(db, { title: o.cake_name, active: 'orders', body, toast: qs.t }));
-  });
+</div><div class="sumcol">${quotePanel(db, qt, { unitLabel: `${o.cake_name} · ${orderAmount(o)}`, extraCostCents: ownExtra })}</div></div>`;
+    const bad = (close?.errors.length ?? 0) > 0;
+    return sendHtml(reply, shell(db, { title: (bad ? 'Помилка: ' : '') + (close ? 'Закрити замовлення' : o.cake_name), active: 'orders', body, toast: qs.t, error: bad }), close?.status ?? 200);
+  }
 
   // ---------- Edit
   const editPage = (reply: Rep, o: Order, v: FormVals, errors: FieldErr[], status?: number, quote?: Raw) =>
@@ -314,32 +336,26 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
   });
 
   // ---------- Close (evening weigh-in)
-  const closePage = (reply: Rep, o: Order, errors: FieldErr[], status = 200, vals: Record<string, string> = {}) => {
-    const qt = orderQuote(db, o);
-    const shared = !!o.bake_id && getBake(db, o.bake_id)?.mode !== 'single';
-    const body = html`${topbar('Закрити замовлення', { back: `/orders/${o.id}` })}
-<div class="cols"><form method="post" action="/orders/${o.id}/close" class="card pad stack">${errorSummary(errors)}<input type="hidden" name="version" value="${o.version}">
-<p><strong>${o.cake_name}</strong> · ${orderAmount(o)} · ${clientName(o.client_id) || 'без клієнта'}</p>
-${o.unit === 'kg' && !shared ? field({ name: 'realWeight', label: 'Скільки важив торт, кг', value: vals.realWeight ?? '', inputmode: 'decimal', errors, hint: `Замовлено ${kg(o.weight_g ?? 0)}. Ціну й собівартість буде перераховано.` }) : shared ? html`<p class="small muted">Вага рахується для всієї випічки. Ціна цієї позиції не змінюється.</p>` : ''}
-<fieldset class="field" id="f-method"><legend>Як отримали залишок</legend><div class="seg wrap">${Object.entries(PAY_METHODS).map(([k, l]) => html`<label><input type="radio" name="method" value="${k}" ${(vals.method ?? 'mbway') === k ? raw('checked') : ''}><span>${l}</span></label>`)}</div></fieldset>
-${field({ name: 'balance', label: 'Залишок отримано, €', value: vals.balance ?? '', inputmode: 'decimal', optional: true, errors, hint: 'Порожньо — повний залишок за перерахованою ціною' })}
-${button('Закрити замовлення', { kind: 'primary', block: true })}</form>
-<div>${quotePanel(db, qt)}</div></div>`;
-    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + 'Закрити замовлення', active: 'orders', body, error: errors.length > 0 }), status);
-  };
   app.get('/orders/:id/close', async (req, reply) => {
     const o = mustOrder(db, idParam(req));
     if (!isOpen(o.status)) return see(reply, `/orders/${o.id}`);
-    return closePage(reply, o, []);
+    return orderPage(reply, o, {}, { errors: [], vals: {}, status: 200 });
   });
   app.post('/orders/:id/close', async (req, reply) => {
     const o = mustOrder(db, idParam(req)); const b = body(req);
     try {
       const real = b.realWeight?.trim() ? parseKgToGrams(b.realWeight) ?? NaN : null;
       const bal = b.balance?.trim() ? parseEur(b.balance) ?? NaN : null;
-      closeOrder(db, o.id, { realWeightG: real, method: b.method ?? '', balancePaidCents: bal }, Number(b.version), dctx());
+      // empty means 0; anything not a number of euros is refused by the one checker
+      const extra = b.extraCost?.trim() ? parseEur(b.extraCost) ?? NaN : null;
+      closeOrder(db, o.id, { realWeightG: real, method: b.method ?? '', balancePaidCents: bal, extraCostCents: extra }, Number(b.version), dctx());
       return see(reply, `/orders/${o.id}?t=closed`);
-    } catch (e) { const f = fieldErrors(e, 'realWeight'); return closePage(reply, o, f.errors, f.status, b); }
+    } catch (e) {
+      const f = fieldErrors(e, 'realWeight');
+      const cur = getOrder(db, o.id);
+      if (!cur || !isOpen(cur.status)) throw e;
+      return orderPage(reply, cur, {}, { errors: f.errors, vals: b, status: f.status });
+    }
   });
 
   // ---------- AI proposals

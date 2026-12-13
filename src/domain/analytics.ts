@@ -8,8 +8,9 @@ import { bakeSummary, bakeOnlyQuote, getBake, type Bake } from './bakes.ts';
 import { channels } from '../channels/registry.ts';
 import { addMonths, monthEnd, weekday, addDays, weekStart, localDate, daysBetween } from '../lib/time.ts';
 
-export interface Money { revenue: number; cost: number; profit: number; orders: number; grams: number; avg: number; oven: number; estimated: number; incomplete: number; fees: number; net: number }
-interface Row { o: Order; month: string; revenue: number; cost: number; grams: number; oven: number; profit: number; work: number; estimated: boolean; incomplete: boolean; cancelled: boolean; isBake?: boolean }
+/** `extra`: «Непередбачені витрати» entered on close (orders and merged cakes); already inside `cost`. */
+export interface Money { revenue: number; cost: number; profit: number; orders: number; grams: number; avg: number; oven: number; estimated: number; incomplete: number; fees: number; net: number; extra: number }
+interface Row { o: Order; month: string; revenue: number; cost: number; grams: number; oven: number; profit: number; work: number; estimated: boolean; incomplete: boolean; cancelled: boolean; isBake?: boolean; extra?: number }
 
 function rows(db: DB, from: string, to: string, s: Settings): Row[] {
   const fromM = from.slice(0, 7); const toM = to.slice(0, 7);
@@ -22,8 +23,11 @@ function rows(db: DB, from: string, to: string, s: Settings): Row[] {
     const q = orderQuote(db, o, s);
     const shared = !!o.bake_id && bakeMode(db, o.bake_id) !== 'single';
     const grams = o.unit === 'kg' && !shared ? (o.real_weight_g ?? o.weight_g ?? 0) : 0;
-    return { o, month: o.due_date.slice(0, 7), revenue: q.priceCents, cost: q.costCents, grams, oven: q.ovenCostCents, profit: q.priceCents - q.costCents,
-      work: q.workMinutes, estimated: o.status !== 'closed', incomplete: q.costIncomplete, cancelled: false };
+    // a merged line's extra lives on its cake (bake row); a cake of its own carries it here
+    const extra = shared ? 0 : o.extra_cost_cents ?? 0;
+    const cost = q.costCents + extra;
+    return { o, month: o.due_date.slice(0, 7), revenue: q.priceCents, cost, grams, oven: q.ovenCostCents, profit: q.priceCents - cost,
+      work: q.workMinutes, estimated: o.status !== 'closed', incomplete: q.costIncomplete, cancelled: false, extra };
   }).concat(bakeRows(db, from, to, s));
 }
 
@@ -37,7 +41,7 @@ function bakeRows(db: DB, from: string, to: string, s: Settings): Row[] {
     const o = { id: -b.id, cake_id: b.cake_id, cake_name: b.cake_name, unit: b.unit, status: b.status === 'closed' ? 'closed' : 'in_work', due_date: b.due_date, weight_g: b.weight_g, real_weight_g: b.real_weight_g,
       decor_cents: 0, packaging_cents: 0, unit_price_cents: 0, client_id: null, channel: null, prepaid_cents: 0, sale_kind: 'weight', bake_id: b.id } as unknown as Order;
     return { o, month: b.due_date.slice(0, 7), revenue: 0, cost, grams: b.real_weight_g ?? b.weight_g ?? 0, oven: sum.quote.ovenCostCents, profit: -cost, work: sum.quote.workMinutes,
-      estimated: b.status !== 'closed', incomplete: sum.quote.costIncomplete, cancelled: false, isBake: true };
+      estimated: b.status !== 'closed', incomplete: sum.quote.costIncomplete, cancelled: false, isBake: true, extra: sum.extraCents };
   });
 }
 
@@ -49,7 +53,7 @@ function sum(rs: Row[], fees = 0): Money {
     avg: live.length ? Math.round(live.reduce((t, r) => t + r.revenue, 0) / live.length) : 0, oven: rs.reduce((t, r) => t + r.oven, 0),
     estimated: live.filter((r) => r.estimated).length, incomplete: rs.filter((r) => r.incomplete && !r.cancelled).length,
     grams: rs.filter((r) => !r.cancelled).reduce((t, r) => t + r.grams, 0),
-    fees, net: revenue - cost - fees,
+    fees, net: revenue - cost - fees, extra: rs.reduce((t, r) => t + (r.extra ?? 0), 0),
   };
 }
 

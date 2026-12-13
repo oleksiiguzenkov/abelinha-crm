@@ -1,5 +1,7 @@
 # «Приготування»: the recipe scaled to each order's weight
 
+> **Superseded 2026-12-12 (owner: «Какие нахуй галочки? … Может это просто должно быть внутри самого заказа?»):** there is no separate page, no ticks, no what-if and no Wake Lock. The scaled ingredients are a read-only block «Інгредієнти на N кг» on the order page and the merged-bake page. Built in run 20261212-225149.
+
 Date: 2026-12-12 · Depth: light · Builds on: docs/compound-v/specs/2026-12-11-abelinha-crm.md (orders, recipes, merge, shopping), docs/compound-v/specs/2026-12-11-recipe-form.md
 
 ## Request (owner, verbatim)

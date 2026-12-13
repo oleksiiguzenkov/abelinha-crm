@@ -1,0 +1,42 @@
+{
+  "snapshot": "91c23147c129019d15f263001e9b7ae203125652",
+  "summary": "Ships: the request is met. «Закрити замовлення» opens a modal with the real weight and an extra-costs field in euros, and the extra goes into cost only. Probes (npm test, close-modal e2e 5/5, and an in-process HTTP probe at .review-probes/probe.test.ts) confirmed: the extra boundaries 0 / −0,01 / 10 000,00 / 10 000,01, comma and dot input, an empty field stored as 0, the weight split on a merged cake whose lines cannot add their own extra, analytics counting the extra exactly once (orders + bakes), CSRF/no-session refusal, 409 on a second, stale or cancelled close, a concurrent double submit closing once, GET/HEAD writing nothing, and values kept on the no-JS error page. Two low findings only.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single authenticated owner, the change adds no public create or code lookup",
+    "4",
+    "5 skipped: no new secret or config value in this change",
+    "6 skipped: sessions and login untouched by this change",
+    "7 skipped: no personal data added (amounts and weights only)",
+    "8 skipped: no identifiers or normalised names; the euro parser was probed under 1",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "A8 upper bound (1 000 kg accepted) holds only when a balance is typed; an empty balance trips the 10 000 € balance cap, and the test proves the weaker claim",
+      "evidence": "src/domain/orders.ts:422-424: the default balance is the re-weighed price minus prepaid, and anything above 1 000 000 cents is refused with «Перевірте суму залишку». tests/closeModal.test.ts:58 passes balancePaidCents: 0, so close_real_weight_bounds never meets the cap. Probe: POST /orders/:id/close realWeight=1000, balance empty → 400 on the balance field; with balance=0 → 303.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --import tsx --test .review-probes/probe.test.ts 2>&1 | grep '1000kg'",
+      "file": "src/domain/orders.ts",
+      "line_start": 422,
+      "line_end": 424,
+      "confidence": 0.8,
+      "recommendation": "Either drop the 1 000 kg row to what the price cap allows, or check the default balance only when the user typed one; let the test go through the HTTP form with an empty balance."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Jev: a negative or other malformed numeric Retry-After gives a 0 ms pause instead of the default back-off (older code, next to A18)",
+      "evidence": "src/ai/jev.ts:53-58: Number('-5') fails the s >= 0 test and falls through to Date.parse('-5'), which V8 reads as a year in the past (988671600000), so Math.max(0, t - now) = 0 and the 429 sets no pause. The 1 h cap itself is correct at line 81.",
+      "reproduce": "node -e 'console.log(Math.max(0, Date.parse(\"-5\") - Date.now()))'   # prints 0",
+      "file": "src/ai/jev.ts",
+      "line_start": 53,
+      "line_end": 58,
+      "confidence": 0.7,
+      "recommendation": "Only try Date.parse when the header is not purely numeric (e.g. /^-?\\d+(\\.\\d+)?$/ → return null when negative), so the JEV_DEFAULT_PAUSE_MS fallback applies."
+    }
+  ]
+}

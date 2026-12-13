@@ -32,6 +32,25 @@ export interface Order {
   bake_id: number | null; sale_kind: 'whole' | 'weight'; oven_surcharge: number;
   /** 1 = the full price is asked as prepayment (a former slice line keeps what it was quoted, migration 10) */
   prepay_full: number;
+  /** «Непередбачені витрати» entered on close: cost only (migration 14) */
+  extra_cost_cents: number;
+}
+
+/** Unexpected costs on close: 0 … 10 000 € (spec 2026-12-12-close-modal). */
+export const MAX_EXTRA_COST_CENTS = 1_000_000;
+/** The one check for «Непередбачені витрати», used by the order close and the merged-cake weigh-in. */
+export function checkExtraCost(cents: unknown): number {
+  if (cents === undefined || cents === null) return 0;
+  if (!Number.isInteger(cents) || (cents as number) < 0 || (cents as number) > MAX_EXTRA_COST_CENTS) {
+    throw new DomainError('extra', 'Непередбачені витрати — число від 0 до 10 000 €, напр. 12,50', 400, 'extraCost');
+  }
+  return cents as number;
+}
+/** A quote with unexpected costs added to the cost only: the client price stays, the profit and margin drop. */
+export function withExtra(q: Quote, extraCents: number): Quote {
+  if (!extraCents) return q;
+  const costCents = q.costCents + extraCents; const profitCents = q.priceCents - costCents;
+  return { ...q, costCents, profitCents, marginPct: q.priceCents > 0 ? (profitCents / q.priceCents) * 100 : 0 };
 }
 
 export interface OrderInput {
@@ -244,8 +263,8 @@ export function syncBake(db: DB, o: Order, before: Order | null, now: number): v
   if (b.mode === 'single') {
     const st = o.status === 'closed' ? 'closed' : o.status === 'cancelled' ? 'cancelled' : 'open';
     db.prepare(`UPDATE bakes SET cake_id = ?, cake_name = ?, unit = ?, weight_g = ?, qty = ?, real_weight_g = ?, due_date = ?, due_time = ?, oven_minutes = ?, status = ?,
-      final_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
-      .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, o.due_time, o.oven_minutes, st, o.final_cost_cents, o.snapshot, o.closed_at, now, b.id);
+      final_cost_cents = ?, extra_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, o.due_time, o.oven_minutes, st, o.final_cost_cents, o.extra_cost_cents ?? 0, o.snapshot, o.closed_at, now, b.id);
     return;
   }
   if (before && (o.weight_g ?? 0) !== (before.weight_g ?? 0)) {
@@ -381,8 +400,9 @@ export function deleteOrder(db: DB, id: number, version: number): void {
   });
 }
 
-/** Close with the real weight (A27): recalculates, stores a snapshot, status Закрито. */
-export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null; method: string; balancePaidCents?: number | null }, version: number, ctx: Ctx): Order {
+/** Close with the real weight (A27) and the unexpected costs (cost only): recalculates, stores a snapshot, status Закрито.
+ *  A line of a merged cake takes no weight and no extra here: both belong to the cake's weigh-in (closeBake). */
+export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null; method: string; balancePaidCents?: number | null; extraCostCents?: number | null }, version: number, ctx: Ctx): Order {
   return tx(db, () => {
     const o = mustOrder(db, id);
     checkVersion(o, version);
@@ -394,16 +414,18 @@ export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null;
       real = c.realWeightG ?? null;
       if (!Number.isSafeInteger(real) || (real as number) <= 0) throw new DomainError('weight', 'Вкажіть реальну вагу', 400, 'realWeight');
       if ((real as number) > MAX_ORDER_WEIGHT_G) throw new DomainError('weight', 'Завелика вага — не більше 1000 кг', 400, 'realWeight');
+      if ((real as number) < MIN_ORDER_WEIGHT_G) throw new DomainError('weight', 'Вага від 200 г (0,2 кг)', 400, 'realWeight');
     }
+    const extra = shared ? 0 : checkExtraCost(c.extraCostCents);
     const s = ctx.settings ?? getSettings(db);
     const q = orderQuote(db, o, s, real ? { weightG: real } : {});
     const balance = q.priceCents - o.prepaid_cents;
     const paid = c.balancePaidCents ?? balance;
     if (!Number.isInteger(paid) || paid < -1000000 || paid > 1000000) throw new DomainError('balance', 'Перевірте суму залишку', 400, 'balance');
     const recipe: Recipe | null = loadRecipe(db, o.cake_id);
-    bumped(db, o, `status='closed', real_weight_g=?, final_price_cents=?, final_cost_cents=?, cost_incomplete=?, snapshot=?, balance_paid_cents=?, balance_method=?, closed_at=?`,
-      [real, q.priceCents, q.costCents, q.costIncomplete ? 1 : 0, JSON.stringify({ quote: q, recipe, at: ctx.now }), paid, c.method, ctx.now], ctx.now);
-    event(db, id, ctx.now, 'closed', `закрито${real ? `: реальна вага ${kg(real)}` : ''}, остаточна ціна ${eur(q.priceCents)}, залишок ${eur(paid)} (${PAY_METHODS[c.method as PayMethod]}).`);
+    bumped(db, o, `status='closed', real_weight_g=?, final_price_cents=?, final_cost_cents=?, extra_cost_cents=?, cost_incomplete=?, snapshot=?, balance_paid_cents=?, balance_method=?, closed_at=?`,
+      [real, q.priceCents, q.costCents + extra, extra, q.costIncomplete ? 1 : 0, JSON.stringify({ quote: q, recipe, extraCostCents: extra, at: ctx.now }), paid, c.method, ctx.now], ctx.now);
+    event(db, id, ctx.now, 'closed', `закрито${real ? `: реальна вага ${kg(real)}` : ''}, остаточна ціна ${eur(q.priceCents)}, залишок ${eur(paid)} (${PAY_METHODS[c.method as PayMethod]})${extra ? `, непередбачені витрати ${eur(extra)}` : ''}.`);
     syncBake(db, mustOrder(db, id), o, ctx.now);
     return mustOrder(db, id);
   });
