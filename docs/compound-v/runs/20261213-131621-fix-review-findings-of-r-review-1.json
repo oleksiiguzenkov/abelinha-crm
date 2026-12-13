@@ -1,0 +1,19 @@
+{
+  "snapshot": "fa1058684f4da2cfcea59fd561bdea87ef348448",
+  "summary": "Ship. Both previous findings are fixed and each has a regression test. An empty or junk CIDR prefix ('172.18.0.0/', '/1e1', '/16.0', '/ 16', '/-0', '/033') now trusts nothing, while valid ranges (v4 /16, '/032', v6 /64, IPv4-mapped peers) still work. A non-address XFF hop at or right of the rightmost untrusted hop makes clientIp return the TCP peer, and normal chains, arrays and untrusted peers behave as before. tests/security.test.ts passes.",
+  "coverage": [
+    "F1",
+    "F2",
+    "0 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "1 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "2 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "3 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "4 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "5 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "6 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "7 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "8 skipped: fix-only run, probes ran in run 20261213-131040 review 1",
+    "9 skipped: fix-only run, probes ran in run 20261213-131040 review 1"
+  ],
+  "findings": []
+}

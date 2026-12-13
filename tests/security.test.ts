@@ -102,6 +102,10 @@ test('trusted_proxy_ip', () => {
   assert.equal(clientIp('172.18.0.7', '203.0.113.9', ['172.18.0.0/99', 'nonsense/8', '']), '172.18.0.7', 'malformed ranges trust nothing');
   assert.equal(clientIp('2001:db8::5', '203.0.113.9', ['2001:db8::/32']), '203.0.113.9', 'IPv6 range');
   assert.equal(clientIp('10.0.0.1', '203.0.113.9', ['2001:db8::/32']), '10.0.0.1', 'family mismatch');
+  assert.equal(clientIp('198.51.100.7', '203.0.113.9', ['172.18.0.0/']), '198.51.100.7', 'empty prefix is not /0');
+  assert.equal(clientIp('172.18.0.7', '203.0.113.9', ['172.18.0.0/ 16', '172.18.0.0/1x']), '172.18.0.7', 'junk prefix trusts nothing');
+  assert.equal(clientIp('172.18.0.7', 'evil, 203.0.113.9', ['172.18.0.0/16']), '203.0.113.9', 'rightmost untrusted address wins');
+  assert.equal(clientIp('172.18.0.7', '203.0.113.9, not-an-ip', ['172.18.0.0/16']), '172.18.0.7', 'non-address hop: header ignored');
   assert.equal(clientIp('172.18.0.2', '1.1.1.1, 203.0.113.9', ['172.18.0.2']), '203.0.113.9', 'rightmost hop');
   assert.equal(netOf('2001:db8:1:2:3:4:5:6'), netOf('2001:db8:1:2:ffff::1'), 'same /64');
 });
