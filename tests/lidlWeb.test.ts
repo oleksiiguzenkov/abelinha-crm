@@ -23,11 +23,11 @@ const main = (w: Web) => w.lidlPlus.lists.find((l) => l.id === 'list-main')!;
 test('lidl_button_shown_only_with_sendable_items', async () => {
   const w = await shop();
   const page = (await w.get('/shopping')).body;
-  assert.match(page, /<form class="inline" method="post" action="\/shopping\/lidl"[^>]*><input type="hidden" name="period" value="sunday"><button[^>]*>Відправити в Lidl Plus<\/button>/);
+  assert.match(page, /<form class="inline" method="post" action="\/shopping\/lidl"[^>]*><input type="hidden" name="period" value="all"><button[^>]*>Відправити в Lidl Plus<\/button>/);
   const empty = await shop({ order: false });
   assert.doesNotMatch((await empty.get('/shopping')).body, /Відправити в Lidl Plus/);
-  setMark(w.db, w.butter, `${TODAY}_2026-12-13`, 'bought', true);
-  setMark(w.db, w.eggs, `${TODAY}_2026-12-13`, 'at_home', true);
+  setMark(w.db, w.butter, `${TODAY}_9999-12-31`, 'bought', true); // the default «Усі замовлення»
+  setMark(w.db, w.eggs, `${TODAY}_9999-12-31`, 'at_home', true);
   const after = (await w.get('/shopping')).body;
   assert.doesNotMatch(after, /Відправити в Lidl Plus/, 'all Lidl items ticked or at home');
   assert.match(after, /Вершки 35%/, 'the rest of the list is still there');
@@ -165,4 +165,15 @@ test('result_banner_reads_stored_state', async () => {
   await w.post('/shopping/lidl', { period: 'sunday' });
   const now = (await w.get('/shopping?period=sunday&lidl=1')).body;
   assert.match(now, /Lidl Plus не відповідає/); assert.doesNotMatch(now, /Надіслано в Lidl Plus/);
+});
+
+test('home_shopping_row_counts_every_open_order', async () => {
+  // owner 2026-12-13: an order shows up in Закупи straight away, whatever its date; the «Сьогодні» row follows the default
+  const w = await shop({ order: false, token: false });
+  const cake = (w.db.prepare("SELECT cake_id FROM recipes LIMIT 1").get() as { cake_id: number }).cake_id;
+  assert.doesNotMatch((await w.get('/')).body, /<strong>Закупи<\/strong>/, 'no orders: no row');
+  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2027-02-20', dueTime: '12:00', clientName: 'Far' }, { now: NOW, today: TODAY });
+  const home = (await w.get('/')).body;
+  assert.match(home, /<a class="row" href="\/shopping">.*?<strong>Закупи<\/strong><span class="sub">3 позицій/s, 'an order two months ahead counts');
+  assert.doesNotMatch(home, /Закупитись до неділі/);
 });

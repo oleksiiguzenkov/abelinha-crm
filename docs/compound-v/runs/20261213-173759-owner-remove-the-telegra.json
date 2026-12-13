@@ -34,7 +34,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {
     "live": {
@@ -87,13 +87,22 @@
   "request": "Owner: remove the Telegram login confirmation. Login is the password and that is all.",
   "review_round": 0,
   "reviewer": "claude",
+  "reviewer_stops": [
+    {
+      "agent_id": "ac5126fef8f369bfa",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-13T22:28:06.926374+00:00"
+    }
+  ],
   "sessions": [
     "8cca2bc0-a000-4dec-b385-f8651b5661eb"
   ],
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "1313e64c470f67fb0b5f70eb47959bdafa436996:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

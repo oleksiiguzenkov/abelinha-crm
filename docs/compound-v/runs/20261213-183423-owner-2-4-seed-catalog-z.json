@@ -11,48 +11,29 @@
     "seed/catalog.json"
   ],
   "created_at": "2026-12-13T18:34:23.487573+00:00",
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-12-13T22:03:06.093446+00:00",
+      "reasons": [
+        "payments",
+        "personal_data",
+        "endpoint",
+        "form",
+        "schema",
+        "upload",
+        "large: 839 changed lines"
+      ]
+    }
+  ],
   "external": {},
   "id": "20261213-183423-owner-2-4-seed-catalog-z",
   "is_web": true,
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
-  "receipts": {
-    "scope": {
-      "acceptance_rev": null,
-      "at": "2026-12-13T18:35:04.644170+00:00",
-      "cmd": "scope",
-      "duration_s": null,
-      "exit": 0,
-      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "f6378cd612a9f1e9b18db347810fd32ea19b488dc68f8fc5f767011a941eacce",
-      "result": "pass",
-      "run": "20261213-183423-owner-2-4-seed-catalog-z",
-      "snapshot": "f9429e592596a8c998065d8fd07a11ae03b47830",
-      "step": "scope",
-      "tail": "",
-      "tier": "light",
-      "violations": []
-    },
-    "tests": {
-      "acceptance_rev": null,
-      "at": "2026-12-13T18:35:04.509597+00:00",
-      "cmd": "bash scripts/n22.sh npm test",
-      "duration_s": 29.125,
-      "exit": 0,
-      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "6f8fb3ca583afd8f6ce5cc58a3e054cfeef414b269e163f0e0a7298cf86149e2",
-      "result": "pass",
-      "run": "20261213-183423-owner-2-4-seed-catalog-z",
-      "snapshot": "f9429e592596a8c998065d8fd07a11ae03b47830",
-      "step": "tests",
-      "tail": "\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n......\n",
-      "tier": "light"
-    }
-  },
+  "receipts": {},
   "request": "Owner: Зефир - без коробки - 2 евро штука. Убери коробку. Макарон - 4 евро штука. Seed catalog: zefir name 'Зефір', 2 €/piece; macarons 4 €/piece. Production DB updated the same way.",
   "review_round": 0,
   "reviewer": "claude",
@@ -62,7 +43,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "8e648c6d0f1792e11049d76485653b18d0e8b68a:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",
@@ -150,7 +133,7 @@
     "**/*test*.*",
     "**/*.spec.*"
   ],
-  "tier": "light",
+  "tier": "full",
   "timeout_s": 900,
   "transcripts": {
     "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"

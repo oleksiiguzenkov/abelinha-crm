@@ -1,0 +1,30 @@
+{
+  "snapshot": "a78622e6026409362e678f58f5136b1785d03c0b",
+  "summary": "Ship, once one test is added. The change meets both owner requests. The default is now «Усі замовлення» (today through 9999-12-31): orders due today and far in the future are included, and orders due yesterday are not. «До неділі» on a Sunday is still just that day. Each item shows «Потрібно <exact>» and «купити N уп. по …», its per-order amounts add up, a merged cake is one line, the home row and Lidl send follow the default, and every safe or unknown method is refused on the POST routes. The one gap is that the home-row decision has no acceptance row or test.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no public or create route added; spot-checked that /shopping and /shopping/lidl refuse anonymous callers (303 to login, 403)",
+    "4",
+    "5 skipped: no config or secret change",
+    "6 skipped: no session or auth change",
+    "7 skipped: no personal-data storage change (labels show client names already shown elsewhere; output escaped)",
+    "8",
+    "9 skipped: single-owner app, no second user or roles"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Owner decision 'home page shopping row follows the default' has no acceptance row or test",
+      "evidence": "src/web/routes/orders.ts:44 changed from periodRange('sunday') to periodRange('all'). No row in the acceptance table covers it, and no test in tests/ or e2e/ checks the home row. The behaviour itself is correct: with one order due 2027-06-01, GET / shows '3 позицій · ≈ 10,10 €', the same as /shopping (.review-probes/p3.out). Also unasserted: the «купити N уп. по …» pack wording. The e2e test checks only 'Потрібно'.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-10 && grep -rn \"Закупи</strong>\\|periodRange('all'\" tests e2e | grep -v shopping.test  # nothing tests the home row",
+      "file": "src/web/routes/orders.ts",
+      "line_start": 44,
+      "line_end": 45,
+      "confidence": 0.9,
+      "recommendation": "Add an assertion (for example in tests/lidlWeb.test.ts or a home test): an order due months ahead makes the home 'Закупи' row appear with the same count as /shopping. Also assert /купити \\d+ уп\\. по 250 г/ on the shopping page."
+    }
+  ]
+}

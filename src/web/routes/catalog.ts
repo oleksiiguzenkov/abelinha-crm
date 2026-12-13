@@ -14,7 +14,7 @@ import { getSettings } from '../../domain/settings.ts';
 import {
   draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, listStores, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
 } from '../../domain/receipts.ts';
-import { periodRange, shoppingList, setMark } from '../../domain/shopping.ts';
+import { periodRange, shoppingList, setMark, ALL_TO, PERIODS } from '../../domain/shopping.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
 import { sniff, IMAGE_OR_PDF, MIME } from '../security.ts';
@@ -487,19 +487,20 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
 
   // ---------- Shopping
   app.get('/shopping', async (req, reply) => {
-    const qs = q(req); const kind = ['sunday', 'week', 'custom'].includes(qs.period) ? qs.period : 'sunday';
+    const qs = q(req); const kind = (PERIODS as readonly string[]).includes(qs.period) ? qs.period : 'all';
     const r = periodRange(kind, today(), qs.from, qs.to);
     const l = shoppingList(db, r.from, r.to);
     const body2 = html`${topbar('Закупи', { right: button('Завантажити чек', { href: '/receipts/new', sm: true }) })}
-<div class="seg" role="group" aria-label="Період">${[['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
-<form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to })}${button('Показати', { sm: true })}</form>
-<p class="muted small">${ukDayShort(r.from)} – ${ukDayShort(r.to)} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
+<div class="seg" role="group" aria-label="Період">${[['all', 'Усі замовлення'], ['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
+<form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to === ALL_TO ? '' : r.to })}${button('Показати', { sm: true })}</form>
+<p class="muted small">${r.to === ALL_TO ? `Усі замовлення з ${ukDayShort(r.from)}` : `${ukDayShort(r.from)} – ${ukDayShort(r.to)}`} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
 ${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
 ${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
 ${productThumb(i.photo, i.name)}
-<span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.packs ? ` · ${i.packs} уп.` : ''}</span></span>
+<span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.packs ? ` · купити ${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
+<ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}">${x.orderIds.map((id) => `#${id}`).join(' + ')} ${x.label}, ${ukDayShort(x.dueDate)}</a> — ${fmtNeed(x.need, i.baseUnit)}</li>`)}</ul></span>
 <span class="shop-r"><span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
 ${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є вдома', { sm: true, kind: 'ghost', fields: { product: i.productId, period: l.period, field: 'at_home', value: i.atHome ? 0 : 1, back: kind } }) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
     // the Lidl Plus result comes from the stored state, never from the URL (A31)
@@ -509,7 +510,7 @@ ${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є в�
   });
   app.post('/shopping/lidl', async (req, reply) => {
     const b = body(req);
-    const kind = ['sunday', 'week', 'custom'].includes(b.period) ? b.period : 'sunday';
+    const kind = (PERIODS as readonly string[]).includes(b.period) ? b.period : 'all';
     const r = periodRange(kind, today(), b.from, b.to);
     await sendToLidl(db, ctx.secretKey, ctx.lidlPlus(), { from: r.from, to: r.to, now: ctx.now() });
     return see(reply, kind === 'custom' ? `/shopping?period=custom&from=${r.from}&to=${r.to}&lidl=1` : `/shopping?period=${kind}&lidl=1`);
@@ -520,7 +521,7 @@ ${i.productId ? postButton('/shopping/mark', i.atHome ? 'Купити' : 'Є в�
     if (!getProduct(db, Number(b.product))) throw new DomainError('product', 'Продукт не знайдено', 404);
     try { setMark(db, Number(b.product), b.period ?? '', field2, b.value === '1'); } catch { throw new DomainError('period', 'Невірний період', 400); }
     const [from, to] = (b.period ?? '').split('_');
-    return see(reply, b.back === 'custom' && isValidDate(from) ? `/shopping?period=custom&from=${from}&to=${to}` : `/shopping?period=${b.back === 'week' ? 'week' : 'sunday'}`);
+    return see(reply, b.back === 'custom' && isValidDate(from) ? `/shopping?period=custom&from=${from}&to=${to}` : `/shopping?period=${b.back === 'week' || b.back === 'sunday' ? b.back : 'all'}`);
   });
 
   // ---------- ChatGPT import

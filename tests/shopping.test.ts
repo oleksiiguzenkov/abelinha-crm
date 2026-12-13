@@ -14,7 +14,7 @@ test('until_sunday_inclusive', () => {
   assert.deepEqual(periodRange('sunday', '2026-12-13'), { from: '2026-12-13', to: '2026-12-13' }, 'on Sunday: just today');
   assert.deepEqual(periodRange('week', TODAY), { from: TODAY, to: '2026-12-17' });
   assert.deepEqual(periodRange('custom', TODAY, '2026-12-20', '2026-12-24'), { from: '2026-12-20', to: '2026-12-24' });
-  assert.deepEqual(periodRange('custom', TODAY, '2026-12-24', '2026-12-20'), { from: TODAY, to: '2026-12-13' }, 'reversed custom falls back');
+  assert.deepEqual(periodRange('custom', TODAY, '2026-12-24', '2026-12-20'), { from: TODAY, to: '9999-12-31' }, 'reversed custom falls back to all orders');
   const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
   order(db, cake, 1000, '2026-12-13');
   order(db, cake, 1000, '2026-12-14');
@@ -69,4 +69,36 @@ test('shared_bake_shopping_once', async () => {
   // one list for the cake: 1,0 + 1,2 = 2,2 kg → 660 g butter, counted once (no reserve)
   assert.equal(need().need, 660);
   assert.deepEqual(need().orders.sort(), [a, b].sort());
+});
+
+test('default_all_orders_any_date', async () => {
+  // owner 2026-12-13: «Как только сформирован заказ, его ингредиенты должны сразу появиться в закупках»; on a Sunday the
+  // old default «До неділі» was just that day, so an order for Saturday was missing
+  const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
+  const sunday = '2026-12-13';
+  const id = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: sunday }).id;
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2027-03-01', dueTime: '12:00', clientName: 'Bo' }, { now: NOW, today: sunday });
+  assert.deepEqual(periodRange('all', sunday), { from: sunday, to: '9999-12-31' });
+  assert.deepEqual(periodRange('', sunday), periodRange('all', sunday), 'the default');
+  const r = periodRange('all', sunday);
+  const it = shoppingList(db, r.from, r.to).groups.flatMap((g) => g.items).find((i) => i.productId === butter)!;
+  assert.equal(it.need, 600, 'both orders, any date'); assert.ok(it.orders.includes(id));
+  const s = periodRange('sunday', sunday);
+  assert.equal(shoppingList(db, s.from, s.to).count, 0, '«До неділі» on Sunday: still just today');
+});
+
+test('each_ingredient_says_which_orders_and_how_much', async () => {
+  // owner 2026-12-13: «в закупках должно указываться именно то количество, которое нужно для заказа. И каждый ингредиент
+  // заказа должен показывать, к какому заказу или каким заказам он относится»
+  const { mergeOrders } = await import('../src/domain/bakes.ts');
+  const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
+  const a = order(db, cake, 1000, '2026-12-12');
+  const b = order(db, cake, 2000, '2026-12-13');
+  const c = order(db, cake, 500, '2026-12-13'); const d = order(db, cake, 500, '2026-12-13');
+  mergeOrders(db, [c, d], { now: NOW, today: TODAY });
+  const it = shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).find((i) => i.productId === butter)!;
+  assert.equal(it.need, 300 * (1 + 2 + 0.5 + 0.5), 'exact need, not packs');
+  assert.deepEqual(it.perOrder.map((x) => [x.orderIds, x.need]), [[[a], 300], [[b], 600], [[c, d], 300]]);
+  assert.match(it.perOrder[0].label, /Наполеон.*Ana/);
+  assert.equal(it.perOrder.reduce((t, x) => t + x.need, 0), it.need, 'the parts add up');
 });

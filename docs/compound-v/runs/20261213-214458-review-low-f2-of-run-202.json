@@ -18,7 +18,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "verified",
   "plan": null,
   "receipts": {
     "scope": {
@@ -56,10 +56,12 @@
   "request": "Review low F2 of run 20261213-212833: OPERATOR.md still said the oven kWh and tariff settings feed the analytics electricity estimate; owner asked «Убери полностью все, что связано с духовкой». Doc line now says the oven is not counted anywhere.",
   "review_round": 0,
   "reviewer": "claude",
-  "sessions": [],
+  "sessions": [
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb"
+  ],
   "setup_cmd": null,
   "spec": null,
-  "stage": "verify",
+  "stage": "done",
   "stop_refusals": [],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
@@ -150,6 +152,9 @@
   ],
   "tier": "light",
   "timeout_s": 900,
+  "transcripts": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"
+  },
   "usage": {},
   "usage_by_stage": {},
   "waivers": {}

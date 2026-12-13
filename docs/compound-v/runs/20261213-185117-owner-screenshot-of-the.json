@@ -27,7 +27,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {},
   "request": "Owner (screenshot of the new-order form): raw HTML Порахувати button shown as text next to the save button; Клієнт and Упаковка half-width on separate rows — put them on one row.",
@@ -39,7 +39,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "8e648c6d0f1792e11049d76485653b18d0e8b68a:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

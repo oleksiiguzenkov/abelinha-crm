@@ -12,13 +12,21 @@ export interface ShopItem {
   ptName: string | null;
   productId: number | null; name: string; need: number; baseUnit: string; packQty: number | null; packs: number; priceCents: number | null;
   totalCents: number | null; store: string; photo: string | null; bought: boolean; atHome: boolean; orders: number[]; priceDate: string | null;
+  /** how much of it each order needs (owner 2026-12-13: «каждый ингредиент … к какому заказу или каким заказам он относится»);
+   *  a merged cake is one entry for its orders together */
+  perOrder: { orderIds: number[]; label: string; dueDate: string; need: number }[];
 }
 export interface ShopList { from: string; to: string; period: string; groups: { store: string; items: ShopItem[]; totalCents: number }[]; totalCents: number; count: number; missingPrice: number; extras: { id: number; name: string; store: string; price_cents: number | null; bought: number }[] }
 
+/** «Усі замовлення» (the default, owner 2026-12-13): every open order due from today on, whatever its date. */
+export const ALL_TO = '9999-12-31';
+export const PERIODS = ['all', 'sunday', 'week', 'custom'] as const;
+
 export function periodRange(kind: string, today: string, from?: string, to?: string): { from: string; to: string } {
+  if (kind === 'sunday') return { from: today, to: untilSunday(today) }; // "до неділі", Sunday included
   if (kind === 'week') return { from: today, to: addDays(today, 6) };
   if (kind === 'custom' && from && to && isValidDate(from) && isValidDate(to) && daysBetween(from, to) >= 0 && daysBetween(from, to) <= 62) return { from, to };
-  return { from: today, to: untilSunday(today) }; // "до неділі", Sunday included
+  return { from: today, to: ALL_TO };
 }
 
 export function shoppingList(db: DB, from: string, to: string): ShopList {
@@ -26,6 +34,11 @@ export function shoppingList(db: DB, from: string, to: string): ShopList {
   const period = `${from}_${to}`;
   const orders = db.prepare(`SELECT * FROM orders WHERE status IN ('new','prepaid','in_work') AND due_date BETWEEN ? AND ? ORDER BY due_date`).all(from, to) as Order[];
   const map = new Map<string, ShopItem>();
+  const clientName = (id: number | null) => id === null ? '' : (db.prepare('SELECT name FROM clients WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? '';
+  const share = (it: ShopItem, orderIds: number[], label: string, dueDate: string, need: number) => {
+    const e = it.perOrder.find((x) => x.orderIds.join() === orderIds.join());
+    if (e) e.need += need; else it.perOrder.push({ orderIds, label, dueDate, need });
+  };
   for (const o of orders) {
     for (const ing of orderQuote(db, o, s).ingredients) {
       const key = ing.productId ? `p${ing.productId}` : `n${ing.name}`;
@@ -33,11 +46,12 @@ export function shoppingList(db: DB, from: string, to: string): ShopList {
       if (!it) {
         const p = ing.productId ? getProduct(db, ing.productId) : undefined;
         it = { productId: ing.productId, name: ing.name, need: 0, baseUnit: ing.baseUnit, packQty: p?.pack_qty ?? null, packs: 0, priceCents: p?.price_cents ?? null,
-          totalCents: null, store: p?.store ?? 'Без продукту', photo: p?.photo_url ?? null, bought: false, atHome: false, orders: [], priceDate: p?.price_date ?? null, ptName: p ? ptNameFor(db, p.id, p.store) : null };
+          totalCents: null, store: p?.store ?? 'Без продукту', photo: p?.photo_url ?? null, bought: false, atHome: false, orders: [], perOrder: [], priceDate: p?.price_date ?? null, ptName: p ? ptNameFor(db, p.id, p.store) : null };
         map.set(key, it);
       }
       it.need += ing.need;
       if (!it.orders.includes(o.id)) it.orders.push(o.id);
+      share(it, [o.id], [o.cake_name, clientName(o.client_id)].filter(Boolean).join(' · '), o.due_date, ing.need);
     }
   }
   // merged cakes: products once for the whole cake (A111)
@@ -49,11 +63,13 @@ export function shoppingList(db: DB, from: string, to: string): ShopList {
       if (!it) {
         const p = ing.productId ? getProduct(db, ing.productId) : undefined;
         it = { productId: ing.productId, name: ing.name, need: 0, baseUnit: ing.baseUnit, packQty: p?.pack_qty ?? null, packs: 0, priceCents: p?.price_cents ?? null,
-          totalCents: null, store: p?.store ?? 'Без продукту', photo: p?.photo_url ?? null, bought: false, atHome: false, orders: [], priceDate: p?.price_date ?? null, ptName: p ? ptNameFor(db, p.id, p.store) : null };
+          totalCents: null, store: p?.store ?? 'Без продукту', photo: p?.photo_url ?? null, bought: false, atHome: false, orders: [], perOrder: [], priceDate: p?.price_date ?? null, ptName: p ? ptNameFor(db, p.id, p.store) : null };
         map.set(key, it);
       }
       it.need += ing.need;
-      for (const o of db.prepare("SELECT id FROM orders WHERE bake_id = ? AND status != 'cancelled'").all(b.id) as { id: number }[]) if (!it.orders.includes(o.id)) it.orders.push(o.id);
+      const ids = (db.prepare("SELECT id FROM orders WHERE bake_id = ? AND status != 'cancelled' ORDER BY id").all(b.id) as { id: number }[]).map((o) => o.id);
+      for (const id of ids) if (!it.orders.includes(id)) it.orders.push(id);
+      share(it, ids, `${b.cake_name} · обʼєднаний торт`, b.due_date, ing.need);
     }
   }
   const marks = db.prepare('SELECT product_id, bought, at_home FROM shopping_marks WHERE period = ?').all(period) as { product_id: number; bought: number; at_home: number }[];
@@ -66,6 +82,7 @@ export function shoppingList(db: DB, from: string, to: string): ShopList {
     it.bought = !!m?.bought; it.atHome = !!m?.at_home;
     if (it.totalCents === null) missing++;
     if (!it.atHome) { total += it.totalCents ?? 0; count++; }
+    it.perOrder.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.orderIds[0] - b.orderIds[0]);
     const g = groups.get(it.store) ?? []; g.push(it); groups.set(it.store, g);
   }
   const extras = db.prepare('SELECT id, name, store, price_cents, bought FROM extra_shopping WHERE period = ?').all(period) as ShopList['extras'];

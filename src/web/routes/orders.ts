@@ -41,7 +41,7 @@ export function registerOrders(app: FastifyInstance, ctx: Ctx) {
     const weight = waitingWeight(db, now) as unknown as Order[];
     const bakesW = waitingBakes(db, now);
     const prepay = db.prepare("SELECT * FROM orders WHERE status = 'new' AND prepaid_cents = 0 AND created_at <= ? ORDER BY due_date LIMIT 5").all(now - 24 * 3600_000) as Order[];
-    const range = periodRange('sunday', today);
+    const range = periodRange('all', today);
     const shop = shoppingList(db, range.from, range.to);
     const merges = mergeSuggestions(db, today);
     const week = db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') AND due_date BETWEEN ? AND ? ORDER BY due_date, due_time, id").all(today, addDays(today, 6)) as Order[];
@@ -67,7 +67,7 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
       ...weight.map((o) => html`<a class="row" href="/orders/${o.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Вказати реальну вагу: ${o.cake_name}</strong><span class="sub">${ukDayShort(o.due_date)} · ${clientName(o.client_id) || 'без клієнта'}</span></span>${icon('chev', 18)}</a>`),
       ...bakesW.map((b) => html`<a class="row" href="/bakes/${b.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Зважити ${b.cake_name} (спільний)</strong><span class="sub">${ukDayShort(b.due_date)}</span></span>${icon('chev', 18)}</a>`),
       ...prepay.map((o) => html`<a class="row" href="/orders/${o.id}"><span class="ico alert">${icon('card', 18)}</span><span class="grow"><strong>Передоплата не надійшла</strong><span class="sub">${clientName(o.client_id) || o.cake_name} · ${eur(orderQuote(db, o, s).prepayCents)}</span></span>${icon('chev', 18)}</a>`),
-      ...(shop.count ? [html`<a class="row" href="/shopping"><span class="ico ok">${icon('shop', 18)}</span><span class="grow"><strong>Закупитись до неділі</strong><span class="sub">${shop.count} позицій · ≈ ${eur(shop.totalCents)}</span></span>${icon('chev', 18)}</a>`] : []),
+      ...(shop.count ? [html`<a class="row" href="/shopping"><span class="ico ok">${icon('shop', 18)}</span><span class="grow"><strong>Закупи</strong><span class="sub">${shop.count} позицій · ≈ ${eur(shop.totalCents)}</span></span>${icon('chev', 18)}</a>`] : []),
       ...merges.map((m) => html`<a class="row" href="/bakes/merge?${raw(m.orderIds.map((i) => `ids=${i}`).join('&amp;'))}"><span class="ico ok">${icon('orders', 18)}</span><span class="grow"><strong>${m.orderIds.length} замовлення «${m.cakeName}» на близькі дати</strong><span class="sub">Можна спекти один торт · ${ukDayShort(m.from)}–${ukDayShort(m.to)}</span></span>${icon('chev', 18)}</a>`),
     ];
     const dayBlock = (d: string) => {

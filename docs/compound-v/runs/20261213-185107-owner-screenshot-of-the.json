@@ -13,14 +13,27 @@
     "tests/e2e-noscript"
   ],
   "created_at": "2026-12-13T18:51:07.004106+00:00",
-  "escalations": [],
+  "escalations": [
+    {
+      "at": "2026-12-13T22:01:16.067864+00:00",
+      "reasons": [
+        "payments",
+        "personal_data",
+        "endpoint",
+        "form",
+        "schema",
+        "upload",
+        "large: 835 changed lines"
+      ]
+    }
+  ],
   "external": {},
   "id": "20261213-185107-owner-screenshot-of-the",
   "is_web": true,
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {},
   "request": "Owner (screenshot of the new-order form): raw HTML '<button ... value=\"preview\">Порахувати</button>' is shown as text next to the save button; and two half-width inputs (Клієнт, Упаковка) sit on separate rows — put them on one row. Cause: '.sticky-actions noscript { display: contents }' shows noscript raw text when JS is on; scope it to @media (scripting: none). Move Упаковка next to Клієнт.",
@@ -32,7 +45,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "build",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "8e648c6d0f1792e11049d76485653b18d0e8b68a:build"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",
@@ -120,7 +135,7 @@
     "**/*test*.*",
     "**/*.spec.*"
   ],
-  "tier": "light",
+  "tier": "full",
   "timeout_s": 900,
   "transcripts": {
     "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"

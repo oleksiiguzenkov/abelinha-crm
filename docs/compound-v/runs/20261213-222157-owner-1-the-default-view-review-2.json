@@ -1,0 +1,8 @@
+{
+  "snapshot": "1313e64c470f67fb0b5f70eb47959bdafa436996",
+  "summary": "Ship. F1 is fixed. tests/lidlWeb.test.ts:170 home_shopping_row_counts_every_open_order passes on this tree. It fails ('an order two months ahead counts') when HEAD's src/web/routes/orders.ts (periodRange('sunday')) is swapped into a copy of the tree, and the acceptance table now has a row for it. As a regression check, lidlWeb.test.ts and shopping.test.ts both pass in full. One side note from round 1 remains, below the finding bar: the «купити N уп. по …» wording is implemented at src/web/routes/catalog.ts:502, but no test asserts it.",
+  "coverage": [
+    "F1"
+  ],
+  "findings": []
+}

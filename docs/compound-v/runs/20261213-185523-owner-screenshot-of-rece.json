@@ -28,7 +28,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {},
   "request": "Owner (screenshot of /receipts/new after pressing Розпізнати): no loader, unclear whether anything happens. Every post form that navigates shows a spinner on the pressed button (aria-busy); the receipt button also says it is recognising and may take up to a minute. Cleared when the page is restored from the back/forward cache.",
@@ -72,7 +72,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "build",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "8e648c6d0f1792e11049d76485653b18d0e8b68a:build"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",
