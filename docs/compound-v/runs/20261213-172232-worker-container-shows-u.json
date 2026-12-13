@@ -57,7 +57,9 @@
   "request": "Worker container shows unhealthy: it inherits the image HEALTHCHECK that fetches 127.0.0.1:3000/healthz, but the worker runs no web server. Give the worker its own healthcheck: ask web's /healthz over the app network and pass only when worker heartbeat is ok.",
   "review_round": 0,
   "reviewer": "claude",
-  "sessions": [],
+  "sessions": [
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb"
+  ],
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
@@ -151,7 +153,16 @@
   ],
   "tier": "light",
   "timeout_s": 900,
-  "usage": {},
+  "transcripts": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"
+  },
+  "usage": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": {
+      "last_usd": 111.4731334949999,
+      "start_usd": 111.4731334949999,
+      "unknown_cost": false
+    }
+  },
   "usage_by_stage": {},
   "waivers": {}
 }

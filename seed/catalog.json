@@ -28,7 +28,7 @@
     { "slug": "horikhovyi", "name": "Горіховий", "name_pt": "Bolo de avelã", "unit": "kg", "price": 33, "photo": "products/bolos/horikhovyi-01.webp" },
     { "slug": "bolo-tematico-infantil", "name": "Дитячий тематичний", "name_pt": "Bolo temático infantil", "unit": "kg", "price": 45, "photo": "production/noname/for_kids_1.webp" },
     { "slug": "mini-pavlova", "name": "Міні-павлова", "name_pt": "Mini Pavlova", "unit": "piece", "price": 4, "photo": "products/bolos/mini-pavlova-01.webp" },
-    { "slug": "macarons", "name": "Макарони", "name_pt": "Macarons", "unit": "piece", "price": 0, "photo": "macaroon.webp" },
-    { "slug": "zefir", "name": "Зефір (коробка)", "name_pt": "Zefir artesanal", "unit": "piece", "price": 18, "photo": "products/marshmallow/marshmallow-artesanal-01.webp" }
+    { "slug": "macarons", "name": "Макарони", "name_pt": "Macarons", "unit": "piece", "price": 4, "photo": "macaroon.webp" },
+    { "slug": "zefir", "name": "Зефір", "name_pt": "Zefir artesanal", "unit": "piece", "price": 2, "photo": "products/marshmallow/marshmallow-artesanal-01.webp" }
   ]
 }
