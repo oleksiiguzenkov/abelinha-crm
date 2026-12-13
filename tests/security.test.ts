@@ -21,7 +21,7 @@ test('all_routes_require_auth', async () => {
     checked++;
   }
   assert.ok(checked > 60, `walked ${checked} routes`);
-  assert.deepEqual([...PUBLIC_ROUTES].sort(), ['/favicon.ico', '/healthz', '/login', '/login/code', '/login/recovery', '/manifest.webmanifest', '/static/*', '/sw.js', '/webhooks/instagram'].sort());
+  assert.deepEqual([...PUBLIC_ROUTES].sort(), ['/favicon.ico', '/healthz', '/login', '/manifest.webmanifest', '/static/*', '/sw.js', '/webhooks/instagram'].sort());
 });
 
 test('csrf_rules', async () => {

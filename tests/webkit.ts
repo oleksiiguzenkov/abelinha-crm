@@ -72,10 +72,6 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
     const jar = new Map<string, string>();
     const take = (h: unknown) => { for (const c of ([] as string[]).concat((h as string[] | string | undefined) ?? [])) { const [kv] = c.split(';'); const [k, v] = kv.split('='); jar.set(k, v); } };
     take(r1.headers['set-cookie']);
-    const row = db.prepare("SELECT text FROM outbox WHERE kind = 'self' ORDER BY id DESC LIMIT 1").get() as { text: string };
-    const code = /(\d{6})/.exec(row.text)![1];
-    const r2 = await app.inject({ method: 'POST', url: '/login/code', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') }, payload: enc({ code, next: '/' }) });
-    take(r2.headers['set-cookie']);
     w.cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
   }
   return w;

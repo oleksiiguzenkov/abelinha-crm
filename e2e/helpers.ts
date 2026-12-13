@@ -10,18 +10,11 @@ export function lastCode(): string {
   return /(\d{6})/.exec(lines[lines.length - 1])![1];
 }
 
-/** Real login: password, then the 6-digit code the fake Telegram «Saved Messages» received. */
-const lineCount = () => (fs.existsSync(SELF) ? fs.readFileSync(SELF, 'utf8').trim().split('\n').filter(Boolean).length : 0);
-
+/** Real login: the password alone (no Telegram code, owner's decision 2026-12-13). */
 export async function login(page: Page) {
-  const before = lineCount();
   await page.goto('/login');
   await page.locator('input[name=password]').fill(PASSWORD);
   await page.locator('form button[type=submit]').first().click();
-  await expect(page).toHaveURL(/\/login\/code/);
-  await expect.poll(lineCount).toBeGreaterThan(before);
-  await page.locator('input[name=code]').fill(lastCode());
-  await page.locator('input[name=code]').press('Enter');
   await expect(page).toHaveURL(/\/$/);
 }
 

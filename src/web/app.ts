@@ -47,7 +47,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const PUBLIC_DIR = path.join(ROOT, 'public');
 
 /** Routes reachable without a session (A80). */
-export const PUBLIC_ROUTES = new Set(['/login', '/login/code', '/login/recovery', '/healthz', '/webhooks/instagram', '/manifest.webmanifest', '/sw.js', '/favicon.ico', '/static/*']);
+export const PUBLIC_ROUTES = new Set(['/login', '/healthz', '/webhooks/instagram', '/manifest.webmanifest', '/sw.js', '/favicon.ico', '/static/*']);
 
 export const FORM_LIMIT = 256 * 1024;
 

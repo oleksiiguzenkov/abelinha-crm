@@ -1,0 +1,30 @@
+{
+  "snapshot": "213e8c649e1c8caabc290787e9d7b50c72d08fd8",
+  "summary": "Ship. The change does what was asked: a correct password signs in at once, even on a new device with Telegram connected, and nothing is queued to Telegram. /login/code and /login/recovery are gone for every method, both signed in and signed out. The per-network rate limit, CSRF, new session id per login, logout, idle and absolute expiry, and legacy unconfirmed sessions all behave as before. The only finding is low: setup-account still tells the owner to save recovery codes that no longer do anything.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: diff does not touch config or startup",
+    "6",
+    "7 skipped: no personal-data handling changed",
+    "8 skipped: no normaliser or identifier parsing changed",
+    "9 skipped: single owner account, no other users or roles; unauthenticated calls to the removed routes were run in probe 4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "setup-account still prints recovery codes and tells the owner to store them offline, though nothing accepts them any more",
+      "evidence": "scripts/setup-account.ts:1,14,23 still says 'Коди відновлення (кожен діє один раз). Запишіть їх і збережіть офлайн'. src/web/auth.ts:25-37 still generates and stores 10 recovery codes. Since /login/recovery was removed, no code path reads recovery_codes. OPERATOR.md:10 now says the codes are no longer used, which contradicts what the script prints.",
+      "reproduce": "grep -n 'відновлення' scripts/setup-account.ts; grep -rn 'recovery_codes' src | grep -v migrations",
+      "file": "scripts/setup-account.ts",
+      "line_start": 22,
+      "line_end": 24,
+      "confidence": 0.9,
+      "recommendation": "Stop printing the codes in setup-account (and drop the --reset wording about new codes). Optionally stop generating them in setupAccount."
+    }
+  ]
+}

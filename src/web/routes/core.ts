@@ -10,7 +10,7 @@ import { topbar, section, button, postButton, field, errorSummary, banner, chip,
 import { lidlConfig, saveLidlConfig, lidlListsCache, normalizeStoreId } from '../../domain/lidlSend.ts';
 import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
 import { dropAccessToken } from '../../integrations/lidlPlus.ts';
-import { passwordLogin, verifyDeviceCode, useRecoveryCode, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
+import { passwordLogin, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
 import { safeNext } from '../security.ts';
 import { getSettings, saveSettings, DEFAULTS, type Settings } from '../../domain/settings.ts';
 import { channels, channelInfo } from '../../channels/registry.ts';
@@ -58,33 +58,11 @@ ${button('Увійти', { kind: 'primary', block: true })}</form>`;
       const r = await passwordLogin(db, { password: b.password ?? '', ip: req.realIp, deviceToken: req.cookies.abd, userAgent: String(req.headers['user-agent'] ?? ''), secret: ctx.cfg.sessionSecret, now: ctx.now() });
       reply.setCookie('abd', r.deviceToken, { ...COOKIE, secure: ctx.https, maxAge: 400 * 86400 });
       setSession(reply, r.sessionToken);
-      if (r.confirmed) return see(reply, next);
-      return see(reply, `/login/code?next=${encodeURIComponent(next)}${r.codeSent ? '' : '&tg=off'}`);
+      return see(reply, next);
     } catch (e) {
       if (!(e instanceof AuthError)) throw e;
       return sendHtml(reply, loginPage({ title: 'Вхід', error: e.message, body: passwordForm(next) }), e.status);
     }
-  });
-  const codeForms = (next: string, tgOff: boolean) => html`<div class="stack"><h1>Новий пристрій</h1>
-${tgOff ? banner('warn', 'Telegram не підключено — код не надіслано. Використайте код відновлення.') : html`<p class="muted" style="margin:0">Ми надіслали 6-значний код у ваш Telegram («Збережені»). Він діє 10 хвилин.</p>`}
-<form method="post" action="/login/code" class="stack"><input type="hidden" name="next" value="${next}">
-<div class="field"><label for="f-code">Код з Telegram</label><input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" ${tgOff ? '' : raw('autofocus')}></div>
-${button('Підтвердити', { kind: 'primary', block: true })}</form>
-<details ${tgOff ? raw('open') : ''}><summary>Немає доступу до Telegram?</summary>
-<form method="post" action="/login/recovery" class="stack" style="margin-top:12px"><input type="hidden" name="next" value="${next}">
-<div class="field"><label for="f-recovery">Код відновлення</label><input id="f-recovery" name="recovery" autocomplete="off" placeholder="0000-0000-0000"></div>
-${button('Увійти з кодом відновлення', { block: true })}</form></details>
-<a href="/login" class="small muted">Ввести пароль ще раз</a></div>`;
-  app.get('/login/code', async (req, reply) => sendHtml(reply, loginPage({ title: 'Код входу', body: codeForms(safeNext(q(req).next), q(req).tg === 'off') })));
-  app.post('/login/code', async (req, reply) => {
-    const b = body(req); const next = safeNext(b.next);
-    try { setSession(reply, verifyDeviceCode(db, req.cookies.abs ?? '', b.code ?? '', ctx.cfg.sessionSecret, ctx.now())); return see(reply, next); }
-    catch (e) { if (!(e instanceof AuthError)) throw e; return sendHtml(reply, loginPage({ title: 'Код входу', error: e.message, body: codeForms(next, false) }), e.status); }
-  });
-  app.post('/login/recovery', async (req, reply) => {
-    const b = body(req); const next = safeNext(b.next);
-    try { setSession(reply, useRecoveryCode(db, req.cookies.abs ?? '', b.recovery ?? '', ctx.now())); return see(reply, next); }
-    catch (e) { if (!(e instanceof AuthError)) throw e; return sendHtml(reply, loginPage({ title: 'Код входу', error: e.message, body: codeForms(next, true) }), e.status); }
   });
   app.post('/logout', async (req, reply) => {
     logout(db, req.sessionToken, ctx.now());

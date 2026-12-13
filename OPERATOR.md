@@ -7,7 +7,7 @@ The VPS already runs Caddy on ports 80/443, **inside Docker** (IIP's `iip-caddy-
 1. Copy the repository to the server (`/root/abelinha`), create `.env` from the table in README.md (real random secrets: `openssl rand -base64 36`). `TRUSTED_PROXIES` is set by docker-compose to the `iip_iip` range (override with `EDGE_SUBNET`; another Caddy network with `EDGE_NETWORK`).
 2. Off-site backups: put an SSH key for the Storage Box in `./secrets/ssh/` (`id_ed25519`, `known_hosts`), set `BACKUP_TARGET=uXXXX@uXXXX.your-storagebox.de:abelinha`.
 3. `docker compose build && docker compose up -d`
-4. `docker compose run --rm web npm run setup-account` — set the password, write the 10 recovery codes down offline.
+4. `docker compose run --rm web npm run setup-account` — set the password (sign-in is the password alone; the printed recovery codes are no longer used).
 5. Add `deploy/Caddyfile.snippet` to `/root/iip/deployment/environments/production/Caddyfile`, then `docker exec iip-caddy-1 caddy reload --config /etc/caddy/Caddyfile` (graceful, IIP stays up). DNS: `crm.abelinhafeliz.pt` → the VPS.
 6. Open the site, log in, then **Ще → Підключення**: Telegram (QR code or phone code), WhatsApp (QR in Linked devices), Instagram (paste the long-lived token of the professional account; set the webhook URL `https://crm.abelinhafeliz.pt/webhooks/instagram` and the verify token in the Meta app).
 7. **Ще → Налаштування → Увімкнути сповіщення** on each phone (on iPhone: first "Add to Home Screen").
@@ -34,7 +34,7 @@ Health: `curl -s https://crm.abelinhafeliz.pt/healthz` → `{"ok":true,"db":"ok"
 | Recipients / processors | TypeSafe AI, only when `TYPESAFE_API_KEY` is set (Jev decision model: message text and transcripts of free chat messages, without names or contacts; not trained on requests; retention per its DPA, to be checked), OpenAI (AI reading of chats, drafts, translations of incoming messages into Ukrainian, receipts, and speech-to-text of the owner's own voice replies — only chats not hidden or turned off; API data is not used for training; requests are sent with `store: false`; OpenAI keeps API abuse-monitoring logs for up to 30 days, transcriptions are not retained), Meta (Instagram messages, official API), Telegram and WhatsApp (the messengers themselves), Hetzner (hosting and Storage Box, EU) |
 | Transfers outside the EU | OpenAI (USA) under its Data Processing Addendum with Standard Contractual Clauses |
 | Retention | Chat messages not linked to an order: 24 months, then deleted. Orders and the messages linked to them: kept for bookkeeping (anonymised on erasure). AI usage records: 12 months. Login failures: 2 days. Sessions: 30 days idle / 180 days maximum. Backups: 30 days rolling. Application logs: no message text or phone numbers, only ids. |
-| Security | Single owner account: argon2id password + device code sent to her Telegram; recovery codes; HTTPS only; CSRF and rate limits; encrypted backups; data volume private to the containers |
+| Security | Single owner account: argon2id password only (the Telegram device code was removed at the owner's request, 2026-12-13); HTTPS only; CSRF and rate limits; encrypted backups; data volume private to the containers |
 | Rights | Access/export: **Клієнт → Експорт** (JSON). Erasure: **Клієнт → Стерти** or **Чат → Стерти** — removes messages and media, anonymises orders, records the erasure so a restored backup is erased again; backups age out in 30 days |
 
 ## 4. Privacy notice for clients (send or pin in chats; also on the website)

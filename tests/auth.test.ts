@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW } from './helpers.ts';
 import { web, ORIGIN, PASSWORD } from './webkit.ts';
-import { setupAccount, passwordLogin, verifyDeviceCode, useRecoveryCode, sessionFor, logout, revokeDevice, changePassword, loginBlocked, IDLE_MS, ABSOLUTE_MS, AuthError } from '../src/web/auth.ts';
+import { setupAccount, passwordLogin, sessionFor, logout, revokeDevice, changePassword, loginBlocked, IDLE_MS, ABSOLUTE_MS, AuthError } from '../src/web/auth.ts';
 import { markChannelConnected } from '../src/domain/sync.ts';
 import type { DB } from '../src/db/index.ts';
 import { sha256 } from '../src/lib/crypto.ts';
@@ -10,39 +10,24 @@ import { sha256 } from '../src/lib/crypto.ts';
 const SECRET = 's8Fq2Lw9Zx4Cv7Bn1Mk5Hj3Gd6Sa0Pp2Oi8Uy4Tr';
 const login = (db: DB, o: { ip?: string; device?: string | null; now?: number; password?: string } = {}) =>
   passwordLogin(db, { password: o.password ?? PASSWORD, ip: o.ip ?? '203.0.113.5', deviceToken: o.device ?? null, userAgent: 'test', secret: SECRET, now: o.now ?? NOW });
-const lastCode = (db: DB) => /(\d{6})/.exec((db.prepare("SELECT text FROM outbox WHERE kind = 'self' ORDER BY id DESC LIMIT 1").get() as { text: string }).text)![1];
 async function account() { const db = freshDb(); markChannelConnected(db, 'telegram', NOW); const codes = await setupAccount(db, PASSWORD, NOW); return { db, codes }; }
 
-test('new_device_needs_code', async () => {
+test('password_alone_signs_in', async () => {
+  // owner's decision 2026-12-13: no Telegram device code, even on a new device with Telegram connected
   const { db } = await account();
   const r = await login(db);
-  assert.equal(r.confirmed, false); assert.equal(r.codeSent, true);
-  assert.equal(sessionFor(db, r.sessionToken, NOW), null, 'no session before the code');
-  const code = lastCode(db);
-  assert.throws(() => verifyDeviceCode(db, r.sessionToken, '000000' === code ? '111111' : '000000', SECRET, NOW), AuthError);
-  assert.throws(() => verifyDeviceCode(db, r.sessionToken, code, SECRET, NOW + 10 * 60_000 + 1), /прострочений/, 'expired after 10 min');
-  const r2 = await login(db, { device: r.deviceToken });
-  const fresh = verifyDeviceCode(db, r2.sessionToken, lastCode(db), SECRET, NOW);
-  assert.notEqual(fresh, r2.sessionToken, 'session id rotated');
-  assert.ok(sessionFor(db, fresh, NOW));
-  assert.throws(() => verifyDeviceCode(db, fresh, lastCode(db), SECRET, NOW), AuthError, 'single use');
-  const again = await login(db, { device: r.deviceToken });
-  assert.equal(again.confirmed, true, 'trusted device needs no code');
-});
-
-test('recovery_code_single_use', async () => {
-  const { db, codes } = await account();
-  const r = await login(db);
-  const s = useRecoveryCode(db, r.sessionToken, codes[0], NOW);
-  assert.ok(sessionFor(db, s, NOW));
-  const r2 = await login(db);
-  assert.throws(() => useRecoveryCode(db, r2.sessionToken, codes[0], NOW), /вже використаний/);
+  assert.equal(r.confirmed, true); assert.equal(r.codeSent, false);
+  assert.ok(sessionFor(db, r.sessionToken, NOW), 'session works at once');
+  assert.equal((db.prepare("SELECT COUNT(*) AS c FROM outbox WHERE kind = 'self'").get() as { c: number }).c, 0, 'nothing sent to Telegram');
+  const other = await login(db, { device: null });
+  assert.notEqual(other.sessionToken, r.sessionToken, 'new session id every login');
+  await assert.rejects(login(db, { password: 'wrong password!' }), /Невірний пароль/);
 });
 
 test('session_lifecycle', async () => {
   const { db } = await account();
   const r = await login(db);
-  const s = verifyDeviceCode(db, r.sessionToken, lastCode(db), SECRET, NOW);
+  const s = r.sessionToken;
   assert.ok(sessionFor(db, s, NOW + IDLE_MS - 1000));
   assert.equal(sessionFor(db, s, NOW + IDLE_MS - 1000 + IDLE_MS + 1), null, 'idle 30 days');
   const r2 = await login(db, { device: r.deviceToken });
@@ -66,12 +51,12 @@ test('session_lifecycle', async () => {
 test('revoke_device_immediate', async () => {
   const { db } = await account();
   const r = await login(db);
-  const s = verifyDeviceCode(db, r.sessionToken, lastCode(db), SECRET, NOW);
+  const s = r.sessionToken;
   const sess = sessionFor(db, s, NOW)!;
   revokeDevice(db, sess.deviceHash, NOW);
   assert.equal(sessionFor(db, s, NOW), null);
   const again = await login(db, { device: r.deviceToken });
-  assert.equal(again.confirmed, false, 'a revoked device needs a new code');
+  assert.notEqual(again.deviceToken, r.deviceToken, 'a revoked device gets a new device id');
 });
 
 test('rate_limit_by_network', async () => {

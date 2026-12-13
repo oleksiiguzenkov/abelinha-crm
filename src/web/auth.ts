@@ -1,16 +1,13 @@
-// Single-owner auth (A72–A74): argon2id password, then a device code sent to Telegram Saved Messages, or a recovery code.
+// Single-owner auth (A72–A74): argon2id password only (the Telegram device code was removed at the owner's request).
 import { hash, verify } from '@node-rs/argon2';
-import { createHmac } from 'node:crypto';
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
-import { sha256, token, digits, safeEqual } from '../lib/crypto.ts';
-import { queueSelf } from '../domain/outbox.ts';
+import { sha256, token, digits } from '../lib/crypto.ts';
 import { netOf } from './security.ts';
 import { log } from '../lib/log.ts';
 
 export const IDLE_MS = 30 * 86400_000;
 export const ABSOLUTE_MS = 180 * 86400_000;
-export const CODE_MS = 10 * 60_000;
 export const MIN_PASSWORD = 12;
 const ARGON = { algorithm: 2 as const, memoryCost: 19456, timeCost: 2, parallelism: 1 }; // argon2id (OWASP minimum)
 
@@ -60,8 +57,6 @@ export function loginBlocked(db: DB, ip: string, now: number): number {
 
 export interface LoginResult { sessionToken: string; deviceToken: string; confirmed: boolean; codeSent: boolean }
 
-function codeHash(secret: string, sessionHash: string, code: string) { return createHmac('sha256', secret).update(`${sessionHash}:${code}`).digest('hex'); }
-
 /** Step 1: password. Creates a new session id every time (A73). */
 export async function passwordLogin(db: DB, o: { password: string; ip: string; deviceToken?: string | null; userAgent: string; secret: string; now: number }): Promise<LoginResult> {
   const wait = loginBlocked(db, o.ip, o.now);
@@ -78,60 +73,12 @@ export async function passwordLogin(db: DB, o: { password: string; ip: string; d
   let dev = db.prepare('SELECT * FROM devices WHERE id_hash = ?').get(sha256(deviceToken)) as { trusted_at: number | null; revoked_at: number | null } | undefined;
   if (dev?.revoked_at) { deviceToken = token(); dev = undefined; }
   if (!dev) db.prepare('INSERT INTO devices(id_hash, label, created_at) VALUES (?,?,?)').run(sha256(deviceToken), deviceLabel(o.userAgent), o.now);
-  const trusted = !!dev?.trusted_at;
+  // Owner's decision (2026-12-13): the password alone signs in; no Telegram device code.
   const sessionToken = token();
-  const sh = sha256(sessionToken);
-  let codeSent = false;
-  if (trusted) {
-    db.prepare('INSERT INTO sessions(id_hash, device_hash, created_at, last_seen_at, user_agent, confirmed) VALUES (?,?,?,?,?,1)').run(sh, sha256(deviceToken), o.now, o.now, o.userAgent.slice(0, 200));
-  } else {
-    const code = digits(6);
-    db.prepare('INSERT INTO sessions(id_hash, device_hash, created_at, last_seen_at, user_agent, confirmed, code_hash, code_expires) VALUES (?,?,?,?,?,0,?,?)')
-      .run(sh, sha256(deviceToken), o.now, o.now, o.userAgent.slice(0, 200), codeHash(o.secret, sh, code), o.now + CODE_MS);
-    const tg = db.prepare("SELECT status FROM channels WHERE id = 'telegram'").get() as { status: string } | undefined;
-    if (tg?.status === 'connected') { queueSelf(db, 'telegram', `Abelinha CRM: код входу ${code}. Діє 10 хвилин. Якщо це не ви — змініть пароль.`, o.now); codeSent = true; }
-  }
-  log('login_password_ok', { status: trusted ? 'trusted' : 'needs_code' });
-  return { sessionToken, deviceToken, confirmed: trusted, codeSent };
-}
-
-function pending(db: DB, sessionToken: string, now: number) {
-  const s = db.prepare('SELECT * FROM sessions WHERE id_hash = ?').get(sha256(sessionToken ?? '')) as { id_hash: string; device_hash: string; confirmed: number; code_hash: string | null; code_expires: number | null; code_attempts: number; revoked_at: number | null; created_at: number } | undefined;
-  if (!s || s.revoked_at || s.confirmed || now - s.created_at > CODE_MS * 3) throw new AuthError('no_pending', 'Сеанс входу завершився. Введіть пароль ще раз.', 401);
-  return s;
-}
-
-function confirm(db: DB, s: { id_hash: string; device_hash: string }, now: number): string {
-  const fresh = token();
-  db.prepare('UPDATE sessions SET id_hash = ?, confirmed = 1, code_hash = NULL, code_expires = NULL, last_seen_at = ?, created_at = ? WHERE id_hash = ?').run(sha256(fresh), now, now, s.id_hash);
-  db.prepare('UPDATE devices SET trusted_at = COALESCE(trusted_at, ?) WHERE id_hash = ?').run(now, s.device_hash);
-  return fresh;
-}
-
-/** Step 2a: the 6-digit code from Telegram (10 min, single use, 5 attempts). Returns a rotated session token. */
-export function verifyDeviceCode(db: DB, sessionToken: string, code: string, secret: string, now: number): string {
-  return tx(db, () => {
-    const s = pending(db, sessionToken, now);
-    if (!s.code_hash || !s.code_expires || now > s.code_expires || s.code_attempts >= 5) throw new AuthError('code_expired', 'Код недійсний або прострочений. Увійдіть знову.', 401);
-    if (!/^\d{6}$/.test(String(code).trim()) || !safeEqual(codeHash(secret, s.id_hash, String(code).trim()), s.code_hash)) {
-      db.prepare('UPDATE sessions SET code_attempts = code_attempts + 1 WHERE id_hash = ?').run(s.id_hash);
-      throw new AuthError('bad_code', 'Невірний код', 401);
-    }
-    return confirm(db, s, now);
-  });
-}
-
-/** Step 2b: a one-time recovery code. */
-export function useRecoveryCode(db: DB, sessionToken: string, code: string, now: number): string {
-  return tx(db, () => {
-    const s = pending(db, sessionToken, now);
-    const norm = String(code ?? '').replace(/\s/g, '');
-    const row = db.prepare('SELECT id FROM recovery_codes WHERE code_hash = ? AND used_at IS NULL').get(sha256(norm)) as { id: number } | undefined;
-    if (!row) throw new AuthError('bad_recovery', 'Код відновлення невірний або вже використаний', 401);
-    db.prepare('UPDATE recovery_codes SET used_at = ? WHERE id = ?').run(now, row.id);
-    log('recovery_code_used', { id: row.id });
-    return confirm(db, s, now);
-  });
+  db.prepare('INSERT INTO sessions(id_hash, device_hash, created_at, last_seen_at, user_agent, confirmed) VALUES (?,?,?,?,?,1)').run(sha256(sessionToken), sha256(deviceToken), o.now, o.now, o.userAgent.slice(0, 200));
+  db.prepare('UPDATE devices SET trusted_at = COALESCE(trusted_at, ?) WHERE id_hash = ?').run(o.now, sha256(deviceToken));
+  log('login_password_ok', {});
+  return { sessionToken, deviceToken, confirmed: true, codeSent: false };
 }
 
 export interface Session { idHash: string; deviceHash: string; createdAt: number }
