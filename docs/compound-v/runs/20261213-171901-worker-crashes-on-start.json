@@ -24,31 +24,34 @@
   "receipts": {
     "scope": {
       "acceptance_rev": null,
-      "at": "2026-12-13T17:19:44.068385+00:00",
+      "at": "2026-12-13T17:25:16.583576+00:00",
       "cmd": "scope",
       "duration_s": null,
-      "exit": 0,
+      "exit": 1,
       "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "64c79555645d1ddb4cef1c089939be230fdcf48924a38a26338b8d70b28781af",
-      "result": "pass",
+      "mac": "ab14517d820347d262a7db759606834196668c26818f1626962e324eacf6d0dd",
+      "result": "fail",
       "run": "20261213-171901-worker-crashes-on-start",
-      "snapshot": "018e3e8c153c1c612837bef679349ed7d56a9b55",
+      "snapshot": "c4385e7d1558a4d86d73749a80c6e20f7e18428d",
       "step": "scope",
-      "tail": "",
+      "tail": "docker-compose.yml\ntests/docs.test.ts",
       "tier": "light",
-      "violations": []
+      "violations": [
+        "docker-compose.yml",
+        "tests/docs.test.ts"
+      ]
     },
     "tests": {
       "acceptance_rev": null,
-      "at": "2026-12-13T17:19:43.933106+00:00",
+      "at": "2026-12-13T17:25:16.454443+00:00",
       "cmd": "bash scripts/n22.sh npm test",
-      "duration_s": 27.118,
+      "duration_s": 31.241,
       "exit": 0,
       "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
-      "mac": "a4d5e553d883be3f9c54d8b5a99c727e27a4e3d7f21fb4345b1da2579e2f7419",
+      "mac": "04f58a2bdd696ff8db72e29b7e46149d23bd61c1d5fc31cdbeedf524ad5a2804",
       "result": "pass",
       "run": "20261213-171901-worker-crashes-on-start",
-      "snapshot": "018e3e8c153c1c612837bef679349ed7d56a9b55",
+      "snapshot": "c4385e7d1558a4d86d73749a80c6e20f7e18428d",
       "step": "tests",
       "tail": "\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n....................\n.......\n",
       "tier": "light"
