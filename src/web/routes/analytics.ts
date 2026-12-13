@@ -49,7 +49,7 @@ export function registerAnalytics(app: FastifyInstance, ctx: Ctx) {
 <div class="stat"><span class="label">Замовлень</span><strong>${t.orders}</strong></div>
 <div class="stat"><span class="label">Середній чек</span><strong>${eur(t.avg)}</strong></div>
 <div class="stat"><span class="label">Продано, вага</span><strong>${kg(t.grams)}</strong></div></div>
-<div class="card pad lines">${moneyLine('Прибуток із замовлень', t.profit)}${moneyLine('Доставка і збори (онлайн-закупи)', -t.fees)}${moneyLine('Чистий прибуток', t.net, { total: true })}${moneyLine('Електрика духовки', t.oven)}${moneyLine('Непередбачені витрати', t.extra, { sub: 'у собівартості' })}</div>
+<div class="card pad lines">${moneyLine('Прибуток із замовлень', t.profit)}${moneyLine('Доставка і збори (онлайн-закупи)', -t.fees)}${moneyLine('Чистий прибуток', t.net, { total: true })}${moneyLine('Непередбачені витрати', t.extra, { sub: 'у собівартості' })}</div>
 ${t.estimated || t.incomplete ? html`<p class="small muted">${t.estimated ? `${t.estimated} замовлень ще не закрито — суми орієнтовні. ` : ''}${t.incomplete ? `${t.incomplete} без повних цін продуктів.` : ''}</p>` : ''}
 ${section('Виручка і собівартість, 6 місяців', barChart(a.byMonth.map((m) => ({ label: mLabel(m.month), a: m.revenue, b: m.cost })), 'Виручка', 'Собівартість'))}
 ${section('Прибуток на 1 кг', hbars([...a.cakes].filter((c) => c.grams).sort((x, z) => z.profitPerKg - x.profitPerKg).map((c) => ({ label: c.name, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
@@ -79,8 +79,7 @@ ${a.dormant.length ? section('Давно не замовляли', html`<ul clas
     } else {
       content = html`${section(`Кг на тиждень (норма ${a.normKg} кг)`, hbars(a.weeks.map((w) => ({ label: ukDayShort(w.from), v: w.grams, text: `${kg(w.grams)}${w.over ? ' ⚠' : ''}` }))))}
 ${section('Свята попереду', a.peaks.length ? html`<ul class="list small">${a.peaks.map((p) => html`<li class="row"><span class="grow">${p.name}</span><span>${ukDayShort(p.date)} · торік ${p.lastYear} зам.</span></li>`)}</ul>` : html`<p class="small muted">Найближчі 90 днів без свят.</p>`)}
-${section('Дні тижня × місяці', html`<div class="card pad scroll-x"><table class="table heat"><caption class="sr-only">Кількість замовлень за днями тижня і місяцями</caption><thead><tr><th></th>${a.heatMonths.map((m) => html`<th scope="col">${mLabel(m)}</th>`)}</tr></thead><tbody>${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((d, i) => html`<tr><th scope="row">${d}</th>${a.heat[i].map((n) => html`<td style="--h:${Math.min(1, n / 5)}">${n || ''}</td>`)}</tr>`)}</tbody></table></div>`)}
-${section('Електрика духовки', hbars(a.oven.map((o) => ({ label: mLabel(o.month), v: o.cents, text: eur(o.cents) }))))}`;
+${section('Дні тижня × місяці', html`<div class="card pad scroll-x"><table class="table heat"><caption class="sr-only">Кількість замовлень за днями тижня і місяцями</caption><thead><tr><th></th>${a.heatMonths.map((m) => html`<th scope="col">${mLabel(m)}</th>`)}</tr></thead><tbody>${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((d, i) => html`<tr><th scope="row">${d}</th>${a.heat[i].map((n) => html`<td style="--h:${Math.min(1, n / 5)}">${n || ''}</td>`)}</tr>`)}</tbody></table></div>`)}`;
     }
     const body = html`${topbar('Аналітика', { back: '/more', right: button('CSV', { href: `/analytics.csv?period=${period}`, sm: true }) })}
 <div class="seg" role="group" aria-label="Період">${[['month', 'Цей місяць'], ['prev', 'Минулий'], ['year', '12 місяців']].map(([k, l]) => html`<a href="/analytics?period=${k}&amp;tab=${tab}" class="${period === k ? 'on' : ''}">${l}</a>`)}</div>

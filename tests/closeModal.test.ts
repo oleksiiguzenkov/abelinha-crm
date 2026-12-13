@@ -206,7 +206,7 @@ test('migration_extra_cost_default', () => {
   // back to the schema before migration 14, then apply it
   db.exec('ALTER TABLE orders DROP COLUMN extra_cost_cents; ALTER TABLE bakes DROP COLUMN extra_cost_cents;');
   db.pragma('user_version = 13');
-  assert.equal(MIGRATIONS.length, 14);
+  assert.ok(MIGRATIONS.length >= 14);
   db.exec(MIGRATIONS[13]);
   const after = getOrder(db, a)!;
   assert.equal(after.extra_cost_cents, 0);

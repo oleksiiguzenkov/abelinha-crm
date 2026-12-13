@@ -147,9 +147,6 @@ ${section('Ціни', html`<div class="card pad stack">
 ${s.packaging.map((p, i) => html`<div class="grid2">${field({ name: `pack_label_${i}`, label: `Упаковка ${i + 1}: назва`, value: p.label, errors })}${field({ name: `pack_price_${i}`, label: 'Ціна для клієнта, €', value: (p.priceCents / 100).toFixed(2).replace('.', ','), errors, inputmode: 'decimal' })}</div>`)}
 <div class="grid2">${f('decorMinCents', 'Декор від, €', (s.decorMinCents / 100).toFixed(2).replace('.', ','))}${f('decorCostPct', 'Матеріали декору, % від ціни', s.decorCostPct)}</div>
 ${f('prepayPct', 'Передоплата, %', s.prepayPct)}</div>`)}
-${section('Духовка', html`<div class="card pad stack"><div class="grid2">${f('ovenPreheatKwh', 'Розігрів, кВт·год', String(s.ovenPreheatKwh).replace('.', ','))}${f('ovenKwhPerHour', 'Випікання, кВт·год за годину', String(s.ovenKwhPerHour).replace('.', ','))}</div>
-<div class="grid2">${f('tariffEurPerKwh', 'Тариф, € за кВт·год', String(s.tariffEurPerKwh).replace('.', ','))}</div>
-<p class="small muted">Лише для аналітики електрики: у ціну й собівартість замовлень духовка не входить.</p></div>`)}
 ${section('Нагадування', html`<div class="card pad stack"><div class="grid2">${f('weightPushTime', 'Питати вагу о', s.weightPushTime, { type: 'time', inputmode: undefined })}${f('morningTime', 'Ранкові нагадування о', s.morningTime, { type: 'time', inputmode: undefined })}</div>
 <label class="check"><input type="checkbox" name="remindToday" value="1" ${s.remindToday ? raw('checked') : ''}> «Сьогодні видача» зранку</label>
 <label class="check"><input type="checkbox" name="remindPrepay" value="1" ${s.remindPrepay ? raw('checked') : ''}> «Передоплата не надійшла» через добу</label>
@@ -178,7 +175,6 @@ ${button('Зберегти налаштування', { kind: 'primary', block: 
     const patch: Record<string, unknown> = {
       packaging: cur.packaging.map((p, i) => ({ label: (b[`pack_label_${i}`] ?? p.label).trim(), priceCents: cents(`pack_price_${i}`) ?? p.priceCents, costCents: p.costCents })),
       decorMinCents: cents('decorMinCents'), decorCostPct: num('decorCostPct'), prepayPct: num('prepayPct'),
-      ovenPreheatKwh: num('ovenPreheatKwh'), ovenKwhPerHour: num('ovenKwhPerHour'), tariffEurPerKwh: num('tariffEurPerKwh'), ovenClientMultiplier: num('ovenClientMultiplier'),
       weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
       weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), mergeHintBelowG: kgToG('mergeHintBelowG'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
       modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'), jevThreshold: num('jevThreshold'), jevUsdPerMTok: num('jevUsdPerMTok'),
@@ -413,8 +409,8 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
 }
 
 const LABELS: Record<string, string> = {
-  packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата', ovenPreheatKwh: 'Розігрів', ovenKwhPerHour: 'Випікання',
-  tariffEurPerKwh: 'Тариф', ovenClientMultiplier: 'Робота духовки', weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
+  packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата',
+  weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
   staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', mergeHintBelowG: 'Підказка обʼєднати', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
   waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR', jevThreshold: 'Поріг Jev', jevUsdPerMTok: 'Jev: $ за 1 млн токенів',
 };

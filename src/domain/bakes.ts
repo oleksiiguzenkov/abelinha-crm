@@ -1,4 +1,4 @@
-// Bakes ("Випічка", spec §3.31): the physical cake that carries recipe, cost, shopping, oven time and the weigh-in.
+// Bakes ("Випічка", spec §3.31): the physical cake that carries recipe, cost, shopping and the weigh-in.
 // An order is a client line on a bake. createOrder() makes a one-line bake; this file merges real orders into one cake.
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
@@ -40,7 +40,7 @@ function orderEvent(db: DB, orderId: number, at: number, kind: string, text: str
 
 export interface BakeSummary {
   bake: Bake; lines: Order[]; quote: Quote; costCents: number; containersCents: number; revenueCents: number; profitCents: number; paidCents: number;
-  /** order id → its share of the bake's product and oven cost, by ordered weight; the shares add up exactly to that cost */
+  /** order id → its share of the bake's product cost, by ordered weight; the shares add up exactly to that cost */
   shares: Map<number, number>;
   /** the cake's unexpected costs (in costCents) and each order's part of them, by ordered weight */
   extraCents: number; extraShares: Map<number, number>;
@@ -60,7 +60,7 @@ export function splitByWeight(total: number, parts: { id: number; grams: number 
   return out;
 }
 
-/** Cost once per bake (A111): products and oven on the bake weight, split between the orders by weight; revenue = sum of lines. */
+/** Cost once per bake (A111): products on the bake weight, split between the orders by weight; revenue = sum of lines. */
 export function bakeSummary(db: DB, b: Bake, settings?: Settings): BakeSummary {
   const s = settings ?? getSettings(db);
   const lines = bakeLines(db, b.id);
@@ -91,10 +91,10 @@ function lineRevenue(db: DB, o: Order, s: Settings): number {
   if (o.status === 'cancelled') return o.prepaid_cents - (o.refund_cents ?? 0);
   return orderQuote(db, o, s).priceCents;
 }
-/** Products + oven for the bake weight, no client price. */
+/** Products for the bake weight, no client price. */
 export function bakeOnlyQuote(db: DB, b: Bake, s: Settings, weightG?: number): Quote {
   return quote({ unit: b.unit, weightG: weightG ?? b.real_weight_g ?? b.weight_g, qty: b.qty, unitPriceCents: 0, packagingCents: 0, packagingCostCents: 0,
-    decorCents: 0, decorCostCents: 0, ovenMinutes: b.oven_minutes, recipe: loadRecipe(db, b.cake_id), settings: s });
+    decorCents: 0, decorCostCents: 0, recipe: loadRecipe(db, b.cake_id), settings: s });
 }
 
 function checkBakeWeight(g: unknown, field = 'weight'): number {

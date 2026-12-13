@@ -1,0 +1,42 @@
+{
+  "snapshot": "54d4eafa220cb1416d4c4e009bb20c669bf41a89",
+  "summary": "Partly meets the request. The pack field is gone, a unit change saves with no question and clears the price, and the stale-form and same-unit guards hold. But the next receipt brings back the per-unit explosion because pack_qty is left over from the old unit (120 ml costs 190,80 €), and the same product on two rows showing different units is accepted when one of the rows is unchanged. No-ship until F1 is fixed.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app, the change adds no public create or lookup route",
+    "4",
+    "5 skipped: no config or startup change in this diff",
+    "6 skipped: no auth or session change in this diff",
+    "7 skipped: no personal data touched",
+    "8",
+    "9 skipped: single-owner app with no second user (checklist); an anonymous POST was refused with 403"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "After a unit change the next receipt sets a price against the old unit's pack_qty, so the wrong cost comes back (190,80 € for 120 ml)",
+      "evidence": "src/web/routes/catalog.ts:233 clears only price_cents on a unit change and keeps pack_qty (1, meaning 1 pcs). src/domain/receipts.ts:147-172 (normalisePrice/applyReceipt) then writes the receipt price per that stale pack_qty. Probe: cream pcs pack 1 at 1,59 € is changed to ml on the recipe row, giving «Немає ціни». After one receipt line for it (no pack, or unit pcs), price_cents is 159 and pack_qty is 1, and the recipe view shows «Продукти 190,80 €» for 120 ml. The code comment says the cost shows «Немає ціни» 'until the next receipt', but that next receipt brings back exactly the wrong number the request wanted gone.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-6 && bash scripts/n22.sh node --test --import tsx .review-probes/probe2.test.ts 2>&1 | grep PROBE",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 233,
+      "line_end": 233,
+      "confidence": 0.9,
+      "recommendation": "When the row changes the unit, also reset pack_qty to a neutral value for the new unit, or mark the product as needing a pack size so that receipts write price history only and do not set price_cents, until the pack is set on the product page. Add a test: unit change, then applyReceipt, then the cost is still «Немає ціни» or correct."
+    },
+    {
+      "id": "F2",
+      "severity": "high",
+      "title": "The same product on two rows with different units is accepted when one of the rows is untouched",
+      "evidence": "src/web/routes/catalog.ts:229 skips untouched rows (unit equals unit_orig) before the two-rows check at :231, so only changed rows are compared. Probe: rows [cream ml (orig pcs), cream pcs (orig pcs)] give 303. The product becomes ml, and row 2's qty '2' (meant as 2 pieces) is now read as 2 ml. The request says 'the same product on two rows with different units is refused'. The acceptance test only covers two rows that both changed.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-6 && bash scripts/n22.sh node --test --import tsx --test-name-pattern='^H' .review-probes/probe.test.ts 2>&1 | grep PROBE",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 226,
+      "line_end": 232,
+      "confidence": 0.85,
+      "recommendation": "Compare the submitted units of every row for the same product, untouched rows included, and refuse with the existing «у двох рядках з різними одиницями» message when they differ. Add that case to recipe_row_unit_changes_product."
+    }
+  ]
+}

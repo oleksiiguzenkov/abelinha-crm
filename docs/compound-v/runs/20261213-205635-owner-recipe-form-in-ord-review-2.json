@@ -1,0 +1,22 @@
+{
+  "snapshot": "e01c5e7925594aeb0681dcbb983c19e91a45c3b2",
+  "summary": "Round 2: F2 is accepted by design and the notice now appears on the recipe edit page. F1 is only half fixed: saving straight away no longer turns eggs into grams, but the no-JS «add row» path named in F1's evidence (A2) still does. The re-render shows «г» selected with unit_orig 'pcs', so the next save converts eggs to g/1000 and clears their price. Not ready to ship until that path is closed.",
+  "coverage": [
+    "F1",
+    "F2"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "No-JS: after «add row», a piece product picked on an empty row is still converted to grams with its price cleared",
+      "evidence": "src/web/routes/catalog.ts:169 falls back to chosen.unit ('pcs') when the submitted unit_orig is '', while line 168 keeps the submitted unit 'g'. The addrow re-render therefore carries unit=g with unit_orig=pcs, and the save guard at line 239-242 reads that as a change the owner made. Probe .review-probes/r2.test.ts: F1-A (direct save) gives 303 and eggs unchanged {pcs,10,299} (fixed). F1-A2: addrow re-render u-0 selected 'g', orig 'pcs'; saving that form gives 303 and eggs become {g,1000,null}. Regressions: eggs with ml on an empty row stay unchanged; a «1 шт» product with g converts (intended); an explicit JS-style pcs->g change converts (intended). The new test (tests/recipeForm.test.ts:328-330) covers only the direct save, not the addrow round trip.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-7b && bash scripts/n22.sh node --test --import tsx --test-reporter=spec .review-probes/r2.test.ts 2>&1 | grep 'F1-A2'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 168,
+      "line_end": 169,
+      "confidence": 0.9,
+      "recommendation": "On a re-render, keep an empty submitted unit_orig empty: fall back to chosen.unit only when r.orig is undefined. Alternatively, when r.orig is '' and the submitted unit is not defaultUnit(product), render the product's own unit. Extend the F1 regression test with an addrow-then-save round trip."
+    }
+  ]
+}

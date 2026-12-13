@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { quote, loadRecipe, ovenSurchargeCents, OVEN_SURCHARGE_TO_CLIENT } from '../src/domain/pricing.ts';
+import { quote, loadRecipe } from '../src/domain/pricing.ts';
 import { getSettings, DEFAULTS } from '../src/domain/settings.ts';
 import { freshDb, withNapoleonRecipe, cakeId } from './helpers.ts';
 import { saveRecipe } from '../src/domain/catalog.ts';
@@ -9,8 +9,8 @@ test('price_weight_cake', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 400, packagingCostCents: 140, decorCents: 2000, recipe: loadRecipe(db, cake), settings: getSettings(db) });
   assert.equal(q.baseCents, 7000);
-  // no «Духовка» surcharge on the client price any more (owner, 2026-12-11)
-  assert.equal(q.ovenClientCents, 0);
+  // no oven anywhere (owner, 2026-12-13)
+  assert.equal('ovenClientCents' in q, false);
   assert.equal(q.priceCents, 7000 + 400 + 2000);
 });
 
@@ -27,8 +27,7 @@ test('cost_components', () => {
   // butter 600 g of 250 g @ 2,49 = 5,98; cream 600 ml of 200 ml @ 1,19 = 3,57; eggs 10 of 10 @ 2,74
   assert.deepEqual(q.ingredients.map((i) => i.costCents), [598, 357, 274]);
   assert.equal(q.decorCostCents, 600); // 30% of 20 €
-  assert.equal(q.ovenCostCents, 35); // electricity estimate (analytics only)
-  assert.equal(q.costCents, 598 + 357 + 274 + 140 + 600, 'no oven electricity in cost');
+  assert.equal(q.costCents, 598 + 357 + 274 + 140 + 600, 'no oven in cost');
   assert.equal(q.costIncomplete, false);
   assert.equal(q.profitCents, 9400 - q.costCents);
   const edited = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 400, packagingCostCents: 140, decorCents: 2000, decorCostCents: 250, recipe: loadRecipe(db, cake), settings: getSettings(db) });
@@ -47,37 +46,12 @@ test('cost_incomplete_when_price_missing', () => {
   assert.equal(none.costIncomplete, true);
 });
 
-test('oven_linear_in_weight', () => {
-  const db = freshDb(); const c = cakeId(db, 'medovyk-chay');
-  saveRecipe(db, c, { summary: '', bakeMinPerUnit: 60, assemblyMinPerUnit: 0, steps: [], items: [] }, { manual: true });
-  const s = getSettings(db);
-  const q1 = quote({ unit: 'kg', weightG: 1000, unitPriceCents: 3300, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, c), settings: s });
-  const q2 = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3300, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, c), settings: s });
-  assert.equal(q1.ovenMinutes, 60); assert.equal(q2.ovenMinutes, 120);
-  assert.equal(q1.ovenCostCents, Math.round((0.3 + 1 * 0.9) * 0.207 * 100));
-  assert.equal(q2.ovenCostCents, Math.round((0.3 + 2 * 0.9) * 0.207 * 100));
-});
-
-test('oven_override', () => {
-  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 0, packagingCostCents: 0, decorCents: 0, ovenMinutes: 30, recipe: loadRecipe(db, cake), settings: getSettings(db) });
-  assert.equal(q.ovenMinutes, 30);
-  assert.equal(q.ovenCostCents, Math.round((0.3 + 0.5 * 0.9) * 0.207 * 100));
-});
-
 test('prepayment_half', () => {
-  const q = quote({ unit: 'kg', weightG: 1500, unitPriceCents: 3300, packagingCents: 200, packagingCostCents: 0, decorCents: 0, ovenMinutes: 0, recipe: null, settings: DEFAULTS });
+  const q = quote({ unit: 'kg', weightG: 1500, unitPriceCents: 3300, packagingCents: 200, packagingCostCents: 0, decorCents: 0, recipe: null, settings: DEFAULTS });
   assert.equal(q.priceCents, 5150);
   assert.equal(q.prepayCents, 2575);
-  const odd = quote({ unit: 'kg', weightG: 1000, unitPriceCents: 3301, packagingCents: 0, packagingCostCents: 0, decorCents: 0, ovenMinutes: 0, recipe: null, settings: DEFAULTS });
+  const odd = quote({ unit: 'kg', weightG: 1000, unitPriceCents: 3301, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: null, settings: DEFAULTS });
   assert.equal(odd.prepayCents, 1651); // 16,505 rounds half up
-});
-
-test('oven_surcharge_switch', () => {
-  const s = getSettings(freshDb());
-  assert.equal(OVEN_SURCHARGE_TO_CLIENT, false);
-  assert.equal(ovenSurchargeCents(35, s), 0);
-  assert.equal(ovenSurchargeCents(35, { ...s, ovenClientMultiplier: 2 }, true), 70, 'switching it back on restores the surcharge');
 });
 
 test('packaging_price_passes_to_cost', () => {
@@ -88,4 +62,15 @@ test('packaging_price_passes_to_cost', () => {
   assert.equal(box.priceCents - none.priceCents, 450);
   assert.equal(box.costCents - none.costCents, 450);
   assert.equal(box.packagingCents, 450);
+});
+
+test('no_oven_anywhere', () => {
+  // owner 2026-12-13: «Убери полностью все, что связано с духовкой. Не будем ее учитывать»
+  const db = freshDb(); const c = cakeId(db, 'medovyk-chay');
+  saveRecipe(db, c, { summary: '', bakeMinPerUnit: 60, assemblyMinPerUnit: 10, steps: [], items: [] }, { manual: true });
+  const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3300, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, c), settings: getSettings(db) });
+  assert.equal(q.priceCents, 6600);
+  assert.equal(q.workMinutes, 20, 'work time is assembly only, no oven minutes');
+  assert.deepEqual(Object.keys(q).filter((k) => /oven/i.test(k)), []);
+  assert.deepEqual(Object.keys(getSettings(db)).filter((k) => /oven|tariff/i.test(k)), []);
 });

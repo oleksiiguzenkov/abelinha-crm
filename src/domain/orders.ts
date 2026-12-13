@@ -65,7 +65,6 @@ export interface OrderInput {
   decorLabel?: string;
   decorCents?: number;
   decorCostCents?: number | null;
-  ovenMinutes?: number | null;
   dueDate: string;
   dueTime: string;
   clientId?: number | null;
@@ -107,7 +106,6 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   }
   const pack = i.packagingCents ?? 0;
   if (!Number.isInteger(pack) || pack < 0 || pack > 100000) throw new DomainError('packaging', 'Перевірте суму упаковки', 400, 'packaging');
-  if (i.ovenMinutes !== undefined && i.ovenMinutes !== null && (!(i.ovenMinutes >= 0) || i.ovenMinutes > 1440)) throw new DomainError('oven', 'Час духовки від 0 до 1440 хв', 400, 'ovenMinutes');
   if (!isValidDate(i.dueDate)) throw new DomainError('date', 'Вкажіть дату видачі', 400, 'dueDate');
   // on create, and on an update that moves the date; an unchanged old date stays allowed
   if ((ctx.creating || i.dueDate !== ctx.currentDueDate) && daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date_past', 'Дата видачі вже минула', 400, 'dueDate');
@@ -139,7 +137,7 @@ export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weight
   return withPrepay(o, quote({
     unit: o.unit, weightG: opts.weightG ?? o.real_weight_g ?? o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents,
     packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents, decorCents: o.decor_cents,
-    decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe: loadRecipe(db, o.cake_id), settings: s,
+    decorCostCents: o.decor_cost_cents, recipe: loadRecipe(db, o.cake_id), settings: s,
   }));
 }
 
@@ -157,14 +155,14 @@ export function weightPriceCents(grams: number, kgPriceCents: number): number {
   return Math.round((grams * kgPriceCents) / 1000);
 }
 
-/** A client line on a merged bake (A111): its own price; product and oven cost belong to the bake. */
+/** A client line on a merged bake (A111): its own price; product cost belongs to the bake. */
 export function lineQuote(o: Order, s: Settings, recipe: Recipe | null): Quote {
   const q = quote({
     unit: o.unit, weightG: o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents, packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents,
-    decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, ovenMinutes: o.oven_minutes, ovenSurcharge: o.oven_surcharge === 1 || undefined, recipe, settings: s,
+    decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents, recipe, settings: s,
   });
   const own = o.packaging_cost_cents + (q.decorCostCents ?? 0);
-  return { ...withPrepay(o, q), ovenCostCents: 0, ovenKwh: 0, ingredients: [], ingredientsCents: 0, costCents: own, costIncomplete: false, missing: [],
+  return { ...withPrepay(o, q), ingredients: [], ingredientsCents: 0, costCents: own, costIncomplete: false, missing: [],
     profitCents: q.priceCents - own, marginPct: q.priceCents ? ((q.priceCents - own) * 100) / q.priceCents : 0, workMinutes: 0 };
 }
 
@@ -176,7 +174,7 @@ export function previewQuote(db: DB, i: OrderInput, settings?: Settings): Quote 
   return quote({
     unit: cake.unit, weightG: i.weightG, qty: i.qty, unitPriceCents: cake.price_cents,
     packagingCents: i.packagingCents ?? 0, packagingCostCents: packagingCost(s, i), decorCents: i.decorCents ?? 0,
-    decorCostCents: i.decorCostCents ?? null, ovenMinutes: i.ovenMinutes ?? null, recipe: loadRecipe(db, cake.id), settings: s,
+    decorCostCents: i.decorCostCents ?? null, recipe: loadRecipe(db, cake.id), settings: s,
   });
 }
 
@@ -216,7 +214,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
     const decorCost = i.decorCostCents ?? Math.round(((i.decorCents ?? 0) * s.decorCostPct) / 100);
     const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, created_at, updated_at)
       VALUES (?,?,?,'single',?,?,?,?,?,?,?)`).run(cake.id, cake.name, cake.unit, cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null,
-      i.dueDate, i.dueTime, i.ovenMinutes ?? null, ctx.now, ctx.now).lastInsertRowid);
+      i.dueDate, i.dueTime, null, ctx.now, ctx.now).lastInsertRowid);
     const r = db.prepare(`INSERT INTO orders(client_id, chat_id, channel, cake_id, cake_name, cake_photo, unit, weight_g, qty, unit_price_cents,
         packaging_label, packaging_cents, packaging_cost_cents, decor_label, decor_cents, decor_cost_cents, oven_minutes, due_date, due_time,
         recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id)
@@ -224,7 +222,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       clientId, i.chatId ?? null, channel, cake.id, cake.name, cakePhoto(cake.photo_url), cake.unit,
       cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, cake.price_cents,
       cleanText(i.packagingLabel, 60, 'packagingLabel'), i.packagingCents ?? 0, packagingCost(s, i), cleanText(i.decorLabel, 200, 'decorLabel'),
-      i.decorCents ?? 0, decorCost, i.ovenMinutes ?? null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
+      i.decorCents ?? 0, decorCost, null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
       cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
       bakeId);
     const id = Number(r.lastInsertRowid);
@@ -239,13 +237,13 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
   });
 }
 
-const EDITABLE: (keyof OrderInput)[] = ['cakeId', 'weightG', 'qty', 'packagingLabel', 'packagingCents', 'packagingCostCents', 'decorLabel', 'decorCents', 'decorCostCents', 'ovenMinutes', 'dueDate', 'dueTime', 'recipient', 'notes'];
+const EDITABLE: (keyof OrderInput)[] = ['cakeId', 'weightG', 'qty', 'packagingLabel', 'packagingCents', 'packagingCostCents', 'decorLabel', 'decorCents', 'decorCostCents', 'dueDate', 'dueTime', 'recipient', 'notes'];
 
 export function orderToInput(o: Order): OrderInput {
   return {
     cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents,
     packagingCostCents: o.packaging_cost_cents, decorLabel: o.decor_label, decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents,
-    ovenMinutes: o.oven_minutes, dueDate: o.due_date, dueTime: o.due_time, recipient: o.recipient, notes: o.notes, clientId: o.client_id, chatId: o.chat_id,
+    dueDate: o.due_date, dueTime: o.due_time, recipient: o.recipient, notes: o.notes, clientId: o.client_id, chatId: o.chat_id,
   };
 }
 
@@ -289,7 +287,7 @@ function extrasCost(s: Settings, next: OrderInput, patch: Partial<OrderInput>): 
   };
 }
 
-/** The quote an edit would save (live price block on the edit form): the order's own unit price and oven minutes unless changed. */
+/** The quote an edit would save (live price block on the edit form): the order's own unit price unless changed. */
 export function previewEditQuote(db: DB, o: Order, patch: Partial<OrderInput>, settings?: Settings): Quote {
   const s = settings ?? getSettings(db);
   const next = mergePatch(o, patch);
@@ -301,7 +299,6 @@ export function previewEditQuote(db: DB, o: Order, patch: Partial<OrderInput>, s
     ...o, cake_id: cake.id, unit: cake.unit, unit_price_cents: cakeChanged ? cake.price_cents : o.unit_price_cents,
     weight_g: cake.unit === 'kg' ? next.weightG ?? null : null, qty: cake.unit === 'piece' ? next.qty ?? null : null,
     packaging_cents: next.packagingCents ?? 0, packaging_cost_cents: packCost, decor_cents: next.decorCents ?? 0, decor_cost_cents: decorCost,
-    oven_minutes: next.ovenMinutes ?? null,
   }, s);
 }
 
@@ -328,7 +325,7 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
       cakeChanged ? cake.price_cents : o.unit_price_cents, cake.unit === 'kg' ? next.weightG : null, cake.unit === 'piece' ? next.qty : null,
       cleanText(next.packagingLabel, 60, 'packagingLabel'), next.packagingCents ?? 0,
       packCost,
-      cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, next.ovenMinutes ?? null, next.dueDate, next.dueTime,
+      cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, null, next.dueDate, next.dueTime,
       cleanText(next.recipient, 120, 'recipient'), cleanText(next.notes, 2000, 'notes')], ctx.now);
     event(db, id, ctx.now, 'changed', ctx.reason ?? 'змінено вручну.', before, after);
     syncBake(db, mustOrder(db, id), o, ctx.now);

@@ -49,7 +49,7 @@ test('tabs_payloads', () => {
   mk(db, cake, 1000, '2026-12-14');
   for (const p of ['month', 'prev', 'year'] as const) {
     const a = analytics(db, p, TODAY);
-    for (const k of ['totals', 'byMonth', 'cakes', 'chans', 'clients', 'funnel', 'heat', 'peaks', 'forecast', 'weeks', 'structure', 'changes', 'hints', 'weight', 'buckets', 'shares', 'oven']) {
+    for (const k of ['totals', 'byMonth', 'cakes', 'chans', 'clients', 'funnel', 'heat', 'peaks', 'forecast', 'weeks', 'structure', 'changes', 'hints', 'weight', 'buckets', 'shares']) {
       assert.ok(k in a, `${p}: ${k}`);
     }
     assert.deepEqual(a.chans.map((c) => c.channel), [...channels().map((c) => c.id), 'manual']);
@@ -94,12 +94,11 @@ test('profit_per_hour', () => {
   const id = mk(db, cake, 1000, '2026-12-14');
   closeOrder(db, id, { realWeightG: 1000, method: 'cash' }, getOrder(db, id)!.version, ctx);
   const q = orderQuote(db, getOrder(db, id)!);
-  assert.ok(Math.abs(q.workMinutes - 76.6667) < 0.01);
+  assert.equal(q.workMinutes, 30, 'assembly only, no oven');
   const row = analytics(db, 'month', TODAY).cakes.find((c) => c.cakeId === cake)!;
   assert.equal(row.profitPerHour, Math.round(((q.priceCents - q.costCents) * 60) / q.workMinutes));
   assert.equal(row.profitPerKg, q.priceCents - q.costCents);
-  const elec = analytics(db, 'month', TODAY).oven.at(-1)!;
-  assert.equal(elec.cents, q.ovenCostCents);
+  assert.equal('oven' in analytics(db, 'month', TODAY), false, 'no oven electricity chart');
 });
 
 test('same_name_two_clients', () => {

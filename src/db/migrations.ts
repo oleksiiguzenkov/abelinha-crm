@@ -239,4 +239,16 @@ DROP TABLE cooking_ticks;
 ALTER TABLE orders ADD COLUMN extra_cost_cents INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE bakes ADD COLUMN extra_cost_cents INTEGER NOT NULL DEFAULT 0;
 `,
+  /* 15: grams by default in the recipe (owner, 2026-12-13) only for products whose unit was guessed: a receipt line with no
+     unit created them as «1 шт». A unit the owner chose (product page, recipe row) clears it. Existing «1 шт» products that
+     came from a receipt are marked guessed. */ `
+ALTER TABLE products ADD COLUMN unit_guessed INTEGER NOT NULL DEFAULT 0;
+UPDATE products SET unit_guessed = 1 WHERE base_unit = 'pcs' AND pack_qty = 1 AND EXISTS (SELECT 1 FROM product_names n WHERE n.product_id = products.id);
+`,
+  /* 16: no oven anywhere (owner, 2026-12-13: «Убери полностью все, что связано с духовкой. Не будем ее учитывать»). The
+     oven_minutes / oven_surcharge columns stay unused (no orders existed yet); the oven settings go. */ `
+DELETE FROM settings WHERE key IN ('ovenPreheatKwh', 'ovenKwhPerHour', 'tariffEurPerKwh', 'ovenClientMultiplier');
+UPDATE orders SET oven_surcharge = 0, oven_minutes = NULL;
+UPDATE bakes SET oven_minutes = NULL;
+`,
 ];

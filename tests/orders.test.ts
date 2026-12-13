@@ -171,20 +171,19 @@ test('closed_order_keeps_snapshot', () => {
   const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
   closeOrder(db, id, { realWeightG: 2000, method: 'cash' }, 1, ctx);
   const snap = JSON.parse(getOrder(db, id)!.snapshot!).quote;
-  snap.costCents += 35; snap.ovenClientCents = 35; // a snapshot stored when the oven still counted
+  snap.costCents += 35; // a closed order keeps its stored snapshot
   db.prepare('UPDATE orders SET snapshot = ? WHERE id = ?').run(JSON.stringify({ quote: snap }), id);
   const q = orderQuote(db, getOrder(db, id)!);
-  assert.deepEqual([q.costCents, q.ovenClientCents], [snap.costCents, 35]);
+  assert.equal(q.costCents, snap.costCents);
 });
 
 test('edit_quote_uses_stored_order', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00', ovenMinutes: 90 }, ctx).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
   db.prepare('UPDATE orders SET unit_price_cents = 3000 WHERE id = ?').run(id); // catalogue price is 35 €/kg
   const o = getOrder(db, id)!;
   const q = previewEditQuote(db, o, { cakeId: cake, weightG: 1000 });
   assert.equal(q.baseCents, 3000);
-  assert.equal(q.ovenMinutes, 90);
   assert.equal(previewQuote(db, { cakeId: cake, weightG: 1000, dueDate: '', dueTime: '' }).baseCents, 3500);
 });
 
@@ -210,31 +209,6 @@ test('update_refuses_past_date_when_changed', () => {
   assert.throws(() => updateOrder(db, id, { dueDate: '2026-12-10' }, o1.version, ctx), (e: DomainError) => e.code === 'date_past' && e.message === 'Дата видачі вже минула');
   assert.equal(getOrder(db, id)!.due_date, '2026-12-05', 'nothing saved');
   assert.equal(updateOrder(db, id, { dueDate: TODAY }, o1.version, ctx).due_date, TODAY, 'today is allowed');
-});
-
-test('open_order_keeps_old_surcharge', () => {
-  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const mk = () => createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00', ovenMinutes: 90 }, ctx).id;
-  const old = mk(); const fresh = mk(); const closed = mk(); const cancelled = mk();
-  closeOrder(db, closed, { realWeightG: 2000, method: 'cash' }, 1, ctx);
-  cancelOrder(db, cancelled, { kind: 'keep' }, 1, ctx);
-  // migration 9 marks the orders still open at the cut-over
-  db.prepare('UPDATE orders SET oven_surcharge = 0').run();
-  db.exec(MIGRATIONS[8].split('\n').filter((l) => l.startsWith('UPDATE')).join('\n'));
-  const flag = (id: number) => getOrder(db, id)!.oven_surcharge;
-  assert.deepEqual([flag(old), flag(closed), flag(cancelled)], [1, 0, 0]);
-  db.prepare('UPDATE orders SET oven_surcharge = 0 WHERE id = ?').run(fresh); // created after the change
-  const qOld = orderQuote(db, getOrder(db, old)!); const qNew = orderQuote(db, getOrder(db, fresh)!);
-  assert.ok(qOld.ovenClientCents > 0, 'the old open order keeps «Духовка»');
-  assert.equal(qOld.priceCents, qNew.priceCents + qOld.ovenClientCents);
-  assert.equal(qNew.ovenClientCents, 0);
-  assert.equal(qOld.costCents, qNew.costCents, 'oven electricity in neither cost');
-  // a new order is created without the surcharge; the old one keeps it through edit and close
-  assert.equal(getOrder(db, createOrder(db, base(db), ctx).id)!.oven_surcharge, 0);
-  updateOrder(db, old, { weightG: 2500 }, getOrder(db, old)!.version, ctx);
-  assert.ok(orderQuote(db, getOrder(db, old)!).ovenClientCents > 0);
-  const c = closeOrder(db, old, { realWeightG: 2500, method: 'cash' }, getOrder(db, old)!.version, ctx);
-  assert.ok(JSON.parse(c.snapshot!).quote.ovenClientCents > 0, 'closing freezes the price that was quoted');
 });
 
 test('weight_cap_and_messages', () => {

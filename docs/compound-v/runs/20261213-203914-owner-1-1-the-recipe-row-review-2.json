@@ -1,0 +1,35 @@
+{
+  "snapshot": "7f71de1ea0ee27d1e8a47b3c1887e53f68721b66",
+  "summary": "Round 2: F1 and F2 are both fixed, and regression tests for them are in the tree. Do not ship yet: the grams-default follow-up breaks the request's 'untouched row never changes the product' guard. If a saved recipe has a «1 шт» product, the edit form now opens that row on г while unit_orig stays pcs, so saving the recipe untouched turns the product into grams, wipes its price and reads «2 шт» as «2 г».",
+  "coverage": [
+    "F1",
+    "F2",
+    "grams-default follow-up (G probe)"
+  ],
+  "findings": [
+    {
+      "id": "F3",
+      "severity": "high",
+      "title": "Saving an existing recipe without touching it converts every «1 шт» product (pack 1) to grams, clears its price and reads its quantity as grams",
+      "evidence": "src/web/routes/catalog.ts:160 defaultUnit() returns 'g' for pcs/pack 1. At :165 an existing row with no posted unit is shown with unitDefault ('g'), but at :167 unit_orig is set to the product's real unit ('pcs'). On save, :236 sees unit 'g' that matches neither orig nor base_unit, so :241 rewrites the product to g, pack 1000, price null. Probe G: the Napoleon recipe has Ваніль (pcs, pack 1, 1,99 €) at qty 2. The edit form row shows [selected g, orig pcs]. After posting the form exactly as rendered: 303, vanilla becomes {base_unit:'g', pack_qty:1000, price_cents:null}, the view shows «Ваніль 2 г» and «Немає ціни», and Продукти drops from 8,34 € to 4,36 €. This changes a shared product (and every other recipe that uses it) from a row the owner never touched, which is the guard the request says stays. The follow-up only asked for grams on empty rows and when a product is first picked, not for rewriting rows that are already saved.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-6b && bash scripts/n22.sh node --test --import tsx --test-name-pattern='^G' .review-probes/probe3.test.ts 2>&1 | grep PROBE",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 160,
+      "line_end": 167,
+      "confidence": 0.9,
+      "recommendation": "Use unitDefault only for an empty row or a product picked just now (in app.js, when the picker changes). A row loaded from a saved recipe must render with the product's stored base_unit, so the selected unit equals unit_orig. Add a test that GETs the edit form for a recipe with a pcs/pack 1 product, posts it unchanged, and asserts the product row is unchanged."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "After a unit change, a receipt line with no pack size is stored as the price of the new 1000 g/ml pack, so the cost comes out too low (0,19 € for 120 ml of a 1,59 € 200 ml cream)",
+      "evidence": "Round-1 probe2: after the unit change the product is {ml, 1000, null}. One receipt line at 1,59 € with packQty null gives price_cents 159 against pack 1000, and the view shows «Продукти 0,19 €» where the true cost is about 0,95 €. The fix note says this no-pack path deliberately keeps the old behaviour, and the number is now too low instead of the round-1 190,80 €, so this is low. A receipt line with pack 200 ml normalises correctly (7,95 €/l, Продукти 0,95 €).",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-6b && bash scripts/n22.sh node --test --import tsx .review-probes/probe2.test.ts 2>&1 | grep PROBE",
+      "file": "src/domain/receipts.ts",
+      "line_start": 147,
+      "line_end": 172,
+      "confidence": 0.7,
+      "recommendation": "When a receipt line has no pack and the product's price is null after a unit change, leave the price unset (or flag the line for a pack size) instead of storing the raw price against the placeholder 1000 pack."
+    }
+  ]
+}

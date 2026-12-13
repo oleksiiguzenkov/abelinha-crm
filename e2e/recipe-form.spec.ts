@@ -228,9 +228,10 @@ test('design shots', async ({ page }) => {
 });
 
 test('unit is chosen right on the row', async ({ page }) => {
-  // owner 2026-12-13: «А нельзя прямо тут выбирать единицу?»
+  // owner 2026-12-13: «А нельзя прямо тут выбирать единицу?» and «нахуя упаковка в рецепте?» — unit only, nothing else
   const url = await cakeEdit(page, 2);
   await page.goto(url);
+  await expect(rows(page).nth(0).getByLabel('Одиниця 1')).toHaveValue('g'); // grams by default, not pieces
   await combo(page, 0).fill('яйця');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
@@ -238,23 +239,55 @@ test('unit is chosen right on the row', async ({ page }) => {
   await row.locator('input[name=qty]').fill('4');
   const unit = row.getByLabel('Одиниця 1');
   await expect(unit).toHaveValue('pcs');
-  const pack = row.getByLabel('Упаковка 1');
-  await expect(pack).toBeHidden();
+  await expect(row.locator('input[name=pack]')).toHaveCount(0);
   await unit.selectOption('g');
-  await expect(pack).toBeVisible();
-  await expect(pack).toHaveAttribute('placeholder', 'уп., г');
-  await unit.selectOption('pcs');
-  await expect(pack).toBeHidden();
-  await unit.selectOption('g');
-  await pack.fill('600');
   await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
   await expect(page).toHaveURL(/t=saved/);
   await expect(page.locator('ul.shop > li').first()).toContainText('4 г');
+  await expect(page.locator('main')).toContainText('Немає ціни');
   await page.goto(url);
   await expect(rows(page).nth(0).getByLabel('Одиниця 1')).toHaveValue('g');
-  await expect(rows(page).nth(0).getByLabel('Упаковка 1')).toBeHidden();
-  // put eggs back as pieces for the other specs
+  // put eggs back as pieces with their price for the other specs
   await rows(page).nth(0).getByLabel('Одиниця 1').selectOption('pcs');
-  await rows(page).nth(0).getByLabel('Упаковка 1').fill('10');
   await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
+  await page.goto('/prices');
+  await page.locator('a.row', { hasText: 'Яйця L' }).click();
+  await page.getByLabel(/^Упаковка/).fill('10');
+  await page.getByLabel('Ціна упаковки, €').fill('2,74');
+  await page.getByRole('button', { name: 'Зберегти' }).click();
+});
+
+test('a guessed «1 шт» product picked now is offered in grams; a unit set by hand and saved rows keep theirs', async ({ page }) => {
+  // owner 2026-12-13: «В селекторе должны быть граммы по умолчанию, а не штуки»; reviews: an untouched save changes nothing,
+  // and a product set to шт on purpose is not offered in grams again
+  await page.goto('/prices/new');
+  await page.getByLabel('Назва українською').fill('Тест вершки шт');
+  await page.getByLabel('Одиниця').selectOption('pcs');
+  await page.getByLabel(/^Упаковка/).fill('1');
+  await page.getByLabel('Ціна упаковки, €').fill('1,59');
+  await page.getByRole('button', { name: 'Зберегти' }).click();
+  // as if a receipt line with no unit had created it
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database('.tmp/e2e/abelinha.sqlite');
+  db.prepare("UPDATE products SET unit_guessed = 1 WHERE name = 'Тест вершки шт'").run(); db.close();
+  const url = await cakeEdit(page, 3);
+  const pickCream = async () => { await combo(page, 0).fill('Тест вершки'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); };
+  await page.goto(url);
+  await pickCream();
+  await expect(rows(page).nth(0).getByLabel('Одиниця 1')).toHaveValue('g');
+  await rows(page).nth(0).getByLabel('Одиниця 1').selectOption('pcs'); // the owner keeps it as pieces on purpose
+  await rows(page).nth(0).locator('input[name=qty]').fill('2');
+  await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
+  await expect(page).toHaveURL(/t=saved/);
+  await page.goto(url);
+  await expect(rows(page).nth(0).getByLabel('Одиниця 1')).toHaveValue('pcs');
+  await page.getByRole('button', { name: 'Зберегти рецепт' }).click(); // untouched save
+  await expect(page).toHaveURL(/t=saved/);
+  await expect(page.locator('ul.shop > li').first()).toContainText('2 шт');
+  // picked again in another row: pieces now, not grams
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Додати інгредієнт' }).click();
+  const last = rows(page).last();
+  await last.locator('input[role=combobox]').fill('Тест вершки'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+  await expect(last.getByLabel(/^Одиниця/)).toHaveValue('pcs');
 });

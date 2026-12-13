@@ -182,7 +182,8 @@ export function applyReceipt(db: DB, id: number, now: number): ApplyResult {
         const pid = createProduct(db, { name: l.name || l.raw, base_unit: (l.base_unit as 'g' | 'ml' | 'pcs') ?? 'pcs', pack_qty: l.pack_qty && l.pack_qty > 0 ? l.pack_qty : 1, store, price_cents: l.price_cents, price_date: r.purchased_at, photo_url: l.photo_url }, now);
         db.prepare('UPDATE price_history SET receipt_id = ?, pt_name = ? WHERE product_id = ?').run(id, l.raw, pid);
         remember.run(pid, store, l.raw.trim(), r.purchased_at);
-        db.prepare('UPDATE products SET aliases = ? WHERE id = ?').run(JSON.stringify([l.raw]), pid);
+        // no unit on the line: «1 шт» is only a guess, the recipe offers grams first for it
+        db.prepare('UPDATE products SET aliases = ?, unit_guessed = ? WHERE id = ?').run(JSON.stringify([l.raw]), l.base_unit ? 0 : 1, pid);
         res.created++;
       }
     }

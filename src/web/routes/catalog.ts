@@ -29,8 +29,8 @@ const RECEIPT_MAX_BYTES = 31 * 1024 * 1024;
 /** Ingredient rows per recipe: a protective cap (builder's call), far above any real recipe. */
 export const MAX_ROWS = 200;
 export const UNIT_LABEL = { g: 'г', ml: 'мл', pcs: 'шт' } as const;
-interface IngRow { product: string; qty: string; raw: string; unit?: string; pack?: string; orig?: string }
-const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '', unit: '', pack: '', orig: '' };
+interface IngRow { product: string; qty: string; raw: string; unit?: string; orig?: string }
+const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '', unit: '', orig: '' };
 const isEmptyRow = (r: IngRow) => !r.product && !r.raw;
 /** Names come from auto-growing textareas: any line break or run of spaces becomes one space. */
 export const oneLine = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
@@ -98,7 +98,7 @@ export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
 <div class="seg"><a href="/recipes" class="${arch ? '' : 'on'}">Активні</a><a href="/recipes?archived=1" class="${arch ? 'on' : ''}">Архів</a></div>
 ${cakes.length ? html`<div class="grid-cards">${cakes.map((c) => {
       const r = loadRecipe(db, c.id);
-      const cost = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, ovenMinutes: null, recipe: r, settings: s }) : null;
+      const cost = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, recipe: r, settings: s }) : null;
       return html`<a class="card" href="/recipes/${c.id}">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><strong class="serif">${c.name}</strong>
 <span class="small muted">${eur(c.price_cents)} ${c.unit === 'kg' ? '/кг' : '/шт'}${cost ? ` · собівартість ${eur(cost.costCents)}` : ''}</span>
 ${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costIncomplete ? chip('Неповні ціни', 'warn') : ''}</div></a>`;
@@ -110,14 +110,14 @@ ${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costInco
     const c = getCake(db, id); if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
     const row = getRecipeRow(db, id); const r = loadRecipe(db, id); const s = getSettings(db);
     const items = db.prepare('SELECT * FROM recipe_items WHERE cake_id = ? ORDER BY position, id').all(id) as { product_id: number | null; raw_name: string; qty: number }[];
-    const qt = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, ovenMinutes: null, recipe: r, settings: s }) : null;
+    const qt = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, recipe: r, settings: s }) : null;
     const steps = row ? (JSON.parse(row.steps) as string[]) : [];
     const view = html`<div class="cols"><div class="stack">
 <div class="card">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><span class="small muted" lang="pt">${c.name_pt}</span>${row?.summary ? html`<p>${row.summary}</p>` : ''}
 ${row?.manual ? chip('Змінено вручну — імпорт не перезапише') : row?.source ? chip(`З ChatGPT: ${row.source}`) : ''}</div></div>
 ${section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`)}
 ${steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) => html`<li>${x}</li>`)}</ol>`) : ''}
-</div><div class="stack">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток без духовки', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
+</div><div class="stack">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
 ${button('Змінити рецепт', { href: `/recipes/${id}/edit`, kind: 'primary' })}${button('Нове замовлення', { href: `/orders/new?cake=${id}` })}
 ${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з архіву' : 'В архів', { fields: { archived: c.archived ? 0 : 1 }, kind: 'ghost', sm: true })}</div></div>`;
     const b = req.method === 'POST' ? body(req) : {};
@@ -134,6 +134,7 @@ ${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors, mu
 <div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500" class="grow1">${b.summary ?? row?.summary ?? ''}</textarea></div>
 <fieldset class="field" id="f-items"><legend>Склад на 1 ${per}</legend>
 ${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">${errors.find((e) => e.field === 'items')!.message}</span>` : ''}
+<p class="small muted" style="margin:0">Одиниця — властивість продукту: якщо її змінити, вона зміниться в усіх рецептах, а ціну буде взято з наступного чека.</p>
 <ol class="ings" data-ings>${rows.map((r, i) => ingRow(r, i, opts, o.focusRow === i))}</ol>
 <template id="ing-tpl">${ingRow(EMPTY_ROW, '__I__', opts, false)}</template>
 <div class="hstack">${button(html`${icon('plus', 18)} Додати інгредієнт`, { name: 'op', value: 'addrow', sm: true, attrs: 'data-add-row formnovalidate' })}</div>
@@ -153,22 +154,29 @@ ${button('Зберегти рецепт', { kind: 'primary', name: 'op', value: 
   };
 
   /** All products as picker options: name, unit, Portuguese receipt name and the local photo ride on data-attributes (app.js builds the combobox from them). */
-  const pickerOptions = () => listProducts(db).map((p) => ({ id: String(p.id), name: p.name, unit: p.base_unit, pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '' }));
+  const pickerOptions = () => listProducts(db).map((p) => ({ id: String(p.id), name: p.name, unit: p.base_unit, unitDefault: defaultUnit(p), pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '' }));
   type Opt = ReturnType<typeof pickerOptions>[number];
+  /** The unit a recipe row offers first (owner 2026-12-13: grams by default, not pieces): a product whose «шт» was only
+   *  guessed (a receipt line with no unit) is offered in grams; piece goods and any unit the owner chose keep theirs. */
+  function defaultUnit(p: Product): 'g' | 'ml' | 'pcs' { return p.base_unit === 'pcs' && p.unit_guessed ? 'g' : p.base_unit; }
   const ingRow = (r: IngRow, i: number | '__I__', opts: Opt[], focus: boolean) => {
     const n = typeof i === 'number' ? String(i + 1) : '__N__';
     const chosen = opts.find((x) => x.id === r.product);
     // the unit of the chosen product, or the one picked on this row; a changed unit asks for the pack size next to it
-    const unitNow = (['g', 'ml', 'pcs'] as string[]).includes(r.unit ?? '') ? r.unit! : chosen?.unit ?? '';
-    const changed = !!chosen && unitNow !== chosen.unit;
+    // a saved row shows the product's stored unit (an untouched save never changes a product, review F3); grams first only
+    // for an empty row and for a product picked just now (app.js uses data-unit-default then)
+    const submitted = (['g', 'ml', 'pcs'] as string[]).includes(r.unit ?? '') ? r.unit! : '';
+    // a re-rendered row that had no product before (picked without JS) keeps the submitted unit only when it is the product's
+    // grams default; the empty row's «г» never sticks to eggs (review F1, add-row path)
+    const fresh = !!chosen && !r.orig;
+    const unitNow = !chosen ? submitted || 'g' : fresh ? (submitted === chosen.unitDefault ? submitted : chosen.unit) : submitted || chosen.unit;
     // the unit the row was shown with: a save changes a product's unit only when the owner changed it on this row
     const orig = r.orig !== undefined && r.orig !== '' ? r.orig : chosen?.unit ?? '';
     return html`<li class="ing" data-ing><div class="ing-p">
-<label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label><select id="p-${i}" name="product" data-picker ${focus ? raw('autofocus') : ''}><option value="">— оберіть продукт —</option>${opts.map((x) => html`<option value="${x.id}" data-name="${x.name}" data-unit="${x.unit}" data-pt="${x.pt}" data-photo="${x.photo}" ${x.id === r.product ? raw('selected') : ''}>${x.name} (${UNIT_LABEL[x.unit]})${x.pt ? ` · ${x.pt}` : ''}</option>`)}</select>
+<label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label><select id="p-${i}" name="product" data-picker ${focus ? raw('autofocus') : ''}><option value="">— оберіть продукт —</option>${opts.map((x) => html`<option value="${x.id}" data-name="${x.name}" data-unit="${x.unit}" data-unit-default="${x.unitDefault}" data-pt="${x.pt}" data-photo="${x.photo}" ${x.id === r.product ? raw('selected') : ''}>${x.name} (${UNIT_LABEL[x.unit]})${x.pt ? ` · ${x.pt}` : ''}</option>`)}</select>
 ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>` : ''}<input type="hidden" name="raw" value="${r.raw}"></div>
 <div class="ing-q"><label class="sr-only" for="q-${i}" data-n="Кількість">Кількість ${n}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${r.qty}" placeholder="к-сть" autocomplete="off">
-<label class="sr-only" for="u-${i}" data-n="Одиниця">Одиниця ${n}</label><select id="u-${i}" name="unit" class="ing-u" data-unit-out data-orig="${chosen?.unit ?? ''}" data-for="${chosen ? chosen.id : ''}"><option value="" ${unitNow ? '' : raw('selected')}></option>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${unitNow === u ? raw('selected') : ''}>${UNIT_LABEL[u]}</option>`)}</select>
-<label class="sr-only" for="k-${i}" data-n="Упаковка">Упаковка ${n}</label><input id="k-${i}" name="pack" class="ing-pack" inputmode="decimal" value="${r.pack ?? ''}" placeholder="уп., ${unitNow ? UNIT_LABEL[unitNow as 'g'] : ''}" autocomplete="off" data-pack ${changed ? '' : raw('hidden')}><input type="hidden" name="unit_orig" value="${orig}" data-unit-orig>
+<label class="sr-only" for="u-${i}" data-n="Одиниця">Одиниця ${n}</label><select id="u-${i}" name="unit" class="ing-u" data-unit-out data-for="${chosen ? chosen.id : ''}">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${unitNow === u ? raw('selected') : ''}>${UNIT_LABEL[u]}</option>`)}</select><input type="hidden" name="unit_orig" value="${orig}" data-unit-orig>
 <button type="submit" class="iconbtn ghost" name="remove" value="${i}" formnovalidate aria-label="Прибрати рядок ${n}" data-remove-row>${icon('x', 18)}</button></div></li>`;
   };
 
@@ -178,8 +186,8 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
     const id = idParam(req); const b = body(req); const c = getCake(db, id);
     if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
     const prods = bodyAll(req, 'product'); const qtys = bodyAll(req, 'qty'); const raws = bodyAll(req, 'raw');
-    const units = bodyAll(req, 'unit'); const packs = bodyAll(req, 'pack'); const origs = bodyAll(req, 'unit_orig');
-    const rows: IngRow[] = prods.map((p, i) => ({ product: p.trim(), qty: (qtys[i] ?? '').slice(0, 30), raw: (raws[i] ?? '').slice(0, 200), unit: (units[i] ?? '').slice(0, 3), pack: (packs[i] ?? '').slice(0, 12), orig: (origs[i] ?? '').slice(0, 3) }));
+    const units = bodyAll(req, 'unit'); const origs = bodyAll(req, 'unit_orig');
+    const rows: IngRow[] = prods.map((p, i) => ({ product: p.trim(), qty: (qtys[i] ?? '').slice(0, 30), raw: (raws[i] ?? '').slice(0, 200), unit: (units[i] ?? '').slice(0, 10), orig: (origs[i] ?? '').slice(0, 10) }));
     // no-JS row edits: «+ Додати інгредієнт», «×», «Створити продукт» re-render the form with every value kept and save nothing
     if (b.op === 'addrow') {
       if (rows.length >= MAX_ROWS + 1) return recipePage(req, reply, id, [{ field: 'items', message: `Не більше ${MAX_ROWS} інгредієнтів` }], 400, true, { rows });
@@ -221,20 +229,30 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
       });
       if (items.length > MAX_ROWS) throw new DomainError('items', `Не більше ${MAX_ROWS} інгредієнтів`, 400, 'items');
       // a unit changed on a row changes the product itself (owner 2026-12-13: right here, not on the product page)
-      const unitEdits = new Map<number, { unit: 'g' | 'ml' | 'pcs'; pack: number }>();
-      rows.forEach((r, i) => {
+      // the recipe is quantity + unit only (owner 2026-12-13). A unit changed here changes the product's unit; its pack
+      // price was per the old unit, so it is cleared: cost shows «Немає ціни» until the next receipt or a manual price.
+      const unitEdits = new Map<number, 'g' | 'ml' | 'pcs'>();
+      const unitsOf = new Map<number, Set<string>>();
+      const confirmed = new Set<number>();
+      rows.forEach((r) => {
         if (!r.product || !(['g', 'ml', 'pcs'] as string[]).includes(r.unit ?? '')) return;
         const p = getProduct(db, Number(r.product)); if (!p) return;
+        // a row that had no product when shown (picked without JS): only the grams default of a guessed product counts;
+        // otherwise its unit is the product's own (the empty row's «г» must not turn eggs into grams)
+        const unit = !r.orig && r.unit !== defaultUnit(p) ? p.base_unit : r.unit!;
+        // one product, one unit: two rows with different units are refused even when one of them is untouched
+        const set = unitsOf.get(p.id) ?? new Set<string>(); set.add(unit); unitsOf.set(p.id, set);
+        if (set.size > 1) throw new DomainError('unit', `«${p.name}» у двох рядках з різними одиницями — залиште одну`, 400, 'items');
         // untouched on this row (it still shows the unit it was opened with): never undo a change made elsewhere
-        if (r.unit === (r.orig || p.base_unit) || r.unit === p.base_unit) return;
-        const pack = (r.pack ?? '').trim() ? parseQty(r.pack!) : null;
-        // a new unit needs its pack size, or 1 pack would cost the whole price per gram (review of the row unit, F1)
-        if (pack === null || !(pack > 0) || pack > 100000) throw new DomainError('pack', `Вкажіть упаковку в рядку ${i + 1}: скільки ${UNIT_LABEL[r.unit as 'g']} в одній упаковці (до 100 000)`, 400, 'items');
-        const prev = unitEdits.get(p.id);
-        if (prev && (prev.unit !== r.unit || prev.pack !== pack)) throw new DomainError('unit', `«${p.name}» у двох рядках з різними одиницями — залиште одну`, 400, 'items');
-        unitEdits.set(p.id, { unit: r.unit as 'g' | 'ml' | 'pcs', pack });
+        // a guessed «шт» kept on a row the owner saw it on is now the owner's choice: grams are not offered for it again
+        if (p.unit_guessed && unit === p.base_unit && r.orig) confirmed.add(p.id);
+        if (unit === p.base_unit || (r.orig && unit === r.orig)) return;
+        unitEdits.set(p.id, unit as 'g' | 'ml' | 'pcs');
       });
-      for (const [pid, e] of unitEdits) updateProduct(db, pid, { base_unit: e.unit, pack_qty: e.pack }, today(), ctx.now());
+      // the pack price was per the old unit: cleared; the pack becomes 1 kg / 1 l (1 for pieces) so a later receipt price is
+      // normalised to a sane pack instead of «per gram» (review F1)
+      for (const pid of confirmed) if (!unitEdits.has(pid)) db.prepare('UPDATE products SET unit_guessed = 0 WHERE id = ?').run(pid);
+      for (const [pid, unit] of unitEdits) updateProduct(db, pid, { base_unit: unit, pack_qty: unit === 'pcs' ? 1 : 1000, price_cents: null }, today(), ctx.now());
       saveCake(db, { id, name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
       // bake / assembly minutes are not on the form any more: saveRecipe keeps the stored values
       saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());

@@ -34,13 +34,13 @@ export function valsFromOrder(db: DB, o: Order): FormVals {
   const client = o.client_id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(o.client_id) as { name: string } | undefined)?.name ?? '' : '';
   return valsFromInput({
     cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents, decorLabel: o.decor_label,
-    decorCents: o.decor_cents, ovenMinutes: o.oven_minutes, dueDate: o.due_date, dueTime: o.due_time, clientId: o.client_id, chatId: o.chat_id, recipient: o.recipient, notes: o.notes,
+    decorCents: o.decor_cents, dueDate: o.due_date, dueTime: o.due_time, clientId: o.client_id, chatId: o.chat_id, recipient: o.recipient, notes: o.notes,
   }, client);
 }
 
 /**
  * Form body → OrderInput. Unparseable numbers become NaN so the domain rejects them with a field message.
- * The form has no oven or recipient field: they stay undefined, so an edit keeps the stored values.
+ * The form has no recipient field: it stays undefined, so an edit keeps the stored value.
  * Packaging is one price, passed through at cost (spec 2026-12-11-new-order-form §3).
  */
 export function inputFromBody(b: Record<string, string>): OrderInput {
@@ -106,7 +106,6 @@ export function quotePanel(db: DB, q0: Quote, opts: { unitLabel?: string; extraC
 ${moneyLine(opts.unitLabel ?? 'Торт', q.baseCents)}
 ${q.decorCents ? moneyLine('Декор', q.decorCents) : ''}
 ${q.packagingCents ? moneyLine('Упаковка', q.packagingCents) : ''}
-${q.ovenClientCents ? moneyLine('Духовка', q.ovenClientCents, { sub: q.ovenMinutes ? `${Math.round(q.ovenMinutes)} хв` : '' }) : ''}
 ${moneyLine('Разом', q.priceCents, { total: true })}
 ${moneyLine('Передоплата', q.prepayCents, { sub: `${q.prepayPct ?? s.prepayPct}%` })}
 </div>

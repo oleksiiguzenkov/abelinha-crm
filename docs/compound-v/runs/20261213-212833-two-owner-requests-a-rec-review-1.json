@@ -1,0 +1,42 @@
+{
+  "snapshot": "a4ee8b3c3fb657dd34929370b86cd1a29de47a81",
+  "summary": "Ship with minor caveats. Both requests are met. Recipe rows carry a unit select and no pack field; a unit change gives pack 1000/1000/1 and clears the price; an untouched save, a stale form, a double submit, invalid input, CSRF and unauthenticated posts leave products unchanged. The oven is gone from every page, from quote keys, settings and workMinutes, and leftover oven settings posts are ignored. The full test suite and typecheck pass. Two lower findings: migration 15 marks more products as guessed than the request describes, and OPERATOR.md still describes oven settings.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: the change adds no public create, login, code or token route; single-owner app",
+    "4",
+    "5 skipped: no config, secret or startup change in this diff",
+    "6 skipped: no session or credential code touched",
+    "7 skipped: no personal-data fields, erasure or files touched",
+    "8",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Migration 15 marks owner-made «1 шт» products as guessed if a receipt ever matched them; picking one on a new row and saving untouched turns it into grams in every recipe (inference about real data)",
+      "evidence": "src/db/migrations.ts:246 marks every product with base_unit='pcs' AND pack_qty=1 that has any product_names row. receipts.ts:160 writes product_names for matched existing products too, not only for products a receipt created, so a hand-made piece product (a vanilla pod, a lemon) bought once through a receipt becomes 'guessed'. The recipe picker then offers grams first (catalog.ts:161, app.js:268-271 sets unit=g, unit_orig=pcs), and a save with no change from the owner runs updateProduct to g / pack 1000 / price null (catalog.ts:251-255). Probe: a guessed 'Ваніль стручок' used as qty 2 in another cake; picking it on a new row of cake 1 and saving untouched gave {base_unit:g, pack_qty:1000, price_cents:null}, and the other cake now shows «Немає ціни» with 2 g.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-9 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep -E 'guessed opt|fresh guessed|other recipe'",
+      "file": "src/db/migrations.ts",
+      "line_start": 246,
+      "line_end": 246,
+      "confidence": 0.6,
+      "recommendation": "Mark as guessed only products a receipt created (for example aliases set by receipt creation and created_at equal to the first product_names last_seen, or no manual edit since), or leave existing products unmarked. Optionally, keep a grams default chosen only by the picker from changing the product unless the owner touched the select."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "OPERATOR.md still says the oven kWh and tariff settings feed the analytics electricity estimate",
+      "evidence": "OPERATOR.md:73 ends with 'the oven kWh and tariff settings only feed the analytics electricity estimate'. Migration 16 deletes those settings and the analytics electricity chart is removed (tests/analytics.test.ts:101), so the operator doc contradicts request (B).",
+      "reproduce": "grep -n 'oven kWh' /tmp/claude-1000/s/034061615795/scratchpad/rev-9/OPERATOR.md",
+      "file": "OPERATOR.md",
+      "line_start": 73,
+      "line_end": 73,
+      "confidence": 0.95,
+      "recommendation": "Replace the sentence with: the oven is not counted anywhere (price, cost, work time, analytics); its settings are removed."
+    }
+  ]
+}

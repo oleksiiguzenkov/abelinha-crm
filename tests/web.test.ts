@@ -567,18 +567,18 @@ test('new_order_form_fields', async () => {
   const set = await w.get('/more/settings');
   assert.match(set.body, /name="pack_label_0"/);
   assert.ok(!set.body.includes('ovenClientMultiplier'));
-  assert.match(set.body, /name="tariffEurPerKwh"/);
+  assert.ok(!/tariffEurPerKwh|ovenPreheatKwh|Духовка/.test(set.body), 'no oven section in Settings');
 });
 
 test('edit_keeps_stored_extras', async () => {
   const w = await web(); const { cake } = withNapoleonRecipe(w.db);
-  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', recipient: 'Marta', ovenMinutes: 80, packagingLabel: 'Коробка', packagingCents: 400, packagingCostCents: 140 }, { now: NOW, today: TODAY }).id;
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', recipient: 'Marta', packagingLabel: 'Коробка', packagingCents: 400, packagingCostCents: 140 }, { now: NOW, today: TODAY }).id;
   const page = await w.get(`/orders/${id}/edit`);
   assert.match(page.body, /name="packaging" type="text" value="4"/);
   const r = await w.post(`/orders/${id}`, { ...orderForm(cake, { packaging: '4', notes: 'змінено' }), version: String(getOrder(w.db, id)!.version) });
   assert.equal(r.status, 303, r.body.slice(0, 300));
   const o = getOrder(w.db, id)!;
-  assert.deepEqual([o.notes, o.recipient, o.oven_minutes, o.packaging_label, o.packaging_cents, o.packaging_cost_cents], ['змінено', 'Marta', 80, 'Коробка', 400, 140]);
+  assert.deepEqual([o.notes, o.recipient, o.packaging_label, o.packaging_cents, o.packaging_cost_cents], ['змінено', 'Marta', 'Коробка', 400, 140]);
   assert.match((await w.get(`/orders/${id}`)).body, /забере: Marta/);
   // a changed packaging price is passed through at cost
   await w.post(`/orders/${id}`, { ...orderForm(cake, { packaging: '5' }), version: String(o.version) });

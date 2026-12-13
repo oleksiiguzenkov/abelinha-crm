@@ -91,7 +91,7 @@ export function getRecipeRow(db: DB, cakeId: number) {
 
 // ---- products
 export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date: string | null; photo_url: string | null; group_name: string; not_bought: number; aliases: string;
-  photo_source: 'lidl' | 'own' | 'lidlplus' | null; photo_off: number; lidl_url: string | null; lidl_title: string | null; lidl_candidates: string; lidl_checked_at: number | null }
+  photo_source: 'lidl' | 'own' | 'lidlplus' | null; photo_off: number; lidl_url: string | null; lidl_title: string | null; lidl_candidates: string; lidl_checked_at: number | null; unit_guessed?: number }
 export function getProduct(db: DB, id: number): Product | undefined { return db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Product | undefined; }
 export function listProducts(db: DB): Product[] { return db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all() as Product[]; }
 
@@ -114,8 +114,9 @@ export function updateProduct(db: DB, id: number, p: { name?: string; base_unit?
   db.transaction(() => {
     const priceChanged = p.price_cents !== undefined && p.price_cents !== cur.price_cents;
     const packChanged = p.pack_qty !== undefined && p.pack_qty !== cur.pack_qty;
-    db.prepare(`UPDATE products SET name=?, base_unit=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=? WHERE id=?`).run(
-      p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.pack_qty ?? cur.pack_qty, p.store ?? cur.store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
+    // a unit set by the owner is no longer a guess (the recipe offers grams first only for guessed «1 шт» products)
+    db.prepare(`UPDATE products SET name=?, base_unit=?, unit_guessed=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=? WHERE id=?`).run(
+      p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.base_unit !== undefined ? 0 : cur.unit_guessed ?? 0, p.pack_qty ?? cur.pack_qty, p.store ?? cur.store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
       p.group_name ?? cur.group_name, p.not_bought === undefined ? cur.not_bought : p.not_bought ? 1 : 0,
       priceChanged || packChanged ? today : cur.price_date, id);
     if ((priceChanged || packChanged) && (p.price_cents ?? cur.price_cents) !== null) {

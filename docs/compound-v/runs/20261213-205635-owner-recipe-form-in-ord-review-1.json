@@ -1,0 +1,42 @@
+{
+  "snapshot": "b11cb09b1924609630cb2a105ea6f70a7aa92458",
+  "summary": "The JS path meets the request: the unit select sits on each row, there is no pack field, grams come first, saved rows show the stored unit, an untouched or stale save changes nothing, and the unit tests plus the 8 e2e tests pass. Two problems remain. On the supported no-JS path, picking real piece goods (eggs) on an empty row and saving converts the product to grams and wipes its price. A unit change on one recipe also silently changes the meaning of quantities in every other recipe that uses the product. Ship after fixing F1. F2 is a design consequence the owner should confirm.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app with no public create or lookup on this route; no-session POST checked (401)",
+    "4",
+    "5 skipped: change touches no config or start-up values",
+    "6 skipped: no session or credential code in the diff",
+    "7 skipped: no personal data in recipes or products",
+    "8",
+    "9 skipped: single-owner app, no second user or roles"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "No-JS: a piece product (eggs by 10) picked on an empty row is silently converted to grams, with its price cleared",
+      "evidence": "src/web/routes/catalog.ts:167 renders an empty row's unit as 'g' with unit_orig ''. At save, line 238 falls back to p.base_unit ('pcs') as the original, so 'g' != 'pcs' counts as an owner-made unit change, and line 243 sets base_unit=g, pack_qty=1000, price_cents=null. Probe: eggs {pcs,10,274} -> POST product=[eggs] unit=[g] unit_orig=[''] -> 303, eggs {g,1000,null}. After a no-JS 'addrow', the re-render shows u-0 'g' selected with unit_orig 'pcs' (A2), so the next save converts the product too. The JS path is fine because app.js uses data-unit-default ('pcs' for eggs). The request says real piece goods keep шт, and the app supports no-JS editing (e2e 'works without JS').",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-7 && bash scripts/n22.sh node --test --import tsx --test-reporter=spec .review-probes/probe.test.ts 2>&1 | grep 'PROBE A'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 167,
+      "line_end": 238,
+      "confidence": 0.9,
+      "recommendation": "When unit_orig is empty (the row had no product when it was rendered), treat the product's defaultUnit(p) or base_unit as untouched, so a row whose unit equals defaultUnit(p) or the empty-row default 'g' does not change a 'pcs' product with pack > 1. Also make the no-JS re-render (line 167) use chosen.unitDefault for a row whose orig was empty. Add a no-JS test that picks eggs on an empty row."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Inference: a unit change on one recipe silently changes the quantities of every other recipe that uses the product (2 шт lemon becomes 2 г)",
+      "evidence": "src/web/routes/catalog.ts:243 changes the product's base_unit globally and leaves other recipes' recipe_items.qty untouched. Probe B: lemon {pcs,1,40} is used in cake 1 with qty 2. On a new cake, the picker offers lemon in 'g' (data-unit-default=g, because a «1 шт» product counts as unknown even though a loose lemon is real piece goods). Saving cake 2 with that default gives a 303 and lemon {g,1000,null}, and cake 1's view now reads 'Лимон 2 г'. No acceptance row covers other recipes, and the owner gets no warning.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-7 && bash scripts/n22.sh node --test --import tsx --test-reporter=spec .review-probes/probe.test.ts 2>&1 | grep 'PROBE B'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 243,
+      "line_end": 243,
+      "confidence": 0.6,
+      "recommendation": "When the product is used in other recipes, refuse the change with a 400 that names those recipes, or at least show a notice listing them after the save. Add a test with two recipes that share one product."
+    }
+  ]
+}

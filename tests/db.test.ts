@@ -160,12 +160,10 @@ test('migration10_real_upgrade_keeps_slice_quotes', async () => {
     for (const [id, price] of [[1, 1400], [2, 2100]] as const) {
       const q = orderQuote(db, o(id), s);
       assert.equal(q.priceCents, price, `${full}: line ${id} keeps its quoted ${price}, no oven surcharge`);
-      assert.equal(q.ovenClientCents, 0);
       assert.equal(q.prepayCents, fullPrepay ? price : Math.round(price * 0.4), `${full}: line ${id} prepay`);
       assert.equal(q.prepayPct, fullPrepay ? 100 : 40);
     }
-    assert.equal(o(3).oven_surcharge, 1, 'an ordinary open order keeps the surcharge it was quoted (migration 9)');
-    assert.ok(orderQuote(db, o(3), s).ovenClientCents > 0);
+    assert.equal(o(3).oven_surcharge, 0, 'no oven surcharge after migration 16');
     assert.equal(orderQuote(db, o(3), s).prepayPct, 40);
     // apart again, each line is a single cake and still keeps its price and prepay
     unmergeBake(db, 1, { now: 1, today: '2026-12-11' });
@@ -181,4 +179,18 @@ test('phone_never_plus_zero', () => {
   assert.equal(canonicalPhone('912345678'), '+351912345678');
   assert.equal(canonicalPhone('00351 912 345 678'), '+351912345678');
   assert.equal(canonicalPhone('+44 7700 900123'), '+447700900123');
+});
+
+test('migration_15_marks_receipt_one_piece_products_guessed', async () => {
+  const Database = (await import('better-sqlite3')).default;
+  const { MIGRATIONS } = await import('../src/db/migrations.ts');
+  const db = new Database(':memory:');
+  for (let i = 0; i < 14; i++) db.exec(MIGRATIONS[i]);
+  const ins = db.prepare("INSERT INTO products(name, base_unit, pack_qty, store, created_at) VALUES (?,?,?,'Lidl',0)");
+  const a = Number(ins.run('Цукор', 'pcs', 1).lastInsertRowid); const b = Number(ins.run('Ваніль', 'pcs', 1).lastInsertRowid); const c = Number(ins.run('Яйця', 'pcs', 10).lastInsertRowid);
+  db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, 'Lidl', 'ACUCAR')").run(a);
+  db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, 'Lidl', 'OVOS')").run(c);
+  db.exec(MIGRATIONS[14]);
+  const g = (id: number) => (db.prepare('SELECT unit_guessed FROM products WHERE id = ?').get(id) as { unit_guessed: number }).unit_guessed;
+  assert.deepEqual([g(a), g(b), g(c)], [1, 0, 0], 'only a receipt «1 шт» product is a guess');
 });

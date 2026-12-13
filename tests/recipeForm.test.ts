@@ -44,7 +44,6 @@ test('no_bake_time_not_incomplete', () => {
   const q = quote({ unit: 'kg', weightG: 1000, unitPriceCents: 3500, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, cake), settings: getSettings(db) });
   assert.equal(q.costIncomplete, false);
   assert.ok(!q.missing.includes('час випікання'));
-  assert.equal(q.ovenCostCents, 0);
   assert.ok(!missingRecipes(db).some((m) => m.id === cake), 'no «немає часу випікання»');
 });
 
@@ -53,7 +52,7 @@ test('analytics_work_minutes_fallback', () => {
   const ctx = { now: NOW, today: TODAY };
   createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana' }, ctx);
   const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, cake), settings: getSettings(db) });
-  assert.ok(Math.abs(q.workMinutes - (46.6667 + 30) * 2) < 0.01, 'stored minutes still count');
+  assert.ok(Math.abs(q.workMinutes - 30 * 2) < 0.01, 'assembly minutes only, no oven');
   const nap = analytics(db, 'month', TODAY).cakes.find((c) => c.cakeId === cake)!;
   assert.ok(nap.profitPerHour > 0);
   // a cake with no minutes: work 0, no per-hour figure, nothing NaN
@@ -198,8 +197,8 @@ test('picker_options_carry_photo_and_pt', async () => {
   w.db.prepare("UPDATE products SET photo_url = 'https://cdn.example/y.jpg' WHERE id = ?").run(cream);
   w.db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, 'Lidl', 'MANTEIGA S/SAL')").run(butter);
   const page = await w.get(`/recipes/${cake}/edit`);
-  assert.match(page.body, new RegExp(`<option value="${butter}" data-name="Масло 82%" data-unit="g" data-pt="MANTEIGA S/SAL" data-photo="/media/products/x.jpg"`));
-  assert.match(page.body, new RegExp(`<option value="${cream}" data-name="Вершки 35%" data-unit="ml" data-pt="" data-photo=""`), 'an outside URL is never used');
+  assert.match(page.body, new RegExp(`<option value="${butter}" data-name="Масло 82%" data-unit="g" data-unit-default="g" data-pt="MANTEIGA S/SAL" data-photo="/media/products/x.jpg"`));
+  assert.match(page.body, new RegExp(`<option value="${cream}" data-name="Вершки 35%" data-unit="ml" data-unit-default="ml" data-pt="" data-photo=""`), 'an outside URL is never used');
   assert.match(page.body, /Масло 82% \(г\) · MANTEIGA S\/SAL<\/option>/, 'the no-JS select shows the PT name too');
 });
 
@@ -290,35 +289,84 @@ test('quick_product_enters_photo_pass', async () => {
 });
 
 test('recipe_row_unit_changes_product', async () => {
-  // owner 2026-12-13: «А нельзя прямо тут выбирать единицу?» — the unit is chosen on the recipe row
-  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  // owner 2026-12-13: the unit is chosen on the recipe row, nothing else is asked; grams by default, not pieces
+  const w = await web(); const { cake, eggs } = withNapoleonRecipe(w.db);
   const cream = createProduct(w.db, { name: 'Збиті вершки', base_unit: 'pcs', pack_qty: 1, store: 'Lidl', price_cents: 159 }, NOW);
+  const prod = () => w.db.prepare('SELECT base_unit, pack_qty, price_cents FROM products WHERE id = ?').get(cream) as { base_unit: string; pack_qty: number; price_cents: number | null };
+  const save = (unit: string, orig?: string) => w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: [unit, ''], ...(orig !== undefined ? { unit_orig: [orig, ''] } : {}), op: 'save' } as unknown as Record<string, string>);
+  // a «1 шт» product (no pack size known) and an empty row are offered in grams; real piece goods keep шт
+  saveRecipe(w.db, cake, { summary: 's', steps: [], items: [{ productId: cream, rawName: '', qty: 120 }, { productId: eggs, rawName: '', qty: 3 }] }, { manual: true }, NOW);
   const page = await w.get(`/recipes/${cake}/edit`);
-  assert.match(page.body, /<select id="u-0" name="unit" class="ing-u"/);
-  const r = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['ml', ''], pack: ['250', ''], op: 'save' });
-  assert.equal(r.status, 303);
-  const p = w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as { base_unit: string; pack_qty: number };
-  assert.deepEqual([p.base_unit, p.pack_qty], ['ml', 250]);
-  assert.deepEqual(itemsOf(w, cake).map((i) => [i.product_id, i.qty]), [[cream, 120]]);
-  // review F1: a new unit with no pack is refused (1 pack would cost the whole price per gram)
-  const nopack = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['', ''], unit_orig: ['ml', ''], op: 'save' });
-  assert.equal(nopack.status, 400); assert.match(nopack.body, /Вкажіть упаковку в рядку 1/);
-  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['ml', 250]);
-  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['250', ''], unit_orig: ['ml', ''], op: 'save' });
-  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['g', 250]);
-  // a bad pack is refused and nothing changes
-  const bad = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['ml', ''], pack: ['0', ''], unit_orig: ['g', ''], op: 'save' });
-  assert.equal(bad.status, 400); assert.match(bad.body, /Вкажіть упаковку в рядку 1/);
-  assert.equal((w.db.prepare('SELECT base_unit FROM products WHERE id = ?').get(cream) as { base_unit: string }).base_unit, 'g');
-  // review F2: a form opened before the unit changed elsewhere (row still shows its old unit) does not undo it
-  w.db.prepare("UPDATE products SET base_unit = 'ml', pack_qty = 200 WHERE id = ?").run(cream);
-  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['', ''], unit_orig: ['g', ''], op: 'save' });
-  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['ml', 200]);
-  // review F3: the same product on two rows with different units is refused
-  const two = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), String(cream), ''], qty: ['1', '2', ''], raw: ['', '', ''], unit: ['g', 'pcs', ''], pack: ['250', '1', ''], unit_orig: ['ml', 'ml', ''], op: 'save' });
-  assert.equal(two.status, 400); assert.match(two.body, /у двох рядках з різними одиницями/);
-  w.db.prepare("UPDATE products SET base_unit = 'g', pack_qty = 250 WHERE id = ?").run(cream);
-  // the same product, same unit: nothing happens
-  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['999', ''], unit_orig: ['g', ''], op: 'save' });
-  assert.equal((w.db.prepare('SELECT pack_qty FROM products WHERE id = ?').get(cream) as { pack_qty: number }).pack_qty, 250);
+  assert.doesNotMatch(page.body, /name="pack"/, 'no pack field on the recipe');
+  const sel = (k: number) => new RegExp(`<select id="u-${k}"[^>]*>(.*?)</select>`).exec(page.body)![1];
+  assert.match(sel(0), /<option value="pcs" selected>/, 'a saved «1 шт» row shows its stored unit (review F3)');
+  assert.match(sel(1), /<option value="pcs" selected>/, 'eggs by 10 stay pieces');
+  assert.match(sel(2), /<option value="g" selected>/, 'empty row → grams');
+  assert.match(page.body, /name="unit_orig" value="pcs"/);
+  // saving the form untouched changes nothing (review F3)
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), String(eggs), ''], qty: ['120', '3', ''], raw: ['', '', ''], unit: ['pcs', 'pcs', ''], unit_orig: ['pcs', 'pcs', ''], op: 'save' });
+  assert.deepEqual([prod().base_unit, prod().pack_qty, prod().price_cents], ['pcs', 1, 159]);
+  // choosing grams on the row turns the cream into grams: price cleared, pack 1 kg (never 1,59 € per gram)
+  const r = await save('g', 'pcs');
+  assert.equal(r.status, 303, 'a unit change asks for nothing');
+  assert.deepEqual([prod().base_unit, prod().pack_qty, prod().price_cents], ['g', 1000, null]);
+  assert.match((await w.get(`/recipes/${cake}`)).body, /Немає ціни/);
+  // a later receipt line of 200 g at 1,59 € gives a sane price per 1 kg (review F1)
+  const { createDraft, applyReceipt } = await import('../src/domain/receipts.ts');
+  const rid = createDraft(w.db, { source: 'upload', store: 'Lidl', date: '2026-12-20', totalCents: null, lines: [{ raw: 'NATAS MONTAR', name: 'Збиті вершки', priceCents: 159, packQty: 200, baseUnit: 'g', isIngredient: true, productId: cream }] }, NOW);
+  applyReceipt(w.db, rid, NOW);
+  assert.equal(prod().price_cents, 795, '1,59 € per 200 g = 7,95 € per kg');
+  // a form opened before the unit changed elsewhere (row still shows its old unit) does not undo it
+  w.db.prepare("UPDATE products SET base_unit = 'ml', pack_qty = 200, price_cents = 189 WHERE id = ?").run(cream);
+  await save('g', 'g');
+  assert.deepEqual([prod().base_unit, prod().price_cents], ['ml', 189]);
+  // the same unit: nothing happens, the price stays
+  await save('ml', 'ml');
+  assert.deepEqual([prod().base_unit, prod().pack_qty, prod().price_cents], ['ml', 200, 189]);
+  // without JS an empty row shows «г»; picking eggs there and saving keeps eggs as pieces with their price (review F1)
+  const eggsBefore = w.db.prepare('SELECT base_unit, pack_qty, price_cents FROM products WHERE id = ?').get(eggs);
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(eggs), ''], qty: ['3', ''], raw: ['', ''], unit: ['g', 'g'], unit_orig: ['', ''], op: 'save' });
+  assert.deepEqual(w.db.prepare('SELECT base_unit, pack_qty, price_cents FROM products WHERE id = ?').get(eggs), eggsBefore);
+  // …and the same through «Додати інгредієнт» first (review round 2): the re-rendered row shows шт, the save keeps eggs
+  const added = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(eggs)], qty: ['3'], raw: [''], unit: ['g'], unit_orig: [''], op: 'addrow' });
+  assert.match(new RegExp('<select id="u-0"[^>]*>(.*?)</select>').exec(added.body)![1], /<option value="pcs" selected>/);
+  const shownOrig = /name="unit_orig" value="(\w*)"/.exec(added.body)![1];
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(eggs), ''], qty: ['3', ''], raw: ['', ''], unit: ['pcs', 'g'], unit_orig: [shownOrig, ''], op: 'save' });
+  assert.deepEqual(w.db.prepare('SELECT base_unit, pack_qty, price_cents FROM products WHERE id = ?').get(eggs), eggsBefore);
+  // one product, one unit: refused even when one row is untouched (review F2)
+  for (const units of [['ml', 'pcs'], ['g', 'ml']]) {
+    const two = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), String(cream), ''], qty: ['1', '2', ''], raw: ['', '', ''], unit: [...units, ''], unit_orig: ['ml', 'ml', ''], op: 'save' });
+    assert.equal(two.status, 400); assert.match(two.body, /у двох рядках з різними одиницями/);
+  }
+  assert.equal(prod().base_unit, 'ml');
+});
+
+test('guessed_unit_grams_default_only_until_chosen', async () => {
+  // review of run 20261213-210925: F1 a hand-chosen шт is not offered as grams again; F2 the unit is checked whole; F3 a
+  // no-JS empty-row «г» the save ignores does not count toward the one-unit rule
+  const w = await web(); const { cake, eggs } = withNapoleonRecipe(w.db);
+  const { createDraft, applyReceipt } = await import('../src/domain/receipts.ts');
+  const rid = createDraft(w.db, { source: 'upload', store: 'Lidl', date: '2026-11-27', totalCents: null, lines: [{ raw: 'NATAS MONTAR', name: 'Збиті вершки', priceCents: 159, packQty: null, baseUnit: null, isIngredient: true, productId: null }] }, NOW);
+  applyReceipt(w.db, rid, NOW);
+  const cream = (w.db.prepare("SELECT id FROM products WHERE name = 'Збиті вершки'").get() as { id: number }).id;
+  const row = () => w.db.prepare('SELECT base_unit, pack_qty, price_cents, unit_guessed FROM products WHERE id = ?').get(cream) as { base_unit: string; pack_qty: number; price_cents: number | null; unit_guessed: number };
+  assert.deepEqual([row().base_unit, row().unit_guessed], ['pcs', 1], 'a line with no unit: «1 шт» guessed');
+  const opt = async () => /<option value="\d+" data-name="Збиті вершки" data-unit="(\w+)" data-unit-default="(\w+)"/.exec((await w.get(`/recipes/${cake}/edit`)).body)!.slice(1);
+  assert.deepEqual(await opt(), ['pcs', 'g'], 'guessed → grams first');
+  // the owner keeps it as pieces on a row: no longer a guess, pieces first from now on
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['2', ''], raw: ['', ''], unit: ['pcs', ''], unit_orig: ['pcs', ''], op: 'save' });
+  assert.deepEqual([row().base_unit, row().price_cents, row().unit_guessed], ['pcs', 159, 0], 'kept as шт: price stays, no longer a guess');
+  // the product page choice clears it too
+  w.db.prepare('UPDATE products SET unit_guessed = 1 WHERE id = ?').run(cream);
+  const { updateProduct } = await import('../src/domain/catalog.ts');
+  updateProduct(w.db, cream, { base_unit: 'pcs' }, TODAY, NOW);
+  assert.equal(row().unit_guessed, 0);
+  assert.deepEqual(await opt(), ['pcs', 'pcs'], 'a hand-chosen шт stays шт');
+  // F2: a unit with junk after it is no unit
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['2', ''], raw: ['', ''], unit: ['gXYZ', ''], unit_orig: ['pcs', ''], op: 'save' });
+  assert.equal(row().base_unit, 'pcs');
+  // F3: two eggs rows, one picked without JS on an empty row (shows «г», ignored) — saved, not refused
+  const two = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(eggs), String(eggs), ''], qty: ['3', '1', ''], raw: ['', '', ''], unit: ['pcs', 'g', ''], unit_orig: ['pcs', '', ''], op: 'save' });
+  assert.equal(two.status, 303);
+  assert.equal((w.db.prepare('SELECT base_unit FROM products WHERE id = ?').get(eggs) as { base_unit: string }).base_unit, 'pcs');
 });

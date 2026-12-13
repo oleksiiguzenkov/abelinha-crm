@@ -139,7 +139,6 @@ test('bake_cost_once', () => {
   const { bakeId } = mergeOrders(db, [a, b], ctx);
   const sum = bakeSummary(db, mustBake(db, bakeId));
   assert.ok(sum.costCents < sep, `${sum.costCents} < ${sep}`);
-  assert.equal(sum.quote.ovenKwh > 0, true);
   assert.equal(sum.revenueCents, rev);
   assert.equal(sum.profitCents, sum.revenueCents - sum.costCents);
   assert.equal(sum.containersCents, 0);

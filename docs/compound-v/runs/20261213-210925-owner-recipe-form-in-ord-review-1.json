@@ -1,0 +1,54 @@
+{
+  "snapshot": "a26fbb2fc091bd643af11f0d7edb96186e1f0cef",
+  "summary": "Mostly meets the request: each recipe row has a unit select, the pack field is gone, empty rows default to grams, the untouched-save and stale-form guards work, and the unit tests plus the two e2e tests pass. One real gap stops it shipping: when the owner picks шт on a row, the product is saved with pack 1, which makes it look like a «1 шт» receipt product. The next time it is picked fresh, the select defaults to г, and saving without touching the select turns it back into grams and clears its price.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app, no public create or identity surface touched by this change",
+    "4",
+    "5 skipped: no config or secret change",
+    "6 skipped: no session or auth change",
+    "7 skipped: no personal data touched",
+    "8",
+    "9 skipped: single-owner app, no second user or role"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Picking шт on a row is undone later: pack 1 makes the product a «1 шт» product, so a fresh pick defaults to г and an untouched save converts it to grams and clears its price",
+      "evidence": "src/web/routes/catalog.ts: a row change to pcs saves pack_qty 1 (updateProduct ... pack_qty: unit === 'pcs' ? 1 : 1000, price_cents: null). defaultUnit() treats base_unit pcs + pack_qty 1 as 'g', so the option gets data-unit-default=\"g\"; app.js sets the select to г and unit_orig to pcs on pick, and the save handler counts g != orig pcs as a unit change. Probe: the owner set Шт1 to шт on the row, then the price was set to 300; the option showed data-unit=pcs data-unit-default=g; a fresh pick of Шт1 in another cake, saved with the select untouched (unit=g, unit_orig=pcs), left the product as {base_unit:g, pack_qty:1000, price_cents:null}. The owner's explicit unit choice and the price were both lost, with no visible action from the owner. The same happens to any genuine piece good priced per single piece (pack 1).",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-8 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep -E 'one->pcs|opt default|fresh pick'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 159,
+      "line_end": 161,
+      "confidence": 0.85,
+      "recommendation": "Do not let a row change to шт produce the «unknown pack» marker: keep the old pack_qty or use a separate flag (e.g. pack_known / price null) in defaultUnit. Alternatively, only count a fresh-pick default as a unit change when the product has no price."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Unit value is truncated before validation: 'pcsX' is accepted as 'pcs' and changes the product",
+      "evidence": "src/web/routes/catalog.ts:190: unit is (units[i] ?? '').slice(0, 3) and is checked only after that. Probe: posting unit=pcsX with unit_orig=g turned butter into {pcs, pack 1, price null}.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-8 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep 'unit \"pcsX\"'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 190,
+      "line_end": 190,
+      "confidence": 0.95,
+      "recommendation": "Validate the whole submitted value against g/ml/pcs before truncating it, or skip the truncation for unit and unit_orig."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "A no-JS empty row's default г counts toward the one-unit rule even when the server would ignore it, so a second eggs row is refused",
+      "evidence": "src/web/routes/catalog.ts: the unitsOf set is filled before the !r.orig && r.unit !== defaultUnit(p) skip. Probe: product=[eggs,eggs], unit=[pcs,g], unit_orig=[pcs,''] returns 400 «у двох рядках з різними одиницями», although the g on the fresh row would never be applied.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-8 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep 'eggs saved+fresh'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 238,
+      "line_end": 246,
+      "confidence": 0.7,
+      "recommendation": "Add a row's unit to the one-unit set only after the fresh-row skip, i.e. use the unit that would actually apply (the product's unit for an ignored row)."
+    }
+  ]
+}
