@@ -36,3 +36,23 @@ test('recognising a receipt shows a loader on the button', async ({ page }) => {
   expect(st.spin).toBe('btnspin');
   await expect(page).toHaveURL(/\/receipts\/\d+/);
 });
+
+test('loader leaves prevented submits alone and clears on back/forward restore', async ({ page }) => {
+  // review of fe7d1cc: acceptance row had no check for these two
+  await page.goto('/receipts/new');
+  const state = await page.evaluate(async () => {
+    const f = document.querySelector('form[action="/receipts"]') as HTMLFormElement;
+    const b = f.querySelector('button[type=submit]') as HTMLButtonElement;
+    const stop = (e: Event) => e.preventDefault();
+    document.addEventListener('submit', stop);
+    f.requestSubmit(b);
+    await new Promise((r) => setTimeout(r, 60));
+    const prevented = b.classList.contains('is-busy');
+    document.removeEventListener('submit', stop);
+    b.classList.add('is-busy'); b.setAttribute('aria-busy', 'true'); b.dataset.idle = 'Розпізнати'; b.textContent = 'Розпізнаю чек…';
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    return { prevented, busyAfter: b.classList.contains('is-busy'), aria: b.getAttribute('aria-busy'), text: b.textContent };
+  });
+  expect(state.prevented, 'a submit another handler took over gets no loader').toBe(false);
+  expect([state.busyAfter, state.aria, state.text]).toEqual([false, null, 'Розпізнати']);
+});

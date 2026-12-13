@@ -42,6 +42,19 @@
       if (t) { b.dataset.idle = b.textContent; b.textContent = t; }
     }, 0);
   });
+  // bulk delete on «Ціни продуктів»: «Вибрати всі» and a live count on the button (without JS the form still posts)
+  $$('form[data-bulk]').forEach((f) => {
+    const all = f.querySelector('[data-pick-all]'); const btn = f.querySelector('[data-bulk-btn]');
+    const picks = () => [...f.querySelectorAll('input.pick')];
+    const sync = () => {
+      const n = picks().filter((x) => x.checked).length;
+      if (btn) { btn.textContent = n ? `Видалити вибрані (${n})` : 'Видалити вибрані'; btn.disabled = n === 0; }
+      if (all) { all.checked = n > 0 && n === picks().length; all.indeterminate = n > 0 && n < picks().length; }
+    };
+    if (all) all.addEventListener('change', () => { picks().forEach((x) => { x.checked = all.checked; }); sync(); });
+    f.addEventListener('change', (e) => { if (e.target.classList && e.target.classList.contains('pick')) sync(); });
+    sync();
+  });
   // back/forward cache brings the page back as it was left: drop the loaders
   window.addEventListener('pageshow', (ev) => {
     if (!ev.persisted) return;

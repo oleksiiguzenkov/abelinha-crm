@@ -1,0 +1,90 @@
+{
+  "snapshot": "558826f94ed636437090a0ed98c306f2c2314d91",
+  "summary": "Mostly meets the request: bulk delete on /prices works and is protected (session, origin, recipe products kept and named), the unit can be changed on edit, and the review fixes pass their tests. But the new «Це інгредієнт» → add-as-new rule also applies to discount lines, so one click creates a product with a negative price. The root cause in owner message (2) is still there: receipt lines with no pack size are still created as «штуки». Ship once F1 is fixed. F2 is the owner's call.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: new routes are owner-only behind the session; no public create, login or token surface changed",
+    "4",
+    "5 skipped: no config, env or startup change in the diff",
+    "6 skipped: no auth or session code changed",
+    "7 skipped: no personal data touched; product delete only",
+    "8",
+    "9 skipped: single-owner app, no second user or roles"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "«Це інгредієнт» on a discount line now creates a product with a negative price",
+      "evidence": "src/web/routes/catalog.ts:437 sets addNew=true for any skipped line with no product. Discount lines (priceCents<0, folded or not) are stored skipped with no product (src/domain/receipts.ts createDraft) and render the «Це інгредієнт» button (catalog.ts:415). Probe: unskipping 'Promoção' (-1,00 €) and applying created product [\"Promoção\",\"pcs\",1,-100] plus a -100 price_history row. Before this change unskip left add_new=0, so apply ignored the line. This undermines the review fix 'never a 0 € price'.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-4 && bash scripts/n22.sh node --test --import tsx .review-probes/p2.test.ts 2>&1 | grep PROBE | head -5",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 437,
+      "line_end": 437,
+      "confidence": 0.9,
+      "recommendation": "Only set addNew when l.price_cents > 0, and refuse unskip of a negative line in editDraft the way fee lines are refused. Alternatively, hide «Це інгредієнт» on negative lines. Add a test."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Request (2) root cause not addressed: receipt lines with no pack size are still created as «штуки» (inference: the request may expect this fixed)",
+      "evidence": "src/domain/receipts.ts:182 still uses base_unit ?? 'pcs' with pack 1. Probe: line 'NATAS' (whipped cream, packQty null) became [\"Natas\",\"pcs\",1,159]. The change only lets the owner change the unit afterwards. Every new cream or milk product from such a receipt still arrives as pieces, which is the «что за штуки?» complaint. No acceptance row covers creation.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-4 && bash scripts/n22.sh node --test --import tsx .review-probes/p2.test.ts 2>&1 | grep 'PROBE products'",
+      "file": "src/domain/receipts.ts",
+      "line_start": 182,
+      "line_end": 182,
+      "confidence": 0.55,
+      "recommendation": "Confirm with the owner. If the creation default is in scope, do not create a product when the unit is unknown: leave the line for the owner to set the unit on the draft, or ask the AI for a unit. Otherwise record this as an explicit owner decision."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Duplicate unknown line is dropped without remembering its receipt name or price",
+      "evidence": "src/domain/receipts.ts:180 skips the second line with `continue` and counts it as historyOnly. Probe: 'NATAS 2' (1,69 €) produced no price_history row and no product_names/alias entry. A later receipt with 'NATAS 2' will not auto-match the product created from 'NATAS'.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-4 && bash scripts/n22.sh node --test --import tsx .review-probes/p2.test.ts 2>&1 | grep 'PROBE history'",
+      "file": "src/domain/receipts.ts",
+      "line_start": 180,
+      "line_end": 180,
+      "confidence": 0.85,
+      "recommendation": "Map key to the created pid. For later duplicates, run remember.run(pid, store, raw) and add the raw to aliases instead of a bare continue."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Query-driven «Не видалено — є в рецептах» banner names any product id given in ?kept=",
+      "evidence": "src/web/routes/catalog.ts:332 keptBanner resolves the names from the query string without checking recipe use. GET /prices?kept=<id of a product in no recipe> shows 'Не видалено — є в рецептах: PD'. The notice does not match the stored state.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-4 && bash scripts/n22.sh node --test --import tsx .review-probes/p1.test.ts 2>&1 | grep 'fake kept banner'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 332,
+      "line_end": 335,
+      "confidence": 0.9,
+      "recommendation": "Filter the kept ids to products that still have recipe_items rows."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "Bulk-delete id parsing accepts '7.0' and '0x7' as product 7",
+      "evidence": "src/web/routes/catalog.ts:321 uses Number() on each id, so 'id=7.0' deleted product 7 (probe: t=deleted, product gone). The single-delete route uses idParam.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-4 && bash scripts/n22.sh node --test --import tsx .review-probes/p2.test.ts 2>&1 | grep 'payload id=7.0'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 321,
+      "line_end": 321,
+      "confidence": 0.8,
+      "recommendation": "Accept only /^[1-9]\\d*$/ before Number()."
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "title": "New CSS uses an undefined --accent token (consistency with DESIGN.md)",
+      "evidence": "public/app.css:805 sets accent-color: var(--accent, currentColor). --accent is not defined in app.css or DESIGN.md, so the checkboxes fall back to the text colour.",
+      "reproduce": "grep -n -- '--accent' /tmp/claude-1000/s/034061615795/scratchpad/rev-4/DESIGN.md /tmp/claude-1000/s/034061615795/scratchpad/rev-4/public/app.css",
+      "file": "public/app.css",
+      "line_start": 805,
+      "line_end": 805,
+      "confidence": 0.85,
+      "recommendation": "Use the brand token DESIGN.md defines."
+    }
+  ]
+}

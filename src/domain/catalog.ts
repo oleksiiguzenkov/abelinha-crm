@@ -108,14 +108,14 @@ export function createProduct(db: DB, p: { name: string; base_unit: 'g' | 'ml' |
 }
 
 /** Manual edit of price / pack / store: recorded in the history as a manual entry dated today. */
-export function updateProduct(db: DB, id: number, p: { name?: string; pack_qty?: number; store?: string; price_cents?: number | null; group_name?: string; not_bought?: boolean }, today: string, now = Date.now()): void {
+export function updateProduct(db: DB, id: number, p: { name?: string; base_unit?: 'g' | 'ml' | 'pcs'; pack_qty?: number; store?: string; price_cents?: number | null; group_name?: string; not_bought?: boolean }, today: string, now = Date.now()): void {
   const cur = getProduct(db, id);
   if (!cur) throw new DomainError('not_found', 'Продукт не знайдено', 404);
   db.transaction(() => {
     const priceChanged = p.price_cents !== undefined && p.price_cents !== cur.price_cents;
     const packChanged = p.pack_qty !== undefined && p.pack_qty !== cur.pack_qty;
-    db.prepare(`UPDATE products SET name=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=? WHERE id=?`).run(
-      p.name ?? cur.name, p.pack_qty ?? cur.pack_qty, p.store ?? cur.store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
+    db.prepare(`UPDATE products SET name=?, base_unit=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=? WHERE id=?`).run(
+      p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.pack_qty ?? cur.pack_qty, p.store ?? cur.store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
       p.group_name ?? cur.group_name, p.not_bought === undefined ? cur.not_bought : p.not_bought ? 1 : 0,
       priceChanged || packChanged ? today : cur.price_date, id);
     if ((priceChanged || packChanged) && (p.price_cents ?? cur.price_cents) !== null) {

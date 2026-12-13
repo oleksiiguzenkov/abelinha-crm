@@ -798,3 +798,10 @@ ol.ordermsgs .tr { border-top: 1px dashed var(--line); padding-top: 4px; margin-
 .btn.is-busy::before { content: ''; flex: none; display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
 @keyframes btnspin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn.is-busy::before { animation-duration: 2.4s; } }
+
+/* «Ціни продуктів»: a checkbox before each product for bulk delete */
+.pickrow { display: flex; align-items: center; gap: 4px; }
+.pickrow > a.row { flex: 1 1 auto; min-width: 0; }
+.pickrow > .pick { flex: none; width: 22px; height: 22px; margin: 0 4px 0 8px; accent-color: var(--accent, currentColor); }
+.pickall { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 0 8px; min-height: 44px; }
+.pickall input { width: 20px; height: 20px; }

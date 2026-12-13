@@ -93,7 +93,8 @@ export function foldDiscounts(lines: DraftLine[]): DraftLine[] {
     if (l.isFee || l.priceCents >= 0) continue;
     let j = i - 1;
     while (j >= 0 && (out[j].isFee || out[j].priceCents < 0)) j--;
-    if (j >= 0 && out[j].priceCents + l.priceCents >= 0) out[j].priceCents += l.priceCents;
+    // a discount that would make the item free is left alone (never a 0 € price)
+    if (j >= 0 && out[j].priceCents + l.priceCents > 0) out[j].priceCents += l.priceCents;
   }
   return out;
 }
@@ -158,6 +159,7 @@ export function applyReceipt(db: DB, id: number, now: number): ApplyResult {
     if (store !== r.store) db.prepare('UPDATE receipts SET store = ? WHERE id = ?').run(store, id);
     const remember = db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?,?,?,?) ON CONFLICT(product_id, store, pt_name) DO UPDATE SET last_seen = MAX(COALESCE(last_seen, \'\'), excluded.last_seen)');
     const res: ApplyResult = { updated: 0, historyOnly: 0, created: 0 };
+    const createdHere = new Set<string>(); // the same unknown item on two lines makes one product
     for (const l of lines) {
       if (l.skipped || (l as ReceiptLine & { is_fee?: number }).is_fee) continue;
       if (l.product_id) {
@@ -174,7 +176,10 @@ export function applyReceipt(db: DB, id: number, now: number): ApplyResult {
           res.updated++;
         } else res.historyOnly++;
       } else if (l.add_new) {
-        const pid = createProduct(db, { name: l.name || l.raw, base_unit: (l.base_unit as 'g' | 'ml' | 'pcs') ?? 'pcs', pack_qty: l.pack_qty ?? 1, store, price_cents: l.price_cents, price_date: r.purchased_at, photo_url: l.photo_url }, now);
+        const key = (l.name || l.raw).trim().toLowerCase();
+        if (createdHere.has(key)) { res.historyOnly++; continue; }
+        createdHere.add(key);
+        const pid = createProduct(db, { name: l.name || l.raw, base_unit: (l.base_unit as 'g' | 'ml' | 'pcs') ?? 'pcs', pack_qty: l.pack_qty && l.pack_qty > 0 ? l.pack_qty : 1, store, price_cents: l.price_cents, price_date: r.purchased_at, photo_url: l.photo_url }, now);
         db.prepare('UPDATE price_history SET receipt_id = ?, pt_name = ? WHERE product_id = ?').run(id, l.raw, pid);
         remember.run(pid, store, l.raw.trim(), r.purchased_at);
         db.prepare('UPDATE products SET aliases = ? WHERE id = ?').run(JSON.stringify([l.raw]), pid);

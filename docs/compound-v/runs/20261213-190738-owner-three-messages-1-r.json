@@ -202,6 +202,11 @@
       "at": "2026-12-13T19:15:21.602942+00:00",
       "consumed": true,
       "source": "transcript"
+    },
+    {
+      "agent_id": "abb59ed7aefc844b1",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-13T19:25:39.671833+00:00"
     }
   ],
   "reviews": [

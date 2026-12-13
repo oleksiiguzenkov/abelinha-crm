@@ -251,3 +251,20 @@ test('lidl_photo_fills_empty', async () => {
   assert.equal(getProduct(db, butter)!.photo_url, 'https://img.lidl/maslo.jpg', 'an empty photo on an existing product is filled');
   assert.equal(getProduct(db, cream)!.photo_url, 'https://img.lidl/own.jpg', 'an existing photo is kept');
 });
+
+test('review_fixes_duplicates_zero_pack_full_discount', () => {
+  // review of fe7d1cc: one product per unknown item; pack 0 does not break apply; a 100 % discount is not folded
+  const db = freshDb();
+  const L = (raw: string, priceCents: number, packQty: number | null = null, isIngredient = true) => ({ raw, name: raw, priceCents, packQty, baseUnit: packQty === null ? null : 'g' as const, isIngredient, productId: null });
+  const id = createDraft(db, { source: 'upload', store: 'Lidl', date: '2026-11-27', totalCents: null, lines: [
+    L('MANTEIGA', 199), L('MANTEIGA', 199), L('FARINHA', 89, 0), L('OVOS', 300), L('Oferta', -300, null, false),
+  ] }, NOW);
+  const lines = getReceipt(db, id).lines;
+  assert.equal(lines.find((l) => l.raw === 'OVOS')!.price_cents, 300, 'a discount equal to the price is not folded');
+  const res = applyReceipt(db, id, NOW);
+  assert.equal(res.created, 3);
+  const ps = listProducts(db);
+  assert.equal(ps.filter((p) => p.name === 'MANTEIGA').length, 1, 'one product for two lines');
+  assert.equal(ps.find((p) => p.name === 'FARINHA')!.pack_qty, 1, 'pack 0 becomes 1');
+  assert.ok(ps.every((p) => (p.price_cents ?? 1) > 0), 'no 0 € price');
+});

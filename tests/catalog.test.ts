@@ -51,3 +51,41 @@ test('recipe_edit_scope', () => {
   assert.notEqual(orderQuote(db, getOrder(db, open)!).costCents, beforeOpen);
   assert.equal(orderQuote(db, getOrder(db, closed)!).costCents, beforeClosed);
 });
+
+test('bulk_delete_products_keeps_recipe_ones', async () => {
+  // owner 2026-12-13: «массовое удаление» on «Ціни продуктів»
+  const { web } = await import('./webkit.ts');
+  const { createProduct, listProducts } = await import('../src/domain/catalog.ts');
+  const w = await web();
+  const { butter } = withNapoleonRecipe(w.db);
+  const water = createProduct(w.db, { name: 'Питна вода', base_unit: 'ml', pack_qty: 6000, store: 'Lidl', price_cents: 96, price_date: '2026-11-27' }, NOW);
+  const banana = createProduct(w.db, { name: 'Банани', base_unit: 'g', pack_qty: 802, store: 'Lidl', price_cents: 79, price_date: '2026-11-27' }, NOW);
+  const page = await w.get('/prices');
+  assert.match(page.body, /data-pick-all/); assert.match(page.body, new RegExp(`name="id" value="${water}"`));
+  const r = await w.post('/prices/delete', { id: [String(water), String(banana), String(butter), '999999', 'abc'] } as unknown as Record<string, string>);
+  assert.equal(r.status, 303);
+  assert.match(r.location, /t=deleted/); assert.match(r.location, new RegExp(`kept=${butter}`));
+  const names = listProducts(w.db).map((p) => p.name);
+  assert.equal(names.includes('Питна вода'), false); assert.equal(names.includes('Банани'), false);
+  assert.ok(names.includes('Масло 82%'), 'a product in a recipe is kept');
+  const after = await w.get(r.location);
+  assert.match(after.body, /Не видалено — є в рецептах: Масло 82%/);
+  assert.match((await w.post('/prices/delete', {})).location, /t=nothing_selected/);
+  // a cross-site post is refused like every other form
+  assert.equal((await w.post('/prices/delete', { id: String(banana) }, { origin: 'https://evil.example' })).status, 403);
+});
+
+test('product_unit_can_change_on_edit', async () => {
+  // owner screenshot 2026-12-13: «Збиті вершки … 120 шт» — a receipt product with no pack size came in as pieces
+  const { web } = await import('./webkit.ts');
+  const { createProduct, getProduct } = await import('../src/domain/catalog.ts');
+  const w = await web();
+  const id = createProduct(w.db, { name: 'Збиті вершки', base_unit: 'pcs', pack_qty: 1, store: 'Lidl', price_cents: 159, price_date: '2026-11-27' }, NOW);
+  const page = await w.get(`/prices/${id}`);
+  assert.match(page.body, /name="unit"/); assert.match(page.body, /<option value="pcs" selected/);
+  const r = await w.post(`/prices/${id}`, { name: 'Збиті вершки', unit: 'ml', pack: '250', price: '1,59', store: 'Lidl' });
+  assert.equal(r.status, 303);
+  const p = getProduct(w.db, id)!;
+  assert.deepEqual([p.base_unit, p.pack_qty], ['ml', 250]);
+  assert.equal((await w.post(`/prices/${id}`, { name: 'Збиті вершки', unit: 'kg', pack: '250', store: 'Lidl' })).status, 400, 'unknown unit refused');
+});

@@ -58,6 +58,13 @@ export function productInput(b: Record<string, string>, o: { prefix?: string; cr
     const u = b[k('unit')] ?? '';
     if (u !== 'g' && u !== 'ml' && u !== 'pcs') throw new DomainError('unit', 'Оберіть одиницю: грами, мілілітри або штуки', 400, k('unit'));
     unit = u;
+  } else if (o.current) {
+    // an existing product may change its unit (a receipt line with no pack size arrives as «штуки»)
+    const u = b[k('unit')];
+    if (u !== undefined && u !== '') {
+      if (u !== 'g' && u !== 'ml' && u !== 'pcs') throw new DomainError('unit', 'Оберіть одиницю: грами, мілілітри або штуки', 400, k('unit'));
+      unit = u;
+    }
   }
   const priceTxt = (b[k('price')] ?? '').trim();
   const packTxt = (b[k('pack')] ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
@@ -253,9 +260,11 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
 ${lidlExpired ? banner('alert', 'Lidl Plus: увійдіть знову, щоб ціни оновлювались.', { href: '/more/connections#lidl', label: 'Підключити' }) : ''}
 <form method="get" action="/prices" class="hstack" role="search"><label class="sr-only" for="pq">Пошук</label><input id="pq" name="q" value="${qs.q ?? ''}" placeholder="Назва українською або з чека">${store ? html`<input type="hidden" name="store" value="${store}">` : ''}${button('Знайти', { sm: true })}</form>
 <div class="seg wrap" role="group" aria-label="Магазин"><a href="/prices" class="${!store && !stale ? 'on' : ''}">Усі</a>${groups.map((g) => html`<a href="/prices?store=${encodeURIComponent(g)}" class="${store === g ? 'on' : ''}">${g}</a>`)}<a href="/prices?stale=1" class="${stale ? 'on' : ''}">Давно не оновлювались</a></div>
-${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name)}
+${keptBanner(qs.kept)}
+${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name)}
 <span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
-<span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a>`; })}</div>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new', kind: 'primary' }))}`;
+<span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a></div>`; })}</div>
+<div class="hstack sticky-actions"><label class="pickall"><input type="checkbox" data-pick-all> Вибрати всі</label>${button('Видалити вибрані', { kind: 'danger', attrs: 'data-bulk-btn' })}</div></form>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new', kind: 'primary' }))}`;
     return sendHtml(reply, shell(db, { title: 'Ціни продуктів', active: 'more', body: body2, toast: qs.t }));
   });
   const productForm = (reply: Rep, p: Product | null, errors: FieldErr[], status = 200, v: Record<string, string> = {}, toast?: string) => {
@@ -265,7 +274,7 @@ ${list.length ? html`<div class="list">${list.map((p) => { const pt = ptNameFor(
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"` })}
-<div class="grid2">${p ? '' : html`<div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}">${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select></div>`}
+<div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}</div>
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
 <div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${v.store ?? p?.store ?? 'Lidl'}"><datalist id="stores">${stores.map((s) => html`<option value="${s.name}"></option>`)}</datalist></div></div>
@@ -304,9 +313,26 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.post('/prices/:id', async (req, reply) => {
     const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
     const b = body(req);
-    try { const x = productInput(b, { defaultStore: 'Інше', current: p }); updateProduct(db, p.id, { name: x.name, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
+    try { const x = productInput(b, { defaultStore: 'Інше', current: p }); updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: x.pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`); }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
+  // bulk delete (owner 2026-12-13): products used in recipes are kept and named on the list
+  app.post('/prices/delete', async (req, reply) => {
+    const ids = [...new Set(bodyAll(req, 'id').map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 1000);
+    if (!ids.length) return see(reply, '/prices?t=nothing_selected');
+    const kept: number[] = []; let n = 0;
+    for (const id of ids) {
+      if (!getProduct(db, id)) continue;
+      try { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, id); n++; }
+      catch (e) { if (e instanceof DomainError && e.code === 'product_in_use') kept.push(id); else throw e; }
+    }
+    log('products_bulk_deleted', { count: n, kept: kept.length });
+    return see(reply, `/prices?t=${n ? 'deleted' : 'nothing_deleted'}${kept.length ? `&kept=${kept.slice(0, 50).join(',')}` : ''}`);
+  });
+  const keptBanner = (kept: string | undefined) => {
+    const names = (kept ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 50).map((id) => getProduct(db, id)?.name).filter(Boolean) as string[];
+    return names.length ? banner('warn', `Не видалено — є в рецептах: ${names.join(', ')}. Приберіть їх із рецептів або позначте «не купується».`) : '';
+  };
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
 
   // ---------- Product photos (lidl.pt search on demand, candidate choice, «Без фото», own photo)
@@ -407,7 +433,8 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
         const e: { id: number; productId?: number | null; skipped?: boolean; addNew?: boolean } = { id: l.id };
         if (`p_${l.id}` in b) e.productId = b[`p_${l.id}`] ? Number(b[`p_${l.id}`]) : null;
         if (b.skip === String(l.id)) e.skipped = true;
-        if (b.unskip === String(l.id)) e.skipped = false;
+        // «Це інгредієнт» on an unknown line: it becomes a new product like the other unknown ingredients
+        if (b.unskip === String(l.id)) { e.skipped = false; if (!l.product_id) e.addNew = true; }
         if (!l.skipped && b.skip !== String(l.id)) e.addNew = b[`new_${l.id}`] === '1';
         return e;
       });
