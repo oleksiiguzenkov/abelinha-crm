@@ -1,12 +1,28 @@
 // Request-level protections (A75–A79, A83, A84).
 import net from 'node:net';
 
+/** TRUSTED_PROXIES entries: exact addresses or CIDR ranges (e.g. the Docker network the proxy sits in). */
+export function isTrusted(ip: string, trusted: string[]): boolean {
+  if (!ip || !net.isIP(ip)) return false;
+  for (const t of trusted) {
+    const slash = t.indexOf('/');
+    if (slash < 0) { if (normIp(t) === ip) return true; continue; }
+    const base = t.slice(0, slash); const bits = Number(t.slice(slash + 1));
+    const fam = net.isIPv4(base) ? 'ipv4' : net.isIPv6(base) ? 'ipv6' : null;
+    if (!fam || !Number.isInteger(bits) || bits < 0 || bits > (fam === 'ipv4' ? 32 : 128)) continue;
+    if ((fam === 'ipv4') !== net.isIPv4(ip)) continue;
+    const bl = new net.BlockList(); bl.addSubnet(base, bits, fam);
+    if (bl.check(ip, fam)) return true;
+  }
+  return false;
+}
+
 /** Client IP: X-Forwarded-For is trusted only when the TCP peer is a configured proxy (A84). */
 export function clientIp(remote: string | undefined, xff: string | string[] | undefined, trusted: string[]): string {
   const peer = normIp(remote ?? '');
-  if (!xff || !trusted.includes(peer)) return peer;
+  if (!xff || !isTrusted(peer, trusted)) return peer;
   const hops = (Array.isArray(xff) ? xff.join(',') : xff).split(',').map((s) => normIp(s.trim())).filter(Boolean);
-  for (let i = hops.length - 1; i >= 0; i--) if (!trusted.includes(hops[i])) return hops[i];
+  for (let i = hops.length - 1; i >= 0; i--) if (!isTrusted(hops[i], trusted)) return hops[i];
   return peer;
 }
 function normIp(ip: string): string { return ip.startsWith('::ffff:') && net.isIPv4(ip.slice(7)) ? ip.slice(7) : ip; }

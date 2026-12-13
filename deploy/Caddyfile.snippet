@@ -1,16 +1,16 @@
-# Add to the existing Caddyfile on the VPS, then: caddy reload
+# Add to the VPS Caddyfile (IIP: /root/iip/deployment/environments/production/Caddyfile, mounted into iip-caddy-1),
+# then: docker exec iip-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+# The web container joins the Caddy container's network (iip_iip) under the alias abelinha-web.
 crm.abelinhafeliz.pt {
 	encode zstd gzip
 	request_body {
 		max_size 25MB
 	}
-	reverse_proxy 127.0.0.1:3010 {
-		header_up X-Forwarded-For {remote_host}
-	}
+	reverse_proxy abelinha-web:3000
 	log {
-		output file /var/log/caddy/crm.log
+		output stdout
 		format filter {
-			wrap json
+			wrap console
 			fields {
 				request>uri query {
 					delete code

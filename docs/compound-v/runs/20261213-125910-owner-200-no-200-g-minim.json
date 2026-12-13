@@ -19,7 +19,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "verified",
   "plan": null,
   "receipts": {
     "live": {
@@ -72,10 +72,12 @@
   "request": "Owner: «200г - не нужно оставлять» — no 200 g minimum on the real weight at close (only > 0 and ≤ 1000 kg). Plus two low findings of run 20261212-233200: the 10 000 € balance cap breaks closing a very large cake with an empty balance field; a malformed or past Retry-After leaves Jev with no pause.",
   "review_round": 0,
   "reviewer": "claude",
-  "sessions": [],
+  "sessions": [
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb"
+  ],
   "setup_cmd": null,
   "spec": null,
-  "stage": "verify",
+  "stage": "done",
   "stop_refusals": [],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
@@ -165,7 +167,16 @@
   ],
   "tier": "light",
   "timeout_s": 900,
-  "usage": {},
+  "transcripts": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"
+  },
+  "usage": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": {
+      "last_usd": 111.4731334949999,
+      "start_usd": 111.4731334949999,
+      "unknown_cost": false
+    }
+  },
   "usage_by_stage": {},
   "waivers": {}
 }

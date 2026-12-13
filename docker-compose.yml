@@ -1,5 +1,11 @@
-# Web and worker share one data volume. No host ports 80/443: the existing Caddy on the VPS proxies to 127.0.0.1:3010.
+# Web and worker share one data volume. No host ports 80/443: the VPS's Caddy runs in Docker
+# (IIP's iip-caddy-1 on the network iip_iip) and proxies to this web container by the alias abelinha-web:3000.
+# 127.0.0.1:3010 stays published only for local health checks on the VPS.
 name: abelinha
+x-logging: &logging
+  # the VPS disk once filled up with container logs: cap them
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
 services:
   web:
     build: .
@@ -7,9 +13,12 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # host Caddy reaches the container through the bridge gateway of the fixed network below
-      TRUSTED_PROXIES: 172.30.10.1
-    networks: [app]
+      # Caddy reaches us over the edge network; its address there changes when it is recreated, so trust the range
+      TRUSTED_PROXIES: ${EDGE_SUBNET:-172.18.0.0/16}
+    networks:
+      app: {}
+      edge:
+        aliases: [abelinha-web]
     ports:
       - "127.0.0.1:3010:3000"
     volumes:
@@ -17,6 +26,7 @@ services:
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    logging: *logging
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 60s
@@ -35,11 +45,16 @@ services:
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    logging: *logging
 networks:
   app:
     ipam:
       config:
         - subnet: 172.30.10.0/24
           gateway: 172.30.10.1
+  edge:
+    # the existing network of the VPS's Caddy container (IIP stack); override with EDGE_NETWORK
+    external: true
+    name: ${EDGE_NETWORK:-iip_iip}
 volumes:
   data:

@@ -33,7 +33,7 @@ The browser tests start the web process with `NODE_ENV=test ABELINHA_FAKES=1` (f
 | `STT_MODEL`, `STT_BASE_URL`, `STT_API_KEY` | no | speech-to-text overrides; default `gpt-transcribe` at OpenAI with `OPENAI_API_KEY` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | yes | web push (`npx web-push generate-vapid-keys`) |
 | `INSTAGRAM_APP_SECRET`, `INSTAGRAM_VERIFY_TOKEN` | for Instagram | Meta app secret (webhook signature) and the verify token you choose |
-| `TRUSTED_PROXIES` | behind a proxy | exact proxy IPs whose `X-Forwarded-For` is honoured |
+| `TRUSTED_PROXIES` | behind a proxy | proxy IPs or CIDR ranges whose `X-Forwarded-For` is honoured (docker-compose sets the Caddy network range) |
 | `BACKUP_TARGET` | recommended | `user@host:dir` for the nightly encrypted off-site copy (Hetzner Storage Box, SFTP port 23) |
 | `DATA_DIR`, `PORT`, `HOST` | no | defaults `data`, `3000`, `0.0.0.0` |
 

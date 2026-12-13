@@ -94,6 +94,14 @@ test('healthz', async () => {
 test('trusted_proxy_ip', () => {
   assert.equal(clientIp('172.18.0.2', '203.0.113.9', ['172.18.0.2']), '203.0.113.9');
   assert.equal(clientIp('198.51.100.7', '203.0.113.9', ['172.18.0.2']), '198.51.100.7', 'untrusted peer: header ignored');
+  // CIDR (deploy: Caddy runs in Docker on iip_iip, 172.18.0.0/16, with a changing address)
+  assert.equal(clientIp('172.18.0.7', '203.0.113.9', ['172.18.0.0/16']), '203.0.113.9');
+  assert.equal(clientIp('::ffff:172.18.3.4', '203.0.113.9', ['172.18.0.0/16']), '203.0.113.9', 'IPv4-mapped peer');
+  assert.equal(clientIp('172.19.0.7', '203.0.113.9', ['172.18.0.0/16']), '172.19.0.7', 'outside the range: header ignored');
+  assert.equal(clientIp('172.18.0.7', '203.0.113.9, 172.18.0.5', ['172.18.0.0/16']), '203.0.113.9', 'trusted hops skipped');
+  assert.equal(clientIp('172.18.0.7', '203.0.113.9', ['172.18.0.0/99', 'nonsense/8', '']), '172.18.0.7', 'malformed ranges trust nothing');
+  assert.equal(clientIp('2001:db8::5', '203.0.113.9', ['2001:db8::/32']), '203.0.113.9', 'IPv6 range');
+  assert.equal(clientIp('10.0.0.1', '203.0.113.9', ['2001:db8::/32']), '10.0.0.1', 'family mismatch');
   assert.equal(clientIp('172.18.0.2', '1.1.1.1, 203.0.113.9', ['172.18.0.2']), '203.0.113.9', 'rightmost hop');
   assert.equal(netOf('2001:db8:1:2:3:4:5:6'), netOf('2001:db8:1:2:ffff::1'), 'same /64');
 });

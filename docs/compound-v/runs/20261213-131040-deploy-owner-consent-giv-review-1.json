@@ -1,0 +1,42 @@
+{
+  "snapshot": "beebf79f178577bbaa7286090752a79fa1e356e1",
+  "summary": "The request is met: web joins the external iip_iip network with the alias abelinha-web, the Caddy snippet proxies to abelinha-web:3000, TRUSTED_PROXIES accepts CIDR, and both services cap json-file logs at 10m x 3. `docker compose config` resolves cleanly and the test suite passes. One fail-open remains in CIDR parsing: an empty prefix length ('172.18.0.0/') is read as /0, so every IPv4 address counts as trusted. Ship once that is fixed. The Caddy snippet was checked by reading only, because no Caddy binary or Docker daemon was available.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4 skipped: no new routes or forms in this change; the existing suite (including the method tests) was run once and passes",
+    "5 skipped: no new secrets or example config values; TRUSTED_PROXIES defaults to empty (trusts nothing) outside compose",
+    "6 skipped: no session code touched",
+    "7 skipped: no personal-data storage touched (the Caddy log filter drops the code query param and Cookie header, checked by reading)",
+    "8 skipped: no identifier normalisers touched",
+    "9 skipped: no authorization code touched"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Malformed CIDR with an empty prefix ('172.18.0.0/') is parsed as /0 and trusts every IPv4 address",
+      "evidence": "src/web/security.ts:10-12: bits = Number(t.slice(slash+1)), and Number('') is 0, which passes Number.isInteger and the range check. Probe: isTrusted('198.51.100.7', ['172.18.0.0/']) returns true. Number() also accepts '1e1' and '16.0'. Behind Caddy this marks every real client address in X-Forwarded-For as trusted, so clientIp falls back to the Caddy peer and all clients share one rate-limit bucket: one attacker's failed logins slow or lock everyone (S6). The test 'malformed ranges trust nothing' (tests/security.test.ts:102) does not cover this input.",
+      "reproduce": "cd CHECKOUT && node --import tsx .review-probes/probe2.ts   # prints: \"172.18.0.0/\" 198.51.100.7 true",
+      "file": "src/web/security.ts",
+      "line_start": 10,
+      "line_end": 12,
+      "confidence": 0.95,
+      "recommendation": "Accept the prefix only if it matches /^\\d{1,3}$/ before calling Number(), and add '172.18.0.0/' and '172.18.0.0/1e1' to the malformed-ranges test."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "XFF hops are not checked to be IP addresses, so a trusted peer can pass arbitrary strings as the client identity",
+      "evidence": "src/web/security.ts:24-25: hops are only trimmed and normalised. clientIp('172.18.0.7', 'not-an-ip', ['172.18.0.0/16']) returns 'not-an-ip'. With a broad trust (for example 0.0.0.0/0 or F1), a client-supplied IPv6 or garbage hop becomes the rate-limit key, so the identity can rotate. Any container on iip_iip (all of 172.18.0.0/16 is trusted) can do the same. Caddy overwrites incoming XFF by default, so this is not reachable through Caddy itself.",
+      "reproduce": "cd CHECKOUT && node --import tsx .review-probes/probe.ts | grep -E 'garbage|v6 hop'",
+      "file": "src/web/security.ts",
+      "line_start": 24,
+      "line_end": 25,
+      "confidence": 0.7,
+      "recommendation": "Filter hops with net.isIP() and return the peer when the rightmost untrusted hop is not a valid IP."
+    }
+  ]
+}

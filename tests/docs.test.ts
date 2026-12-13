@@ -10,8 +10,12 @@ test('compose_valid_no_80_443', () => {
   assert.match(y, /^\s{2}web:/m); assert.match(y, /^\s{2}worker:/m);
   assert.ok(!/["\s-](0\.0\.0\.0:)?(80|443):/.test(y), 'no host port 80/443');
   for (const m of y.matchAll(/-\s*"([^"]+)"/g)) if (/:\d+$/.test(m[1])) assert.match(m[1], /^127\.0\.0\.1:/, `port ${m[1]} bound to loopback`);
-  assert.match(read('OPERATOR.md'), /reverse_proxy 127\.0\.0\.1:3010/);
-  assert.match(read('deploy/Caddyfile.snippet'), /reverse_proxy 127\.0\.0\.1:3010/);
+  // the VPS Caddy runs in Docker (IIP): it reaches the web container by its alias on the shared network
+  assert.match(read('OPERATOR.md'), /reverse_proxy abelinha-web:3000/);
+  assert.match(read('deploy/Caddyfile.snippet'), /reverse_proxy abelinha-web:3000/);
+  assert.match(y, /aliases: \[abelinha-web\]/);
+  assert.match(y, /external: true/);
+  assert.match(y, /max-size: "10m"/, 'container logs capped');
   // docker compose config, when docker is available here
   let out = '';
   try { out = execFileSync('docker', ['compose', '-f', 'docker-compose.yml', '--env-file', '/dev/null', 'config', '--no-interpolate', '--quiet'], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, COMPOSE_DISABLE_ENV_FILE: '1' } }).toString(); }

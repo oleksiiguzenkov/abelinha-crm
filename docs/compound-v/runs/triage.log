@@ -177,3 +177,12 @@
 {"at": "2026-12-13T12:47:14+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
 {"at": "2026-12-13T12:57:51+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
 {"at": "2026-12-13T12:58:54+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "unclassified", "prompt_chars": 53}
+{"at": "2026-12-13T13:04:56+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T13:06:07+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "greeting", "prompt_chars": 2}
+{"at": "2026-12-13T13:06:55+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T13:08:15+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "unclassified", "prompt_chars": 399}
+{"at": "2026-12-13T13:08:23+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": "full", "reason": "unclassified", "prompt_chars": 21}
+{"at": "2026-12-13T13:14:28+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T13:14:31+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T13:16:13+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-13T13:16:13+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1095}
