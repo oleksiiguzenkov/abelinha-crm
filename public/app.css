@@ -605,7 +605,8 @@ ul.list, ol.list { list-style: none; margin: 0; }
 @media (min-width: 768px) { .sumcol { position: sticky; top: 24px; } }
 .sticky-actions { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: calc(var(--tab) + 8px); margin: 4px -8px 0; padding: 8px; border-radius: 18px; background: var(--card); box-shadow: 0 -1px 0 var(--line-soft), 0 10px 24px rgba(46,30,26,.08); z-index: 3; }
 .sticky-actions .btn { flex: 1 1 auto; }
-.sticky-actions noscript { display: contents; }
+/* only without JS: with JS on, noscript content is raw text and would show as markup */
+@media (scripting: none) { .sticky-actions noscript { display: contents; } }
 @media (min-width: 768px) { .sticky-actions { bottom: 16px; } }
 
 /* ---- merge */

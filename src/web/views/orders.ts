@@ -83,13 +83,13 @@ ${field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmod
 ${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
 ${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors })}
 ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off', cls: 'wide-m' })}
+${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 </div>
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
 ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">` : ''}${v.chatId ? html`<input type="hidden" name="chatId" value="${v.chatId}">` : ''}
 <div class="grid2">
 ${field({ name: 'decorLabel', label: 'Декор', value: v.decorLabel, errors, optional: true, hint: 'Напр. квіти, напис' })}
 ${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: `Від ${eur(s.decorMinCents)}` })}
-${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 </div>
 <div class="field"><label for="f-notes">Нотатки <span class="opt">· необовʼязково</span></label><textarea id="f-notes" name="notes" rows="2" maxlength="2000" class="grow1">${v.notes}</textarea></div>`;
 }

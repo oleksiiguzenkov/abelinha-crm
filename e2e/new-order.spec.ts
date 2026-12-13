@@ -174,3 +174,16 @@ test('no-JS preview shows weight error', async ({ browser }) => {
   await expect(page.locator('#e-weight')).toHaveCount(0);
   await ctx.close();
 });
+
+test('no markup text in the action bar; client and packaging share a row', async ({ page }) => {
+  // regression (owner screenshot 2026-12-13): noscript content showed as raw «<button …>Порахувати</button>» text
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/orders/new');
+  const bar = page.locator('.sticky-actions');
+  await expect(bar).toBeVisible();
+  expect(await bar.innerText()).not.toMatch(/<button|Порахувати/);
+  const client = await page.getByLabel('Клієнт').boundingBox();
+  const pack = await page.getByLabel('Упаковка, €').boundingBox();
+  expect(Math.abs(client!.y - pack!.y), 'same row on desktop').toBeLessThan(4);
+  expect(pack!.x).toBeGreaterThan(client!.x + client!.width - 1);
+});

@@ -56,7 +56,9 @@
   "request": "Owner: Зефир - без коробки - 2 евро штука. Убери коробку. Макарон - 4 евро штука. Seed catalog: zefir name 'Зефір', 2 €/piece; macarons 4 €/piece. Production DB updated the same way.",
   "review_round": 0,
   "reviewer": "claude",
-  "sessions": [],
+  "sessions": [
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb"
+  ],
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
@@ -150,7 +152,16 @@
   ],
   "tier": "light",
   "timeout_s": 900,
-  "usage": {},
+  "transcripts": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"
+  },
+  "usage": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": {
+      "last_usd": 111.4731334949999,
+      "start_usd": 111.4731334949999,
+      "unknown_cost": false
+    }
+  },
   "usage_by_stage": {},
   "waivers": {}
 }
