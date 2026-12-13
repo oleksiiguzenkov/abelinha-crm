@@ -38,6 +38,8 @@ export interface Order {
 
 /** Unexpected costs on close: 0 … 10 000 € (spec 2026-12-12-close-modal). */
 export const MAX_EXTRA_COST_CENTS = 1_000_000;
+/** Balance paid on close: |x| ≤ 1 000 000 € (only to protect the maths). */
+export const MAX_BALANCE_CENTS = 100_000_000;
 /** The one check for «Непередбачені витрати», used by the order close and the merged-cake weigh-in. */
 export function checkExtraCost(cents: unknown): number {
   if (cents === undefined || cents === null) return 0;
@@ -414,14 +416,14 @@ export function closeOrder(db: DB, id: number, c: { realWeightG?: number | null;
       real = c.realWeightG ?? null;
       if (!Number.isSafeInteger(real) || (real as number) <= 0) throw new DomainError('weight', 'Вкажіть реальну вагу', 400, 'realWeight');
       if ((real as number) > MAX_ORDER_WEIGHT_G) throw new DomainError('weight', 'Завелика вага — не більше 1000 кг', 400, 'realWeight');
-      if ((real as number) < MIN_ORDER_WEIGHT_G) throw new DomainError('weight', 'Вага від 200 г (0,2 кг)', 400, 'realWeight');
     }
     const extra = shared ? 0 : checkExtraCost(c.extraCostCents);
     const s = ctx.settings ?? getSettings(db);
     const q = orderQuote(db, o, s, real ? { weightG: real } : {});
     const balance = q.priceCents - o.prepaid_cents;
     const paid = c.balancePaidCents ?? balance;
-    if (!Number.isInteger(paid) || paid < -1000000 || paid > 1000000) throw new DomainError('balance', 'Перевірте суму залишку', 400, 'balance');
+    // The balance can legitimately exceed 10 000 € on a very large cake; the cap only guards the maths (owner run 20261213-125910).
+    if (!Number.isInteger(paid) || Math.abs(paid) > MAX_BALANCE_CENTS) throw new DomainError('balance', 'Перевірте суму залишку', 400, 'balance');
     const recipe: Recipe | null = loadRecipe(db, o.cake_id);
     bumped(db, o, `status='closed', real_weight_g=?, final_price_cents=?, final_cost_cents=?, extra_cost_cents=?, cost_incomplete=?, snapshot=?, balance_paid_cents=?, balance_method=?, closed_at=?`,
       [real, q.priceCents, q.costCents + extra, extra, q.costIncomplete ? 1 : 0, JSON.stringify({ quote: q, recipe, extraCostCents: extra, at: ctx.now }), paid, c.method, ctx.now], ctx.now);

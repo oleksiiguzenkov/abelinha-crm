@@ -56,10 +56,22 @@ test('close_extra_validation', async () => {
 test('close_real_weight_bounds', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const tryClose = (g: number) => { const id = mk(db, cake, 1500); return () => closeOrder(db, id, { realWeightG: g, method: 'cash', balancePaidCents: 0 }, ver(db, id), ctx); };
-  assert.throws(tryClose(199), code('weight'));
+  // Owner 2026-12-13: «200г - не нужно оставлять» — any positive real weight closes.
+  assert.equal(tryClose(150)().real_weight_g, 150);
+  assert.equal(tryClose(1)().real_weight_g, 1);
+  assert.throws(tryClose(0), code('weight'));
   assert.equal(tryClose(200)().real_weight_g, 200);
   assert.equal(tryClose(1_000_000)().real_weight_g, 1_000_000);
   assert.throws(tryClose(1_000_001), code('weight'));
+});
+
+test('close_huge_cake_empty_balance', () => {
+  // Low finding of run 20261212-233200: a balance over 10 000 € must not block closing.
+  const db = freshDb(); const { cake } = withNapoleonRecipe(db);
+  const id = mk(db, cake, 1500);
+  const o = closeOrder(db, id, { realWeightG: 1_000_000, method: 'cash' }, ver(db, id), ctx);
+  assert.equal(o.status, 'closed');
+  assert.ok((o.balance_paid_cents ?? 0) > 1_000_000, 'balance above 10 000 € accepted');
 });
 
 function mergedThree(db: DB, cake: number) {
@@ -217,8 +229,8 @@ test('close_page_nojs_errors', async () => {
   assert.match(bad.body, /<dialog id="close-dlg"[^>]*open data-autoopen/);
   assert.match(bad.body, /name="realWeight" type="text" value="1,6"/); assert.match(bad.body, /name="extraCost" type="text" value="abc"/);
   assert.match(bad.body, /name="method" value="card" checked/);
-  const low = await w.post(`/orders/${id}/close`, { version: ver(w.db, id), realWeight: '0,199', method: 'cash' });
-  assert.equal(low.status, 400); assert.match(low.body, /Вага від 200 г/);
+  const low = await w.post(`/orders/${id}/close`, { version: ver(w.db, id), realWeight: '0', method: 'cash' });
+  assert.equal(low.status, 400); assert.match(low.body, /Вкажіть реальну вагу/);
   const ok = await w.post(`/orders/${id}/close`, { version: ver(w.db, id), realWeight: '1,6', extraCost: '7,5', method: 'cash' });
   assert.equal(ok.status, 303);
   assert.deepEqual([getOrder(w.db, id)!.status, getOrder(w.db, id)!.real_weight_g, getOrder(w.db, id)!.extra_cost_cents], ['closed', 1600, 750]);

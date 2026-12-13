@@ -78,7 +78,10 @@ test('jev_retry_after', async () => {
 test('jev_retry_after_cap', async () => {
   assert.equal(JEV_MAX_PAUSE_MS, 3_600_000);
   const cases: [string, number][] = [['3599', 3_599_000], ['3600', 3_600_000], ['3601', 3_600_000], ['1e12', 3_600_000],
-    [new Date(NOW + 2 * 3_600_000).toUTCString(), 3_600_000]];
+    [new Date(NOW + 2 * 3_600_000).toUTCString(), 3_600_000],
+    // Malformed or past values fall back to the default pause instead of no pause (low finding, run 20261212-233200).
+    ['-5', JEV_DEFAULT_PAUSE_MS], ['0', JEV_DEFAULT_PAUSE_MS], ['abc', JEV_DEFAULT_PAUSE_MS], ['1.2.3', JEV_DEFAULT_PAUSE_MS],
+    [new Date(NOW - 60_000).toUTCString(), JEV_DEFAULT_PAUSE_MS]];
   for (const [h, ms] of cases) {
     const db = freshDb(); const f = fakeJev();
     f.state.script.push({ status: 429, retryAfter: h });

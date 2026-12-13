@@ -52,10 +52,15 @@ interface JevAnswer { model?: string; answers?: Record<string, { type?: string; 
 
 function retryAfterMs(h: string | null, now: number): number | null {
   if (!h) return null;
-  const s = Number(h);
-  if (Number.isFinite(s) && s >= 0) return Math.round(s * 1000);
-  const t = Date.parse(h);
-  return Number.isFinite(t) ? Math.max(0, t - now) : null;
+  const v = h.trim();
+  // Delay-seconds form: only a plain non-negative number counts; anything else numeric-looking is malformed.
+  if (/^[+-]?[\d.]/.test(v)) {
+    const s = Number(v);
+    return Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : null;
+  }
+  // HTTP-date form: a date in the past or now is useless, so the default pause applies.
+  const t = Date.parse(v);
+  return Number.isFinite(t) && t > now ? t - now : null;
 }
 
 export interface JevStatus { status: 'ok' | 'error'; at: number; err?: string }
