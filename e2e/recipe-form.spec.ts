@@ -9,7 +9,7 @@ async function cakeEdit(page: Page, n: number): Promise<string> {
   return `${href}/edit`;
 }
 const rows = (page: Page) => page.locator('ol.ings > li.ing');
-const combo = (page: Page, i: number) => rows(page).nth(i).getByRole('combobox');
+const combo = (page: Page, i: number) => rows(page).nth(i).locator('input[role=combobox]'); // the product picker, not the unit select
 
 test('add and remove rows', async ({ page }) => {
   const url = await cakeEdit(page, 0);
@@ -120,7 +120,7 @@ test('picker keyboard and roles', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(cb).toHaveValue('Яйця L');
-  await expect(rows(page).nth(0).locator('.ing-u')).toHaveText('шт');
+  await expect(rows(page).nth(0).locator('.ing-u')).toHaveValue('pcs');
   // nothing matches: «Нічого не знайдено» and the new-product choice
   await cb.fill('qqqzzz');
   await expect(list).toContainText('Нічого не знайдено');
@@ -225,4 +225,36 @@ test('design shots', async ({ page }) => {
       await page.screenshot({ path: `test-results/design/recipe-new-${tag}.png`, fullPage: true });
     }
   }
+});
+
+test('unit is chosen right on the row', async ({ page }) => {
+  // owner 2026-12-13: «А нельзя прямо тут выбирать единицу?»
+  const url = await cakeEdit(page, 2);
+  await page.goto(url);
+  await combo(page, 0).fill('яйця');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const row = rows(page).nth(0);
+  await row.locator('input[name=qty]').fill('4');
+  const unit = row.getByLabel('Одиниця 1');
+  await expect(unit).toHaveValue('pcs');
+  const pack = row.getByLabel('Упаковка 1');
+  await expect(pack).toBeHidden();
+  await unit.selectOption('g');
+  await expect(pack).toBeVisible();
+  await expect(pack).toHaveAttribute('placeholder', 'уп., г');
+  await unit.selectOption('pcs');
+  await expect(pack).toBeHidden();
+  await unit.selectOption('g');
+  await pack.fill('600');
+  await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
+  await expect(page).toHaveURL(/t=saved/);
+  await expect(page.locator('ul.shop > li').first()).toContainText('4 г');
+  await page.goto(url);
+  await expect(rows(page).nth(0).getByLabel('Одиниця 1')).toHaveValue('g');
+  await expect(rows(page).nth(0).getByLabel('Упаковка 1')).toBeHidden();
+  // put eggs back as pieces for the other specs
+  await rows(page).nth(0).getByLabel('Одиниця 1').selectOption('pcs');
+  await rows(page).nth(0).getByLabel('Упаковка 1').fill('10');
+  await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
 });

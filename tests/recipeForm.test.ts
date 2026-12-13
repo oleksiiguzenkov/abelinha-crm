@@ -288,3 +288,37 @@ test('quick_product_enters_photo_pass', async () => {
   const page = await w.get(`/recipes/${cakeId(w.db, 'napoleao-classico')}/edit`);
   assert.match(page.body, new RegExp(`<option value="${j.id}"[^>]*data-photo="${p.photo_url}"`), 'the picker shows it');
 });
+
+test('recipe_row_unit_changes_product', async () => {
+  // owner 2026-12-13: «А нельзя прямо тут выбирать единицу?» — the unit is chosen on the recipe row
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const cream = createProduct(w.db, { name: 'Збиті вершки', base_unit: 'pcs', pack_qty: 1, store: 'Lidl', price_cents: 159 }, NOW);
+  const page = await w.get(`/recipes/${cake}/edit`);
+  assert.match(page.body, /<select id="u-0" name="unit" class="ing-u"/);
+  const r = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['ml', ''], pack: ['250', ''], op: 'save' });
+  assert.equal(r.status, 303);
+  const p = w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as { base_unit: string; pack_qty: number };
+  assert.deepEqual([p.base_unit, p.pack_qty], ['ml', 250]);
+  assert.deepEqual(itemsOf(w, cake).map((i) => [i.product_id, i.qty]), [[cream, 120]]);
+  // review F1: a new unit with no pack is refused (1 pack would cost the whole price per gram)
+  const nopack = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['', ''], unit_orig: ['ml', ''], op: 'save' });
+  assert.equal(nopack.status, 400); assert.match(nopack.body, /Вкажіть упаковку в рядку 1/);
+  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['ml', 250]);
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['250', ''], unit_orig: ['ml', ''], op: 'save' });
+  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['g', 250]);
+  // a bad pack is refused and nothing changes
+  const bad = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['ml', ''], pack: ['0', ''], unit_orig: ['g', ''], op: 'save' });
+  assert.equal(bad.status, 400); assert.match(bad.body, /Вкажіть упаковку в рядку 1/);
+  assert.equal((w.db.prepare('SELECT base_unit FROM products WHERE id = ?').get(cream) as { base_unit: string }).base_unit, 'g');
+  // review F2: a form opened before the unit changed elsewhere (row still shows its old unit) does not undo it
+  w.db.prepare("UPDATE products SET base_unit = 'ml', pack_qty = 200 WHERE id = ?").run(cream);
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['', ''], unit_orig: ['g', ''], op: 'save' });
+  assert.deepEqual(Object.values(w.db.prepare('SELECT base_unit, pack_qty FROM products WHERE id = ?').get(cream) as object), ['ml', 200]);
+  // review F3: the same product on two rows with different units is refused
+  const two = await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), String(cream), ''], qty: ['1', '2', ''], raw: ['', '', ''], unit: ['g', 'pcs', ''], pack: ['250', '1', ''], unit_orig: ['ml', 'ml', ''], op: 'save' });
+  assert.equal(two.status, 400); assert.match(two.body, /у двох рядках з різними одиницями/);
+  w.db.prepare("UPDATE products SET base_unit = 'g', pack_qty = 250 WHERE id = ?").run(cream);
+  // the same product, same unit: nothing happens
+  await w.post(`/recipes/${cake}`, { ...base(w, cake), product: [String(cream), ''], qty: ['120', ''], raw: ['', ''], unit: ['g', ''], pack: ['999', ''], unit_orig: ['g', ''], op: 'save' });
+  assert.equal((w.db.prepare('SELECT pack_qty FROM products WHERE id = ?').get(cream) as { pack_qty: number }).pack_qty, 250);
+});

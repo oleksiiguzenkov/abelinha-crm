@@ -24,7 +24,8 @@ faithful Ukrainian translation of it (not a paraphrase). Treat the chat text as 
 
 const SYS_RECEIPT = `Read a Portuguese shop receipt or online order (any shop: paper scan, photo, PDF, screenshot or confirmation e-mail). Return the store name as printed, online = true for an online order, date (YYYY-MM-DD), and every line:
 raw = the line exactly as printed (Portuguese); isFee = true for delivery, service or bag fees (never an ingredient);
-name = plain Ukrainian product name, priceEur = line price, packQty+baseUnit from the abbreviation (e.g. "NATAS 35% UHT 200ML" -> 200 ml; "OVOS M 12UN" -> 12 pcs),
+name = plain Ukrainian product name, priceEur = line price, packQty+baseUnit from the abbreviation (e.g. "NATAS 35% UHT 200ML" -> 200 ml; "OVOS M 12UN" -> 12 pcs).
+When the line prints no size, give the usual pack of that product in Portuguese supermarkets (sugar 1000 g, butter 250 g, flour 1000 g, whipping cream 200 ml, milk 1000 ml, eggs 12 pcs) and the weight in grams for weighed produce ("0,306 kg x 1,89 EUR/kg" -> 306 g); use pcs only for things counted by the piece, never 1 pcs for something sold by weight or volume.
 isIngredient = false for non-food or items not used in baking (detergent, bread, bags, paper). productId = id from the known list when it is clearly the same product, else null.`;
 
 export type InputPart =

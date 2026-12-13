@@ -231,3 +231,14 @@
 {"at": "2026-12-13T19:25:11+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
 {"at": "2026-12-13T19:25:39+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
 {"at": "2026-12-13T19:25:39+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1537}
+{"at": "2026-12-13T19:35:46+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T19:35:46+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T19:38:11+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-13T19:38:11+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 2084}
+{"at": "2026-12-13T19:42:33+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T19:42:42+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T19:43:24+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-13T19:43:24+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1036}
+{"at": "2026-12-13T19:43:44+00:00", "event": "subagent_stop", "agent_type": "", "recorded": false}
+{"at": "2026-12-13T19:46:22+00:00", "event": "subagent_stop", "agent_type": "compound-v:reviewer", "recorded": true}
+{"at": "2026-12-13T19:46:22+00:00", "session": "8cca2bc0-a000-4dec-b385-f8651b5661eb", "tier": null, "reason": "harness notice", "prompt_chars": 1137}

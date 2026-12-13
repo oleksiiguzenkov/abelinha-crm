@@ -737,7 +737,8 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .ing-p { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ing-q { display: flex; align-items: center; gap: 4px; }
 .ing-q input { width: 96px; }
-.ing-u { min-width: 24px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.ing-u { min-width: 64px; width: auto; font-size: 14px; font-weight: 700; }
+.ing-pack { width: 88px; }
 @media (max-width: 520px) {
   .ing { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .ing + .ing { border-top: 1px solid var(--line-soft); padding-top: 10px; }
@@ -802,6 +803,6 @@ ol.ordermsgs .tr { border-top: 1px dashed var(--line); padding-top: 4px; margin-
 /* «Ціни продуктів»: a checkbox before each product for bulk delete */
 .pickrow { display: flex; align-items: center; gap: 4px; }
 .pickrow > a.row { flex: 1 1 auto; min-width: 0; }
-.pickrow > .pick { flex: none; width: 22px; height: 22px; margin: 0 4px 0 8px; accent-color: var(--accent, currentColor); }
+.pickrow > .pick { flex: none; width: 22px; height: 22px; margin: 0 4px 0 8px; accent-color: var(--honey); }
 .pickall { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 0 8px; min-height: 44px; }
 .pickall input { width: 20px; height: 20px; }

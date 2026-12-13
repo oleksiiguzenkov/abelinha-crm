@@ -29,8 +29,8 @@ const RECEIPT_MAX_BYTES = 31 * 1024 * 1024;
 /** Ingredient rows per recipe: a protective cap (builder's call), far above any real recipe. */
 export const MAX_ROWS = 200;
 export const UNIT_LABEL = { g: 'г', ml: 'мл', pcs: 'шт' } as const;
-interface IngRow { product: string; qty: string; raw: string }
-const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '' };
+interface IngRow { product: string; qty: string; raw: string; unit?: string; pack?: string; orig?: string }
+const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '', unit: '', pack: '', orig: '' };
 const isEmptyRow = (r: IngRow) => !r.product && !r.raw;
 /** Names come from auto-growing textareas: any line break or run of spaces becomes one space. */
 export const oneLine = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
@@ -158,10 +158,17 @@ ${button('Зберегти рецепт', { kind: 'primary', name: 'op', value: 
   const ingRow = (r: IngRow, i: number | '__I__', opts: Opt[], focus: boolean) => {
     const n = typeof i === 'number' ? String(i + 1) : '__N__';
     const chosen = opts.find((x) => x.id === r.product);
+    // the unit of the chosen product, or the one picked on this row; a changed unit asks for the pack size next to it
+    const unitNow = (['g', 'ml', 'pcs'] as string[]).includes(r.unit ?? '') ? r.unit! : chosen?.unit ?? '';
+    const changed = !!chosen && unitNow !== chosen.unit;
+    // the unit the row was shown with: a save changes a product's unit only when the owner changed it on this row
+    const orig = r.orig !== undefined && r.orig !== '' ? r.orig : chosen?.unit ?? '';
     return html`<li class="ing" data-ing><div class="ing-p">
 <label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label><select id="p-${i}" name="product" data-picker ${focus ? raw('autofocus') : ''}><option value="">— оберіть продукт —</option>${opts.map((x) => html`<option value="${x.id}" data-name="${x.name}" data-unit="${x.unit}" data-pt="${x.pt}" data-photo="${x.photo}" ${x.id === r.product ? raw('selected') : ''}>${x.name} (${UNIT_LABEL[x.unit]})${x.pt ? ` · ${x.pt}` : ''}</option>`)}</select>
 ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>` : ''}<input type="hidden" name="raw" value="${r.raw}"></div>
-<div class="ing-q"><label class="sr-only" for="q-${i}" data-n="Кількість">Кількість ${n}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${r.qty}" placeholder="к-сть" autocomplete="off"><span class="ing-u" data-unit-out>${chosen ? UNIT_LABEL[chosen.unit] : ''}</span>
+<div class="ing-q"><label class="sr-only" for="q-${i}" data-n="Кількість">Кількість ${n}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${r.qty}" placeholder="к-сть" autocomplete="off">
+<label class="sr-only" for="u-${i}" data-n="Одиниця">Одиниця ${n}</label><select id="u-${i}" name="unit" class="ing-u" data-unit-out data-orig="${chosen?.unit ?? ''}" data-for="${chosen ? chosen.id : ''}"><option value="" ${unitNow ? '' : raw('selected')}></option>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${unitNow === u ? raw('selected') : ''}>${UNIT_LABEL[u]}</option>`)}</select>
+<label class="sr-only" for="k-${i}" data-n="Упаковка">Упаковка ${n}</label><input id="k-${i}" name="pack" class="ing-pack" inputmode="decimal" value="${r.pack ?? ''}" placeholder="уп., ${unitNow ? UNIT_LABEL[unitNow as 'g'] : ''}" autocomplete="off" data-pack ${changed ? '' : raw('hidden')}><input type="hidden" name="unit_orig" value="${orig}" data-unit-orig>
 <button type="submit" class="iconbtn ghost" name="remove" value="${i}" formnovalidate aria-label="Прибрати рядок ${n}" data-remove-row>${icon('x', 18)}</button></div></li>`;
   };
 
@@ -171,7 +178,8 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
     const id = idParam(req); const b = body(req); const c = getCake(db, id);
     if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
     const prods = bodyAll(req, 'product'); const qtys = bodyAll(req, 'qty'); const raws = bodyAll(req, 'raw');
-    const rows: IngRow[] = prods.map((p, i) => ({ product: p.trim(), qty: (qtys[i] ?? '').slice(0, 30), raw: (raws[i] ?? '').slice(0, 200) }));
+    const units = bodyAll(req, 'unit'); const packs = bodyAll(req, 'pack'); const origs = bodyAll(req, 'unit_orig');
+    const rows: IngRow[] = prods.map((p, i) => ({ product: p.trim(), qty: (qtys[i] ?? '').slice(0, 30), raw: (raws[i] ?? '').slice(0, 200), unit: (units[i] ?? '').slice(0, 3), pack: (packs[i] ?? '').slice(0, 12), orig: (origs[i] ?? '').slice(0, 3) }));
     // no-JS row edits: «+ Додати інгредієнт», «×», «Створити продукт» re-render the form with every value kept and save nothing
     if (b.op === 'addrow') {
       if (rows.length >= MAX_ROWS + 1) return recipePage(req, reply, id, [{ field: 'items', message: `Не більше ${MAX_ROWS} інгредієнтів` }], 400, true, { rows });
@@ -212,6 +220,21 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
         } else items.push({ productId: null, rawName: r.raw, qty: qv });
       });
       if (items.length > MAX_ROWS) throw new DomainError('items', `Не більше ${MAX_ROWS} інгредієнтів`, 400, 'items');
+      // a unit changed on a row changes the product itself (owner 2026-12-13: right here, not on the product page)
+      const unitEdits = new Map<number, { unit: 'g' | 'ml' | 'pcs'; pack: number }>();
+      rows.forEach((r, i) => {
+        if (!r.product || !(['g', 'ml', 'pcs'] as string[]).includes(r.unit ?? '')) return;
+        const p = getProduct(db, Number(r.product)); if (!p) return;
+        // untouched on this row (it still shows the unit it was opened with): never undo a change made elsewhere
+        if (r.unit === (r.orig || p.base_unit) || r.unit === p.base_unit) return;
+        const pack = (r.pack ?? '').trim() ? parseQty(r.pack!) : null;
+        // a new unit needs its pack size, or 1 pack would cost the whole price per gram (review of the row unit, F1)
+        if (pack === null || !(pack > 0) || pack > 100000) throw new DomainError('pack', `Вкажіть упаковку в рядку ${i + 1}: скільки ${UNIT_LABEL[r.unit as 'g']} в одній упаковці (до 100 000)`, 400, 'items');
+        const prev = unitEdits.get(p.id);
+        if (prev && (prev.unit !== r.unit || prev.pack !== pack)) throw new DomainError('unit', `«${p.name}» у двох рядках з різними одиницями — залиште одну`, 400, 'items');
+        unitEdits.set(p.id, { unit: r.unit as 'g' | 'ml' | 'pcs', pack });
+      });
+      for (const [pid, e] of unitEdits) updateProduct(db, pid, { base_unit: e.unit, pack_qty: e.pack }, today(), ctx.now());
       saveCake(db, { id, name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
       // bake / assembly minutes are not on the form any more: saveRecipe keeps the stored values
       saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());
@@ -434,7 +457,7 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
         if (`p_${l.id}` in b) e.productId = b[`p_${l.id}`] ? Number(b[`p_${l.id}`]) : null;
         if (b.skip === String(l.id)) e.skipped = true;
         // «Це інгредієнт» on an unknown line: it becomes a new product like the other unknown ingredients
-        if (b.unskip === String(l.id)) { e.skipped = false; if (!l.product_id) e.addNew = true; }
+        if (b.unskip === String(l.id)) { e.skipped = false; if (!l.product_id && l.price_cents > 0) e.addNew = true; }
         if (!l.skipped && b.skip !== String(l.id)) e.addNew = b[`new_${l.id}`] === '1';
         return e;
       });

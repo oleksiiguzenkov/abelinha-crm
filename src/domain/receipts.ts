@@ -175,7 +175,7 @@ export function applyReceipt(db: DB, id: number, now: number): ApplyResult {
           db.prepare('UPDATE products SET price_cents = ?, price_date = ?, store = ? WHERE id = ?').run(price, r.purchased_at, store, p.id);
           res.updated++;
         } else res.historyOnly++;
-      } else if (l.add_new) {
+      } else if (l.add_new && l.price_cents > 0) { // a discount or a free line never becomes a product
         const key = (l.name || l.raw).trim().toLowerCase();
         if (createdHere.has(key)) { res.historyOnly++; continue; }
         createdHere.add(key);

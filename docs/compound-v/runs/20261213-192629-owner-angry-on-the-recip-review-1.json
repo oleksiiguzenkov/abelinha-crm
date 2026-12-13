@@ -1,0 +1,30 @@
+{
+  "snapshot": "f43325fb1267f200ff46b38f0acfefc5d2cda68f",
+  "summary": "Ship. The recipe row now has a unit select (г/мл/шт), preselected to the product's unit. Picking a different unit reveals a pack field, and saving updates the product. Pack values outside 0 < pack <= 100000, bad qty or a bad name, cross-site POST, no session, and GET/HEAD/other verbs all leave the product unchanged, and a submit error re-renders with the picked unit kept. The negative-line guard holds on both the review route and applyReceipt, and the prompt asks for the usual pack size or the weighed grams. The only finding is one low, inferred gap in the receipt fallback.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app; the change adds no public create, login, token or limiter (no-session POST checked: 401)",
+    "4",
+    "5 skipped: no config, secret or startup change in the diff",
+    "6 skipped: no session or credential code touched",
+    "7 skipped: no personal data added or erased",
+    "8",
+    "9 skipped: single-owner app, no second user or roles (stated in checklists)"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "Inference: an AI line with a pack size but no unit still becomes a product in шт (e.g. «250 шт»)",
+      "evidence": "src/domain/receipts.ts:182 creates the product with base_unit = l.base_unit ?? 'pcs' and pack_qty = l.pack_qty. src/ai/client.ts:42 lets packQty and baseUnit be null independently. The new prompt (src/ai/openai.ts:28) asks for a usual pack, but nothing in the code stops packQty 250 + baseUnit null from becoming «250 шт». This was not reproduced against the real model.",
+      "reproduce": "grep -n \"base_unit: (l.base_unit\" src/domain/receipts.ts",
+      "file": "src/domain/receipts.ts",
+      "line_start": 182,
+      "line_end": 182,
+      "confidence": 0.4,
+      "recommendation": "When base_unit is null and pack_qty is set, leave the line unticked as a new product, or ask for the unit at review, rather than defaulting to pcs."
+    }
+  ]
+}

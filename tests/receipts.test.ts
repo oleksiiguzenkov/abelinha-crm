@@ -268,3 +268,19 @@ test('review_fixes_duplicates_zero_pack_full_discount', () => {
   assert.equal(ps.find((p) => p.name === 'FARINHA')!.pack_qty, 1, 'pack 0 becomes 1');
   assert.ok(ps.every((p) => (p.price_cents ?? 1) > 0), 'no 0 € price');
 });
+
+test('discount_line_marked_ingredient_never_becomes_product', async () => {
+  // review of 39db760 F1: «Це інгредієнт» on a negative line created a −1,00 € product
+  const { web } = await import('./webkit.ts');
+  const w = await web();
+  const id = createDraft(w.db, { source: 'upload', store: 'Lidl', date: '2026-11-27', totalCents: null, lines: [
+    { raw: 'OVOS', name: 'OVOS', priceCents: 300, packQty: 12, baseUnit: 'pcs', isIngredient: true, productId: null },
+    { raw: 'Promoção Lidl Plus', name: 'Знижка', priceCents: -100, packQty: null, baseUnit: null, isIngredient: false, productId: null },
+  ] }, NOW);
+  const disc = getReceipt(w.db, id).lines.find((l) => l.price_cents < 0)!;
+  await w.post(`/receipts/${id}`, { unskip: String(disc.id), op: 'save', date: '2026-11-27', store: 'Lidl' });
+  assert.equal(getReceipt(w.db, id).lines.find((l) => l.id === disc.id)!.add_new, 0);
+  w.db.prepare('UPDATE receipt_lines SET add_new = 1, skipped = 0 WHERE id = ?').run(disc.id); // even if forced
+  applyReceipt(w.db, id, NOW);
+  assert.ok(listProducts(w.db).every((p) => (p.price_cents ?? 0) > 0), 'no product with a negative or zero price');
+});

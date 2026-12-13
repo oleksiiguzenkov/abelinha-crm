@@ -55,6 +55,17 @@
     f.addEventListener('change', (e) => { if (e.target.classList && e.target.classList.contains('pick')) sync(); });
     sync();
   });
+  // recipe rows: a unit other than the product's shows the pack-size field next to it
+  document.addEventListener('change', (e) => {
+    const sel = e.target;
+    if (!(sel instanceof HTMLSelectElement) || !sel.matches('select.ing-u')) return;
+    const row = sel.closest('[data-ing]'); const pack = row && row.querySelector('[data-pack]');
+    if (!pack) return;
+    const changed = !!sel.dataset.orig && sel.value !== '' && sel.value !== sel.dataset.orig;
+    pack.hidden = !changed;
+    pack.placeholder = 'уп., ' + (({ g: 'г', ml: 'мл', pcs: 'шт' })[sel.value] || '');
+    if (!changed) pack.value = '';
+  });
   // back/forward cache brings the page back as it was left: drop the loaders
   window.addEventListener('pageshow', (ev) => {
     if (!ev.persisted) return;
@@ -264,7 +275,14 @@
         inp.value = has ? o.dataset.name : '';
         const f = thumb(has ? o.dataset.photo : '', has ? o.dataset.name : ''); f.classList.add('pk-face'); face.replaceWith(f); face = f;
         wrap.classList.toggle('chosen', !!has);
-        if (unitOut) unitOut.textContent = has ? ({ g: 'г', ml: 'мл', pcs: 'шт' })[o.dataset.unit] || '' : '';
+        if (unitOut) {
+          // the unit is a select on the row: it follows the chosen product; changing it asks for the pack size
+          const u = has ? o.dataset.unit || '' : '';
+          // only when the product itself changed: the picker re-shows its choice on blur and must not undo a unit picked here
+          const pid = has ? o.value : '';
+          if (unitOut.tagName === 'SELECT') { if (unitOut.dataset.for !== pid) { unitOut.dataset.for = pid; unitOut.value = u; unitOut.dataset.orig = u; const uo = row.querySelector('[data-unit-orig]'); if (uo) uo.value = u; unitOut.dispatchEvent(new Event('change', { bubbles: true })); } }
+          else unitOut.textContent = has ? ({ g: 'г', ml: 'мл', pcs: 'шт' })[u] || '' : '';
+        }
       };
       showChosen();
       let active = -1; let shown = [];
