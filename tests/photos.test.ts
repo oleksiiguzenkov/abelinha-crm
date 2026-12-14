@@ -205,3 +205,105 @@ test('delete_product_removes_photo', async () => {
   assert.throws(() => deleteProductWithPhoto(d, butter), /рецептах/);
   assert.ok(fs.existsSync(own));
 });
+
+// ---------- Lidl Plus catalog first (owner 2026-12-13: «Подтяни изображения… впредь… из Лидл плюс»)
+import { LidlShoppingApi, parseCatalog } from '../src/integrations/lidlShopping.ts';
+import { fakeLidlShopping } from '../src/integrations/lidlShoppingFake.ts';
+import { secretSet } from '../src/domain/kv.ts';
+import { plusSearcher } from '../src/domain/productPhotos.ts';
+import { deriveKey } from '../src/lib/crypto.ts';
+import { TEST_ENV } from './helpers.ts';
+
+const KEY = deriveKey(TEST_ENV.APP_SECRET_KEY, 'secrets');
+function withPlus(db: DB) {
+  secretSet(db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  const fake = fakeLidlShopping();
+  const d = deps(db, { fetch: (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = String(u);
+    if (url.startsWith('https://mam.cdn.schwarz/')) { d.log.urls.push(url); return new Response(TINY_PNG, { status: 200 }); }
+    return fixtureFetch(d.log)(u, init);
+  }) as typeof fetch });
+  const api = new LidlShoppingApi(db, KEY, { fetchFn: fake.fetch, clock: { now: () => NOW, sleep: async () => {} } });
+  d.plus = plusSearcher(db, api, KEY, () => NOW);
+  return { d, fake };
+}
+
+test('lidlplus_catalog_first_food_only', async () => {
+  const db = freshDb(); const { d, fake } = withPlus(db);
+  const id = lidlProduct(db, 'Кориця', 'CANELA PAU 30G');
+  await photoPass(d);
+  const p = getProduct(db, id)!;
+  assert.equal(p.lidl_title, 'Kania Canela em Pau', 'the food line, not «Air W5 Ambientador Canela»');
+  assert.equal(p.lidl_plus_id, '8835544065899_PT');
+  assert.equal(p.photo_source, 'lidlplus');
+  assert.ok(fs.readFileSync(d.file(p.photo_url)).equals(TINY_PNG));
+  assert.ok(d.log.urls.includes('https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3D%28768%29'), d.log.urls.join('\n'));
+  const search = fake.state.requests.find((r) => r.url.includes('/search?'))!;
+  assert.match(search.url, /\/PT\/store\/PT1234\/search\?q=canela%20pau&date=\d{4}-\d{2}-\d{2}$/);
+  assert.equal(search.headers['accept-language'], 'pt');
+  assert.equal(searches(d.log), 0, 'lidl.pt is not asked when Lidl Plus has it');
+});
+
+test('lidlplus_rechecks_existing_lidl_pt_photo_once', async () => {
+  const db = freshDb();
+  const id = lidlProduct(db, 'Кориця', 'CANELA PAU 30G');
+  db.prepare("UPDATE products SET photo_url = '/media/products/old.png', photo_source = 'lidl', lidl_title = 'Air W5' WHERE id = ?").run(id);
+  const own = lidlProduct(db, 'Кориця своя', 'CANELA MOIDA');
+  db.prepare("UPDATE products SET photo_url = '/media/products/own.png', photo_source = 'own' WHERE id = ?").run(own);
+  const { d, fake } = withPlus(db);
+  await photoPass(d);
+  assert.equal(getProduct(db, id)!.photo_source, 'lidlplus', 'a wrong lidl.pt photo is replaced');
+  assert.equal(getProduct(db, own)!.photo_url, '/media/products/own.png', 'an own photo is never touched');
+  const n = fake.state.requests.length;
+  await photoPass(d);
+  assert.equal(fake.state.requests.filter((r) => r.url.includes('/search?')).length, fake.state.requests.slice(0, n).filter((r) => r.url.includes('/search?')).length, 'checked once');
+});
+
+test('lidlplus_no_match_falls_back_to_lidl_pt_and_off_without_token', async () => {
+  const db = freshDb(); const { d } = withPlus(db);
+  const id = lidlProduct(db, 'Масло', 'MANTEIGA S/SAL 250G');
+  await photoPass(d); // Lidl Plus pass: no «manteiga» in the fake catalog → checked, nothing found
+  assert.ok(getProduct(db, id)!.plus_checked_at);
+  await photoPass(d); // lidl.pt fallback
+  assert.equal(getProduct(db, id)!.lidl_title, 'NOVA AÇORES Manteiga');
+  const db2 = freshDb();
+  assert.equal(plusSearcher(db2, new LidlShoppingApi(db2, KEY), KEY, () => NOW), undefined, 'no Lidl Plus token → no catalog search');
+});
+
+test('catalog_parse_guards', () => {
+  const c = parseCatalog([
+    { id: 'a', title: 'X', imageUrl: 'http://mam.cdn.schwarz/x.png', productLine: 'Food' },
+    { id: 'b', title: 'Y', imageUrl: 'https://evil.example/y.png', productLine: 'Food' },
+    { id: 'c', title: 'Manteiga', brand: 'Milbona', subtitles: ['1KG = 7.96', '250g'], imageUrl: 'https://mam.cdn.schwarz/m/1_m.png', productLine: 'Food' },
+    { title: 'no id', imageUrl: 'https://mam.cdn.schwarz/2.png' }, 'junk', null,
+  ]);
+  assert.deepEqual(c.map((x) => [x.plusId, x.title, x.pack]), [['c', 'Milbona Manteiga', '250g']]);
+});
+
+test('ranking_prefers_the_plain_product', async () => {
+  // live Lidl Plus answers 2026-12-13 (owner screenshot 9.png: «вместо картинки дрожжей там мука»)
+  const { rankCandidates } = await import('../src/integrations/lidlSite.ts');
+  const c = (t: string) => ({ title: t, url: 'u:' + t, image: '', pack: null });
+  assert.equal(rankCandidates('banana', ['GERBER Organic Puffs Cereais Banana', 'Banana Rainforest Alliance'].map(c)).best?.title, 'Banana Rainforest Alliance');
+  assert.equal(rankCandidates('limao', ['Freeway Ice Tea Limão', 'Limão Nacional'].map(c)).best?.title, 'Limão Nacional');
+  assert.equal(rankCandidates('fermento padeiro', ['BRANCA DE NEVE Farinha Fina com Fermento', 'Fermento de Padeiro'].map(c)).best?.title, 'Fermento de Padeiro');
+  assert.equal(rankCandidates('magrosiogliqmorang tropical', ['MIMOSA Leite Magro'].map(c)).best, null, 'a glued receipt word is not «magro»');
+  assert.deepEqual(parseCatalog([{ id: 'f', title: 'Limão Nacional', imageUrl: 'https://mam.cdn.schwarz/l.png', productLine: 'FruitsAndVegetables' }]).map((x) => x.plusId), ['f']);
+});
+
+test('lidlplus_down_pauses_and_lidl_pt_goes_on', async () => {
+  // review F1/F2: an expired Lidl Plus login or no store never blocks lidl.pt and never uses up the one-time check
+  const db = freshDb(); const { d, fake } = withPlus(db);
+  fake.state.favoriteStore = null;
+  const id = lidlProduct(db, 'Масло', 'MANTEIGA S/SAL 250G');
+  await photoPass(d);
+  assert.equal(getProduct(db, id)!.plus_checked_at, null, 'no store: not marked checked');
+  assert.equal(getProduct(db, id)!.lidl_title, 'NOVA AÇORES Manteiga', 'lidl.pt fallback ran in the same pass');
+  const n = fake.state.requests.length;
+  await photoPass(d);
+  assert.equal(fake.state.requests.length, n, 'Lidl Plus paused: not asked every minute');
+  d.at(NOW + PAUSE_MS + 1);
+  fake.state.favoriteStore = 'PT1234';
+  await photoPass(d);
+  assert.ok(getProduct(db, id)!.plus_checked_at, 'after the pause the check runs');
+});

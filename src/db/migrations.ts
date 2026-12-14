@@ -267,4 +267,9 @@ UPDATE receipts SET store = 'Lidl' WHERE store LIKE '%lidl%';
 UPDATE price_history SET store = 'Lidl' WHERE store LIKE '%lidl%';
 UPDATE products SET pack_qty = 1000 WHERE base_unit IN ('g', 'ml') AND pack_qty = 1;
 `,
+  /* 19: photos from the Lidl Plus catalog (owner, 2026-12-13: «Подтяни изображения для всех существующих… впредь… из Лидл плюс»):
+     every product is checked once in Lidl Plus (plus_checked_at), the matched Lidl Plus product id is kept. */ `
+ALTER TABLE products ADD COLUMN lidl_plus_id TEXT;
+ALTER TABLE products ADD COLUMN plus_checked_at INTEGER;
+`,
 ];

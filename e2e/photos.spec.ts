@@ -18,7 +18,7 @@ test('find, wrong item, no photo, own photo', async ({ page }) => {
   const url = await newProduct(page, 'Manteiga caseira', 'Continente');
   const photo = page.locator('#photo');
   await expect(photo).toContainText('Фото ще немає');
-  await photo.getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await photo.getByRole('button', { name: 'Знайти фото', exact: true }).click();
   await expect(page.locator('.toast, [role=status]').first()).toContainText('Фото знайдено на lidl.pt');
   await expect(photo).toContainText('NOVA AÇORES Manteiga');
   const img = photo.locator('img.thumb.prod');
@@ -49,7 +49,7 @@ test('find, wrong item, no photo, own photo', async ({ page }) => {
   await page.getByRole('button', { name: 'Завантажити фото' }).click();
   await expect(page.locator('#photo')).toContainText('Своє фото');
   const own = await page.locator('#photo img.thumb.prod').getAttribute('src');
-  await page.locator('#photo').getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await page.locator('#photo').getByRole('button', { name: 'Знайти фото', exact: true }).click();
   await expect(page.locator('.toast, [role=status]').first()).toContainText('ваше фото залишилось');
   await expect(page.locator('#photo img.thumb.prod')).toHaveAttribute('src', own!);
 });
@@ -92,7 +92,7 @@ test('photo on prices and shopping', async ({ page }) => {
 
 test('design shots', async ({ page }) => {
   const url = await newProduct(page, 'Manteiga design', 'Lidl');
-  await page.locator('#photo').getByRole('button', { name: 'Знайти фото на lidl.pt' }).click();
+  await page.locator('#photo').getByRole('button', { name: 'Знайти фото', exact: true }).click();
   await expect(page.locator('#photo img.thumb.prod')).toBeVisible();
   const shots: [string, string, (p: Page) => Promise<void>][] = [
     ['product', url, async (p) => { await p.locator('#photo').getByText(/Це не той товар/).click(); }],
@@ -113,4 +113,28 @@ test('design shots', async ({ page }) => {
       expect(buf.length).toBeGreaterThan(5000);
     }
   }
+});
+
+test('photo zoom: hover peek and lightbox without leaving the list', async ({ page }) => {
+  // owner 2026-12-13: «При наведении на картинку показывай ее крупно в лайтбоксике»
+  await page.goto('/prices/new');
+  await page.getByLabel('Назва українською').fill('Кориця зум');
+  await page.getByLabel('Упаковка').fill('30');
+  await page.getByLabel('Магазин').fill('Lidl');
+  await page.locator('form button[type=submit]').last().click();
+  await page.setInputFiles('#photo input[type=file]', { name: 'p.png', mimeType: 'image/png', buffer: PNG });
+  await page.locator('#photo form[action$="/photo/upload"] button[type=submit]').click();
+  await page.goto('/prices?q=' + encodeURIComponent('Кориця зум'));
+  const img = page.locator('a.row img[data-zoom]').first();
+  await img.hover();
+  await expect(page.locator('.zoom-peek')).toBeVisible();
+  await img.click();
+  const dlg = page.getByRole('dialog', { name: 'Кориця зум' });
+  await expect(dlg).toBeVisible();
+  await expect(page).toHaveURL(/\/prices\?q=/);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await img.click();
+  await page.getByRole('button', { name: 'Закрити' }).click();
+  await expect(dlg).toBeHidden();
 });

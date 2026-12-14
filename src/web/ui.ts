@@ -89,7 +89,8 @@ export function cakeThumb(url: string | null | undefined, alt: string, cls = '')
 }
 /** A product photo: only a downloaded local file is shown (never an outside URL); otherwise the initials tile. */
 export function productThumb(url: string | null | undefined, name: string, cls = 'sm'): Raw {
-  if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${url}" alt="" loading="lazy" width="56" height="56">`;
+  // data-zoom: app.js shows it big (hover on a mouse, tap opens a lightbox; owner 2026-12-13)
+  if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${url}" alt="" loading="lazy" width="56" height="56" data-zoom="${name}">`;
   return html`<span class="thumb ini ${cls}" aria-hidden="true">${name.slice(0, 2).toUpperCase()}</span>`;
 }
 export function statusChip(s: Status): Raw {

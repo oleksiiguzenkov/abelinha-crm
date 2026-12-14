@@ -34,7 +34,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {},
   "request": "Worker container shows unhealthy: it inherits the image HEALTHCHECK that fetches 127.0.0.1:3000/healthz, but the worker runs no web server. Give the worker its own healthcheck: ask web's /healthz over the app network and pass only when worker heartbeat is ok.",
@@ -58,7 +58,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "efdd38dccab3d3eab6fe3be3e15379d984172be3:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

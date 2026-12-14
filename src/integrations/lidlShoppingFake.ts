@@ -2,7 +2,7 @@
 // PATCH /v5/lists/{id} and the favourite store, with the request and answer shapes of the PR (lidlShopping.ts header).
 // Like the real server (coordinator.py:351-356) a write answer echoes what was sent, so `dropWrites` can simulate a lost write.
 import { LIDL_TOKEN_URL } from './lidlPlus.ts';
-import { SHOPPING_BASE, STORES_BASE, type LidlItem } from './lidlShopping.ts';
+import { SHOPPING_BASE, STORES_BASE, CATALOG_BASE, type LidlItem } from './lidlShopping.ts';
 
 export interface FakeLidlList { id: string; title: string; items: LidlItem[] }
 export interface FakeLidlRequest { method: string; url: string; headers: Record<string, string>; body: unknown }
@@ -19,6 +19,8 @@ export interface FakeLidlState {
   validAccess: Set<string>;
   issued: number;
   requests: FakeLidlRequest[];
+  /** the store's assortment answered by the catalog search (raw result objects) */
+  catalog: Record<string, unknown>[];
 }
 
 export function freshFakeState(): FakeLidlState {
@@ -28,6 +30,10 @@ export function freshFakeState(): FakeLidlState {
       { id: 'list-casa', title: 'Casa', items: [] },
     ],
     favoriteStore: 'PT1234', token: 'ok', api: 'ok', dropWrites: false, validAccess: new Set(), issued: 0, requests: [],
+    catalog: [
+      { id: '8835544065899_PT', title: 'Canela em Pau', brand: 'Kania', subtitles: ['100g = 2.60', '30g'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 0.78 },
+      { id: '9000000000001_PT', title: 'Ambientador Canela', brand: 'Air W5', subtitles: ['1 un'], imageUrl: 'https://mam.cdn.schwarz/m/1_m.png', productLine: 'NonFood', price: 1.99 },
+    ],
   };
 }
 
@@ -68,6 +74,11 @@ export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fet
     }
     if (method === 'GET' && url.startsWith(`${STORES_BASE}/v1/users/me/favorite/`)) {
       return state.favoriteStore ? json(200, { storeKey: state.favoriteStore }) : json(404, {});
+    }
+    if (method === 'GET' && url.startsWith(`${CATALOG_BASE}/`)) {
+      if (!/^[a-z]{2}$/i.test(headers['accept-language'] ?? '')) return json(400, { errors: { 'Accept-Language': ['two letters'] } });
+      const q = (new URL(url).searchParams.get('q') ?? '').toLowerCase();
+      return json(200, { results: state.catalog.filter((c) => String(c.title).toLowerCase().includes(q.split(' ')[0])) });
     }
     const m = /\/v5\/lists\/([^/?]+)$/.exec(url);
     if (method === 'PATCH' && url.startsWith(SHOPPING_BASE) && m) {

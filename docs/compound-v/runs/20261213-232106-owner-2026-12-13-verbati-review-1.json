@@ -1,0 +1,66 @@
+{
+  "snapshot": "a03353a833b86975ff2cfc9f25e6b0b1f422c7a3",
+  "summary": "Ship with small fixes. Lidl Plus comes first, the one-time re-check, the 6 h pause (it resumes at exactly 6 h), the lidl.pt fallback, ranking, the host allow-list, bigger thumbs and safe-method handling all held up under probes, and no route changes state through GET/HEAD/OPTIONS or unknown verbs. One medium edge case: a one-off Lidl Plus CDN image failure uses up the product's one-time Lidl Plus check, which is the same kind of gap as round-1 F2. Three low drifts. The e2e zoom spec was not run here.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app, no public create or lookup added by this change",
+    "4",
+    "5 skipped: no new config or secret introduced",
+    "6 skipped: no auth/session change in this diff",
+    "7 skipped: no personal data added (product photos only)",
+    "8",
+    "9 skipped: single-owner app, one role; unauthenticated photo routes checked under 4 (401)"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A temporary Lidl Plus CDN image failure uses up the one-time Lidl Plus check for good",
+      "evidence": "src/domain/productPhotos.ts:147: in plusFind, a LidlSiteError (which the image download throws on a CDN 503 or timeout) calls mark(), so plus_checked_at is set and nothing pauses. Probe: the catalog matched 'Manteiga', the CDN answered 503, and the result was plus_checked_at set, photo_source=null. Later passes only search lidl.pt, the source that gave wrong photos, and Lidl Plus is asked again only by the manual button. The request says a Lidl Plus failure must not use up the check.",
+      "reproduce": "cd CHECKOUT && cp .review-probes/probe.test.ts tests/zz.test.ts && bash scripts/n22.sh node --test --import tsx tests/zz.test.ts; grep 'CDN 503' .review-probes/out.txt; rm tests/zz.test.ts",
+      "file": "src/domain/productPhotos.ts",
+      "line_start": 147,
+      "line_end": 147,
+      "confidence": 0.85,
+      "recommendation": "On an image error from a Lidl Plus candidate, do not mark plus_checked_at. Return 'error' so the pass sets the 6 h pause, or mark only for permanent errors such as a disallowed host or a non-image body. Add a test where the CDN answers 503."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "The food-only filter lets through catalog items that have no productLine",
+      "evidence": "src/integrations/lidlShopping.ts:57 skips an item only when productLine is a string other than Food or FruitsAndVegetables. Probe: parseCatalog([{id,title:'Ambientador',imageUrl:cdn}]) returned 1 candidate. The request says food lines only, and catalog_parse_guards does not test a missing productLine.",
+      "reproduce": "grep 'no productLine accepted' .review-probes/out.txt (prints 1)",
+      "file": "src/integrations/lidlShopping.ts",
+      "line_start": 57,
+      "line_end": 57,
+      "confidence": 0.8,
+      "recommendation": "Require productLine to be 'Food' or 'FruitsAndVegetables' (fail closed), and add that case to catalog_parse_guards."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Phones 360 px wide or narrower get 64 px thumbs, not the stated 80 px",
+      "evidence": "public/app.css:826 sets @media (max-width: 360px) { .thumb.md { width: 64px; height: 64px } }. Many Android phones are exactly 360 CSS px wide, so they get 64 px. The behaviour row says 80 px on a phone.",
+      "reproduce": "sed -n 826p public/app.css",
+      "file": "public/app.css",
+      "line_start": 826,
+      "line_end": 826,
+      "confidence": 0.7,
+      "recommendation": "Drop the 360 px override, or move it down to max-width: 340px so common 360 px phones keep 80 px."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "The lightbox caption colour is not a DESIGN.md token: --ink is never defined, so the fallback is used",
+      "evidence": "public/app.css:840 sets color: var(--ink, #2a1d10). No --ink custom property exists in app.css, so the caption always renders #2a1d10, which is not in the DESIGN.md palette.",
+      "reproduce": "grep -n -- '--ink:' public/app.css DESIGN.md (no match); sed -n 840p public/app.css",
+      "file": "public/app.css",
+      "line_start": 840,
+      "line_end": 840,
+      "confidence": 0.75,
+      "recommendation": "Use the existing text-colour variable from DESIGN.md/app.css instead of an undefined --ink with a hard-coded fallback."
+    }
+  ]
+}

@@ -450,4 +450,57 @@
     }
   };
   addEventListener('online', off); addEventListener('offline', off); off();
+
+  // ---------- product photo zoom (owner 2026-12-13: «При наведении на картинку показывай ее крупно в лайтбоксике»)
+  // A mouse: hovering a photo shows it big next to it. Any pointer: clicking or tapping a photo opens a lightbox
+  // (<dialog closedby="any">: backdrop tap, Esc or «Закрити»; the click fallback below covers Safari without closedby).
+  let zoomDlg = null;
+  const zoomDialog = () => {
+    if (zoomDlg) return zoomDlg;
+    zoomDlg = document.createElement('dialog');
+    zoomDlg.className = 'zoom'; zoomDlg.setAttribute('closedby', 'any');
+    zoomDlg.innerHTML = '<figure><img alt=""><figcaption></figcaption></figure><button type="button" class="zoom-x" aria-label="Закрити">×</button>';
+    zoomDlg.querySelector('.zoom-x').addEventListener('click', () => zoomDlg.close());
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      zoomDlg.addEventListener('click', (e) => {
+        if (e.target !== zoomDlg) return;
+        const r = zoomDlg.getBoundingClientRect();
+        if (r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right) return;
+        zoomDlg.close();
+      });
+    }
+    zoomDlg.addEventListener('click', (e) => { if (e.target.closest('figure')) zoomDlg.close(); });
+    document.body.append(zoomDlg);
+    return zoomDlg;
+  };
+  document.addEventListener('click', (e) => {
+    const img = e.target.closest && e.target.closest('img[data-zoom]');
+    if (!img) return;
+    e.preventDefault(); e.stopPropagation(); hidePeek();
+    const d = zoomDialog();
+    d.querySelector('img').src = img.currentSrc || img.src;
+    d.querySelector('figcaption').textContent = img.dataset.zoom || '';
+    d.setAttribute('aria-label', img.dataset.zoom || 'Фото');
+    d.showModal();
+  }, true);
+  let peek = null, peekTimer = 0;
+  const hidePeek = () => { clearTimeout(peekTimer); if (peek) peek.hidden = true; };
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    document.addEventListener('pointerover', (e) => {
+      const img = e.target.closest && e.target.closest('img[data-zoom]');
+      if (!img || img.classList.contains('lg')) return;
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => {
+        if (!peek) { peek = document.createElement('div'); peek.className = 'zoom-peek'; peek.setAttribute('aria-hidden', 'true'); peek.innerHTML = '<img alt="">'; document.body.append(peek); }
+        peek.querySelector('img').src = img.currentSrc || img.src;
+        peek.hidden = false;
+        const r = img.getBoundingClientRect(), W = 300, gap = 12;
+        const left = r.right + gap + W <= innerWidth - 8 ? r.right + gap : Math.max(8, r.left - gap - W);
+        const top = Math.min(Math.max(8, r.top + r.height / 2 - W / 2), innerHeight - W - 8);
+        peek.style.left = left + 'px'; peek.style.top = top + 'px';
+      }, 180);
+    });
+    document.addEventListener('pointerout', (e) => { if (e.target.closest && e.target.closest('img[data-zoom]')) hidePeek(); });
+    addEventListener('scroll', hidePeek, { passive: true });
+  }
 })();

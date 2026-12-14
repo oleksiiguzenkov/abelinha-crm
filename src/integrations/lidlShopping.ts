@@ -3,12 +3,13 @@
 // Every request: the shared access token (lidlPlus.ts), at most one per second across processes, 10 s timeout.
 import type { DB } from '../db/index.ts';
 import { lidlAccessToken, dropAccessToken, pacedFetch, LidlAuthError, LidlNetworkError, LIDL_TIMEOUT_MS, LIDL_PLUS_SLOT } from './lidlPlus.ts';
-import { realClock, type Clock } from './lidlSite.ts';
+import { realClock, isLidlPlusHost, type Clock, type LidlCandidate } from './lidlSite.ts';
 import { wallOf, pad } from '../lib/time.ts';
 
 export { LIDL_TIMEOUT_MS, LIDL_PLUS_SLOT };
 export const SHOPPING_BASE = 'https://shopping-list.lidlplus.com/api';
 export const STORES_BASE = 'https://stores.lidlplus.com/api';
+export const CATALOG_BASE = 'https://product-catalog.lidlplus.com/api/app/v1';
 export const COUNTRY = 'PT';
 /** The app's own headers (api.py:242-250, const.py:21-28). */
 export const APP_HEADERS: Record<string, string> = {
@@ -44,6 +45,29 @@ export function parseListState(v: unknown): LidlListState {
     items.sort((a, b) => (pos.get(a.id) ?? pos.size) - (pos.get(b.id) ?? pos.size));
   }
   return { items, itemIds: items.map((i) => i.id) };
+}
+
+/** Catalog results → photo candidates: groceries, an https image, 768 px (sharp in the big view) instead of the 144 px thumbnail. */
+export function parseCatalog(v: unknown): LidlCandidate[] {
+  const out: LidlCandidate[] = [];
+  for (const raw of Array.isArray(v) ? v : []) {
+    const o = obj(raw);
+    if (!o || typeof o.id !== 'string' || !o.id || typeof o.title !== 'string' || !o.title.trim() || typeof o.imageUrl !== 'string') continue;
+    // groceries only: «Food» and fresh «FruitsAndVegetables» (probed 2026-12-13); never «NonFood» (air fresheners, detergent shelves)
+    if (typeof o.productLine === 'string' && o.productLine !== 'Food' && o.productLine !== 'FruitsAndVegetables') continue;
+    let img: URL;
+    try { img = new URL(o.imageUrl); } catch { continue; }
+    if (img.protocol !== 'https:' || !isLidlPlusHost(img.hostname)) continue;
+    const im = img.searchParams.get('im');
+    if (im && /^Resize=\(\d+\)$/.test(im)) img.searchParams.set('im', 'Resize=(768)');
+    const brand = typeof o.brand === 'string' ? o.brand.trim() : '';
+    const title = `${brand && !o.title.toLowerCase().includes(brand.toLowerCase()) ? brand + ' ' : ''}${o.title.trim()}`.slice(0, 120);
+    const subs = Array.isArray(o.subtitles) ? o.subtitles.filter((s): s is string => typeof s === 'string') : [];
+    const pack = subs.find((s) => !s.includes('=')) ?? null;
+    out.push({ title, url: `https://www.lidl.pt/q/search?q=${encodeURIComponent(title)}#lp-${encodeURIComponent(o.id)}`, image: img.toString(), pack: pack ? pack.slice(0, 40) : null, plusId: o.id.slice(0, 64) });
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
 export interface LidlShoppingOpts { fetchFn?: typeof fetch; clock?: Clock; timeoutMs?: number }
@@ -96,6 +120,15 @@ export class LidlShoppingApi {
     const r = obj(await this.call('GET', `${SHOPPING_BASE}/v4/lists`, {}));
     return (Array.isArray(r?.lists) ? r.lists : []).map(obj).filter((l): l is Record<string, unknown> => !!l && typeof l.id === 'string' && l.id !== '')
       .map((l) => ({ id: String(l.id), title: typeof l.title === 'string' && l.title.trim() ? l.title.trim().slice(0, 80) : 'Lista de compras', itemsCount: typeof l.itemsCount === 'number' ? l.itemsCount : 0 }));
+  }
+
+  /**
+   * The store's assortment search, as in the app (hakimarun/lidl-plus-api LIDL_PLUS_API.md L633; probed 2026-12-13:
+   * Accept-Language must be two letters). Food lines only, at most 6; each as a photo candidate with its Lidl Plus id.
+   */
+  async catalogSearch(storeId: string, q: string, date: string): Promise<LidlCandidate[]> {
+    const r = obj(await this.call('GET', `${CATALOG_BASE}/${COUNTRY}/store/${encodeURIComponent(storeId)}/search?q=${encodeURIComponent(q)}&date=${date}`, { 'Accept-Language': 'pt' }));
+    return parseCatalog(r?.results);
   }
 
   /** The store chosen in the app («O meu Lidl»), e.g. PT1234 (api.py:434-443); null when none. */

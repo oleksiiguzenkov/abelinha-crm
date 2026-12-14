@@ -267,7 +267,7 @@ test('find_photo_button', async () => {
   const { w, id, p } = await photoKit();
   const page = await w.get(`/prices/${id}`);
   assert.match(page.body, new RegExp(`action="/prices/${id}/photo/find"`));
-  assert.match(page.body, /Знайти фото на lidl\.pt/);
+  assert.match(page.body, /Знайти фото/);
   w.db.prepare('UPDATE products SET photo_off = 1 WHERE id = ?').run(id);
   const r = await w.post(`/prices/${id}/photo/find`, {});
   assert.equal(r.status, 303); assert.match(r.location, /t=photo_found/);
@@ -366,7 +366,7 @@ test('no_hotlinked_product_photos', async () => {
     assert.doesNotMatch(b, /<img[^>]+src="https?:/, `${url}: no outside image`);
   }
   w.db.prepare("UPDATE products SET photo_url = '/media/products/1-abc.png' WHERE id = ?").run(id);
-  assert.match((await w.get('/prices')).body, /<img class="thumb prod sm" src="\/media\/products\/1-abc\.png"/);
+  assert.match((await w.get('/prices')).body, /<img class="thumb prod md" src="\/media\/products\/1-abc\.png"/);
 });
 
 test('photo_routes_guarded', async () => {

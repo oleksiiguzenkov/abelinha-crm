@@ -11,7 +11,8 @@ export const MIN_GAP_MS = 1000;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_CANDIDATES = 6;
 
-export interface LidlCandidate { title: string; url: string; image: string; pack: string | null }
+/** `plusId`: a Lidl Plus catalog product (its image lives on the Lidl Plus CDN, its url is a lidl.pt search link). */
+export interface LidlCandidate { title: string; url: string; image: string; pack: string | null; plusId?: string }
 export type LidlFailure = 'http' | 'blocked' | 'layout' | 'network' | 'image';
 export class LidlSiteError extends Error {
   name = 'LidlSiteError';
@@ -35,7 +36,8 @@ export function searchQuery(receiptName: string): string {
 }
 
 function hasWord(titleWords: string[], w: string): boolean {
-  return titleWords.some((t) => t === w || (w.length >= 5 && t.startsWith(w.slice(0, 5))) || (t.length >= 5 && w.startsWith(t)));
+  // a receipt abbreviation («FERMENT» → «fermento») or a short plural; never a long glued receipt word («MagrosIogLíq» ≠ «magro»)
+  return titleWords.some((t) => t === w || (w.length >= 5 && w.length <= t.length + 3 && t.startsWith(w.slice(0, 5))) || (t.length >= 5 && w.startsWith(t) && w.length - t.length <= 3));
 }
 
 /** Candidates whose title holds the head word (the first search word), best share of the other words first; then the rest in Lidl's order. */
@@ -45,10 +47,11 @@ export function rankCandidates(query: string, cands: LidlCandidate[]): { ranked:
   const scored = cands.map((c, i) => {
     const tw = words(c.title);
     const head = hasWord(tw, q[0]);
-    const share = q.filter((w) => hasWord(tw, w)).length / q.length;
-    return { c, i, head, share };
+    const hits = q.filter((w) => hasWord(tw, w)).length;
+    // density: «Banana Rainforest Alliance» before «GERBER Organic Puffs Cereais Banana», «Limão Nacional» before «Freeway Ice Tea Limão»
+    return { c, i, head, share: hits / q.length, dense: hits / Math.max(tw.length, 1) };
   });
-  const good = scored.filter((x) => x.head).sort((a, b) => b.share - a.share || a.i - b.i);
+  const good = scored.filter((x) => x.head).sort((a, b) => b.share - a.share || b.dense - a.dense || a.i - b.i);
   const rest = scored.filter((x) => !x.head);
   return { ranked: [...good, ...rest].map((x) => x.c).slice(0, MAX_CANDIDATES), best: good[0]?.c ?? null };
 }
@@ -186,7 +189,7 @@ export async function readCapped(r: Response, max: number): Promise<Buffer> {
 }
 
 /** Lidl Plus receipt images: Lidl's own domains only. */
-export const LIDL_PLUS_IMAGE_DOMAINS = ['lidl.com', 'lidlplus.com', 'lidl.net', 'lidl.pt', 'lidl.de'];
+export const LIDL_PLUS_IMAGE_DOMAINS = ['lidl.com', 'lidlplus.com', 'lidl.net', 'lidl.pt', 'lidl.de', 'cdn.schwarz'];
 export function isLidlPlusHost(h: string): boolean {
   if (isIP(h.replace(/^\[|\]$/g, ''))) return false;
   return LIDL_PLUS_IMAGE_DOMAINS.some((d) => h === d || h.endsWith(`.${d}`));

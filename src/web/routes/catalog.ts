@@ -8,7 +8,7 @@ import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
-import { localPhoto, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
+import { localPhoto, plusSearcher, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
 import {
@@ -302,7 +302,7 @@ ${lidlExpired ? banner('alert', 'Lidl Plus: увійдіть знову, щоб 
 <form method="get" action="/prices" class="hstack" role="search"><label class="sr-only" for="pq">Пошук</label><input id="pq" name="q" value="${qs.q ?? ''}" placeholder="Назва українською або з чека">${store ? html`<input type="hidden" name="store" value="${store}">` : ''}${button('Знайти', { sm: true })}</form>
 <div class="seg wrap" role="group" aria-label="Магазин"><a href="/prices" class="${!store && !stale ? 'on' : ''}">Усі</a>${groups.map((g) => html`<a href="/prices?store=${encodeURIComponent(g)}" class="${store === g ? 'on' : ''}">${g}</a>`)}<a href="/prices?stale=1" class="${stale ? 'on' : ''}">Давно не оновлювались</a></div>
 ${keptBanner(qs.kept)}
-${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name)}
+${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name, 'md')}
 <span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
 <span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a></div>`; })}</div>
 <div class="hstack sticky-actions"><label class="pickall"><input type="checkbox" data-pick-all> Вибрати всі</label>${button('Видалити вибрані', { kind: 'danger', attrs: 'data-bulk-btn' })}</div></form>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new', kind: 'primary' }))}`;
@@ -331,10 +331,10 @@ ${postButton(`/prices/${p.id}/delete`, 'Видалити продукт', { kind
     const state = p.photo_source === 'own' ? 'Своє фото' : p.photo_off ? 'Без фото — шукається лише кнопкою' : p.photo_source === 'lidl' ? 'Фото з lidl.pt' : p.photo_url ? 'Фото з Lidl Plus' : 'Фото ще немає';
     return section('Фото', html`<div class="card pad stack" id="photo">
 <div class="prodphoto">${productThumb(p.photo_url, p.name, 'lg')}<div class="grow stack" style="gap:4px"><strong>${state}</strong>
-${p.lidl_title && p.lidl_url ? html`<span class="small muted lidl-t">lidl.pt: <a href="${p.lidl_url}" target="_blank" rel="noopener noreferrer" lang="pt">${p.lidl_title}</a></span>` : html`<span class="small muted">lidl.pt показує не весь асортимент — частина товарів без фото.</span>`}</div></div>
-<div class="hstack wrap">${postButton(`/prices/${p.id}/photo/find`, 'Знайти фото на lidl.pt', { sm: true })}${p.photo_url ? postButton(`/prices/${p.id}/photo/none`, 'Без фото', { sm: true, kind: 'ghost' }) : ''}</div>
+${p.lidl_title && p.lidl_url ? html`<span class="small muted lidl-t">${p.lidl_plus_id ? 'Lidl Plus' : 'lidl.pt'}: <a href="${p.lidl_url}" target="_blank" rel="noopener noreferrer" lang="pt">${p.lidl_title}</a></span>` : html`<span class="small muted">lidl.pt показує не весь асортимент — частина товарів без фото.</span>`}</div></div>
+<div class="hstack wrap">${postButton(`/prices/${p.id}/photo/find`, 'Знайти фото', { sm: true })}${p.photo_url ? postButton(`/prices/${p.id}/photo/none`, 'Без фото', { sm: true, kind: 'ghost' }) : ''}</div>
 ${cands.length ? html`<details ${errors.some((e) => e.field === 'url') ? raw('open') : ''}><summary class="small">Це не той товар — інші результати (${cands.length})</summary>
-<form method="post" action="/prices/${p.id}/photo/choose" class="stack" style="margin-top:10px" id="f-url"><fieldset class="field"><legend class="sr-only">Оберіть товар з lidl.pt</legend><div class="cands">
+<form method="post" action="/prices/${p.id}/photo/choose" class="stack" style="margin-top:10px" id="f-url"><fieldset class="field"><legend class="sr-only">Оберіть товар Lidl</legend><div class="cands">
 ${cands.map((c, i) => html`<label class="pick"><input type="radio" name="url" value="${c.url}" ${c.url === p.lidl_url || (!p.lidl_url && i === 0) ? raw('checked') : ''}><strong class="small" lang="pt">${c.title}</strong>${c.pack ? html`<span class="small muted" lang="pt">${c.pack}</span>` : ''}${c.url === p.lidl_url ? chip('зараз') : ''}</label>`)}</div></fieldset>
 ${button('Взяти фото цього товару', { sm: true, kind: 'primary' })}</form></details>` : ''}
 <form method="post" action="/prices/${p.id}/photo/upload" enctype="multipart/form-data" class="stack">
@@ -382,7 +382,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
 
   // ---------- Product photos (lidl.pt search on demand, candidate choice, «Без фото», own photo)
-  const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now });
+  const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now) });
   const product404 = (id: number) => { const p = getProduct(db, id); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return p; };
   app.post('/prices/:id/photo/find', async (req, reply) => {
     const p = product404(idParam(req));
@@ -513,7 +513,7 @@ ${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${pos
 ${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="need" value="${i.toBuy}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
-${productThumb(i.photo, i.name)}
+${productThumb(i.photo, i.name, 'md')}
 <span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.homeQty > 0 ? ` · вдома ${i.atHome ? 'усе' : fmtNeed(i.homeQty, i.baseUnit)}` : ''}${i.packs ? ` · купити ${i.homeQty > 0 ? `${fmtNeed(i.toBuy, i.baseUnit)}: ` : ''}${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
 <ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}">${x.orderIds.map((id) => `#${id}`).join(' + ')} ${x.label}, ${ukDayShort(x.dueDate)}</a> — ${fmtNeed(x.need, i.baseUnit)}</li>`)}</ul></span>
 <span class="shop-r"><span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>

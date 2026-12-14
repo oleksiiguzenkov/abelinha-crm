@@ -13,7 +13,8 @@ import { webPushSender } from './jobs/push.ts';
 import { retention, createBackup, pruneBackups, uploadBackup } from './jobs/maintenance.ts';
 import { syncLidl, LidlPlusHttp } from './integrations/lidlPlus.ts';
 import { LidlSite } from './integrations/lidlSite.ts';
-import { photoPass } from './domain/productPhotos.ts';
+import { LidlShoppingApi } from './integrations/lidlShopping.ts';
+import { photoPass, plusSearcher } from './domain/productPhotos.ts';
 import { pass } from './pipeline.ts';
 import { pathsFor } from './paths.ts';
 import { deriveKey } from './lib/crypto.ts';
@@ -92,7 +93,7 @@ async function main() {
   let photosBusy = false;
   setInterval(() => {
     if (photosBusy) return; photosBusy = true;
-    void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now }).catch((e) => log('photo_pass_failed', { err: errCode(e) })).finally(() => { photosBusy = false; });
+    void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now, plus: plusSearcher(db, new LidlShoppingApi(db, key), key, now) }).catch((e) => log('photo_pass_failed', { err: errCode(e) })).finally(() => { photosBusy = false; });
   }, 60_000);
   setInterval(() => { void daily(); }, 15 * 60_000);
   void loop(); void daily();
