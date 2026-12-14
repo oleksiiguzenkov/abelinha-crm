@@ -34,6 +34,16 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
   const privacy = { mediaDir: ctx.paths.mediaDir, ledger: ctx.paths.ledger };
   const when = (ms: number | null) => (ms ? (localDate(ms) === localDate(ctx.now()) ? localTime(ms) : ukDayShort(localDate(ms))) : '');
 
+  // Live chats (owner 2026-12-14: «Ответ ушел, а тут на экране его нет»): the chat list and an open chat poll this
+  // stamp every few seconds and reload when it changes; it moves on any new, edited or deleted message and on outbox changes.
+  const liveStamp = (): string => {
+    const m = db.prepare('SELECT COALESCE(MAX(id), 0) AS i, COALESCE(MAX(edited_at), 0) AS e, COALESCE(MAX(deleted_at), 0) AS d FROM messages').get() as { i: number; e: number; d: number };
+    const o = db.prepare("SELECT COALESCE(MAX(id), 0) AS i, COUNT(*) FILTER (WHERE status IN ('pending', 'sending')) AS p, COUNT(*) FILTER (WHERE status = 'failed') AS f FROM outbox").get() as { i: number; p: number; f: number };
+    const u = db.prepare('SELECT COALESCE(SUM(unread), 0) AS u FROM chats').get() as { u: number };
+    return `${m.i}.${m.e}.${m.d}.${o.i}.${o.p}.${o.f}.${u.u}`;
+  };
+  const liveMark = () => html`<span hidden data-live="${liveStamp()}"></span>`;
+  app.get('/chats/stamp', async (_req, reply) => { reply.header('cache-control', 'no-store'); return reply.send({ s: liveStamp() }); });
   app.get('/chats', async (req, reply) => {
     const qs = q(req);
     const ch = channels().some((c) => c.id === qs.channel) ? qs.channel : '';
@@ -44,7 +54,7 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
       (SELECT COUNT(*) FROM proposals p WHERE p.chat_id = c.id AND p.status = 'open') AS props
       FROM chats c WHERE c.erased = 0 AND c.hidden = ? ${ch ? 'AND c.channel = ?' : ''} ${term ? 'AND c.title LIKE ?' : ''} ORDER BY c.last_message_at DESC LIMIT 200`)
       .all(hidden ? 1 : 0, ...(ch ? [ch] : []), ...(term ? [`%${term}%`] : [])) as (Chat & { last_text: string | null; open_orders: number; props: number })[];
-    const body = html`${topbar('Чати', { right: button('Клієнти', { href: '/clients', sm: true }) })}
+    const body = html`${liveMark()}${topbar('Чати', { right: button('Клієнти', { href: '/clients', sm: true }) })}
 <form method="get" action="/chats" class="hstack" role="search"><label class="sr-only" for="cq">Пошук</label><input id="cq" name="q" value="${term}" placeholder="Пошук за імʼям">${ch ? html`<input type="hidden" name="channel" value="${ch}">` : ''}${button('Знайти', { sm: true })}</form>
 <div class="seg wrap" role="group" aria-label="Канал"><a href="/chats" class="${!ch && !hidden ? 'on' : ''}">Усі</a>${channels().map((c) => html`<a href="/chats?channel=${c.id}" class="${ch === c.id ? 'on' : ''}" data-channel="${c.id}"><span class="chan" aria-hidden="true"><i style="background:${c.color}"></i></span>${c.label}</a>`)}<a href="/chats?hidden=1" class="${hidden ? 'on' : ''}">Приховані</a></div>
 ${rows.length ? html`<div class="list">${rows.map((c) => html`<a class="chatrow row" href="/chats/${c.id}"><span class="avatar" data-channel="${c.channel}">${initials(c.title)}</span>
@@ -100,6 +110,9 @@ ${m.order_id ? postButton(`/chats/${c.id}/messages/${m.id}/unlink`, html`${icon(
       lastDay = d || lastDay;
       return html`${sep}<li class="msg ${m.direction}" data-channel="${c.channel}" ${m.deleted_at ? raw('data-deleted') : ''}>${m.media_kind === 'photo' && m.media_path ? html`<img src="/media/${m.media_path}" alt="Фото від клієнта" loading="lazy">` : ''}${m.media_kind === 'voice' ? html`<span class="voice">${icon('mic', 14)} Голосове${m.transcript ? html`: «${m.transcript}»` : ''}</span>` : ''}${m.text || m.deleted_at ? html`<p class="tx">${m.deleted_at ? html`<s>${m.text}</s> <span class="small muted">видалено</span>` : m.text}</p>` : ''}${m.translation_uk && !m.deleted_at ? html`<p class="tr" lang="uk">Переклад: ${m.translation_uk}</p>` : ''}<span class="tm">${m.sent_at ? localTime(m.sent_at) : ''}${m.edited_at ? ' · змінено' : ''}${m.order_id ? html` · <a href="/orders/${m.order_id}">замовлення #${m.order_id}</a>` : m.handled ? ' · не замовлення' : ''}${msgMenu(m)}</span></li>`;
     });
+    // replies queued from here: shown at once, «надсилається…» until the worker has sent them (then they are messages)
+    const pending = (db.prepare("SELECT id, text, status FROM outbox WHERE kind = 'chat' AND chat_id = ? AND message_id IS NULL AND status IN ('pending', 'sending', 'failed') ORDER BY id").all(id) as { id: number; text: string; status: string }[])
+      .map((r) => html`<li class="msg out pending" data-channel="${c.channel}"><p class="tx">${r.text}</p><span class="tm">${r.status === 'failed' ? html`<span class="err">не надіслано</span>` : 'надсилається…'}</span></li>`);
     const chatMenu = menu('chat-menu', 'Дії з чатом', html`
 ${c.client_id ? html`<a class="btn" href="/clients/${c.client_id}">${icon('user', 20)} Картка клієнта</a>` : ''}
 ${postButton(`/chats/${c.id}/read`, html`${icon('check', 20)} Позначити прочитаним`)}
@@ -113,7 +126,7 @@ ${postButton(`/chats/${c.id}/erase`, html`${icon('trash', 20)} Стерти ча
 ${jl ? html`<p class="small" style="margin:0" data-jev-last>Jev ${ukDayShort(localDate(jl.at))} ${localTime(jl.at)}: домовились <strong class="num">${pct(jl.agreed)}</strong>, зміна чи оплата <strong class="num">${pct(jl.changeOrPaid)}</strong> — ${jl.routed ? 'передано OpenAI' : `нижче порогу ${pct(s.jevThreshold)}, OpenAI не питали`}</p>` : html`<p class="small muted" style="margin:0">Jev ще не оцінював цей чат.</p>`}
 ${postButton(`/chats/${c.id}/recheck`, html`${icon('spark', 18)} Перевірити ще раз`, { sm: true })}
 <span class="small muted">Ще раз перевіряє переписку повною моделлю OpenAI, навіть якщо Jev сказав «ні».</span></div></details>` : '';
-    const body = html`<header class="topbar chathead"><a class="back" href="/chats" aria-label="Назад до чатів">${icon('back')}</a><span class="avatar" data-channel="${c.channel}" aria-hidden="true">${initials(c.title)}</span>
+    const body = html`${liveMark()}<header class="topbar chathead"><a class="back" href="/chats" aria-label="Назад до чатів">${icon('back')}</a><span class="avatar" data-channel="${c.channel}" aria-hidden="true">${initials(c.title)}</span>
 <div class="who"><h1>${c.title}</h1><div class="date">${channelTag(c.channel)}${o.draft || lang ? html`<span class="muted">· ${LANGS[lang] ?? lang}</span>` : ''}</div></div>
 ${button(html`${icon('plus', 18)}<span class="lbl">Замовлення</span>`, { href: `/orders/new?chat=${c.id}`, sm: true, cls: 'neworder', attrs: 'aria-label="Нове замовлення з цього чату"' })}${chatMenu}</header>
 ${st?.status !== 'connected' ? banner('warn', `${channelInfo(c.channel).label} не підключено — повідомлення не надсилаються.`, { href: '/more/connections', label: 'Підключити' }) : ''}
@@ -121,7 +134,7 @@ ${igBanner}${c.hidden ? banner('ok', 'Чат прихований: він нік
 <div class="chat"><nav class="chatlist list" aria-label="Інші чати">${recent.map((x) => html`<a class="chatrow row" href="/chats/${x.id}" ${x.id === c.id ? raw('aria-current="page"') : ''}><span class="avatar" data-channel="${x.channel}" aria-hidden="true">${initials(x.title)}</span><span class="grow"><span class="between"><strong>${x.title}</strong><span class="small muted">${when(x.last_message_at)}</span></span><span class="sub">${(x.last_text ?? '').slice(0, 60)}</span></span>${x.unread && x.id !== c.id ? html`<span class="badge" aria-label="${x.unread} непрочитаних">${x.unread}</span>` : ''}</a>`)}</nav>
 <div class="convo">
 ${props.map(propCard)}
-${msgs.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
+${msgs.length || pending.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}${pending}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
 <form method="post" action="/chats/${c.id}/send" class="composer" id="composer">${errorSummary(errors)}
 ${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: pick, scroll: true, id: 'f-lang', options: [['auto', `Як у клієнта (авто)${pick === 'auto' && lang ? ` · ${lang.toUpperCase()}` : ''}`, ''] as [string, string, string], ...Object.entries(LANGS).map(([k, l]) => [k, k.toUpperCase(), l] as [string, string, string])] })}
 ${o.draft ? html`<div class="draftuk" lang="uk">${o.draft.lang !== 'uk' ? html`<span class="label">Точний переклад · UA</span><p>${o.draft.uk}</p>` : html`<span class="label">Чернетка українською — перекладу не треба</span>`}${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}

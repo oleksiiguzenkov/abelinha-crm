@@ -8,6 +8,36 @@
   const sum = $('[data-autofocus]');
   if (sum) sum.focus();
 
+  // Chats update by themselves: poll a small stamp and reload when messages or the outbox changed. Never while the owner
+  // is typing, has a menu or panel open: then a «Нові повідомлення» link appears instead.
+  const live = $('[data-live]');
+  if (live) {
+    let seen = live.getAttribute('data-live'); let note = null;
+    const busy = () => {
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'radio') return true;
+      if ($$('#composer textarea, #composer input[type=text]').some((t) => t.value.trim())) return true;
+      return !!$('details[open], dialog[open], .menu[open]');
+    };
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const r = await fetch('/chats/stamp', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } });
+        if (!r.ok) return;
+        const { s } = await r.json();
+        if (!s || s === seen) return;
+        if (!busy()) { location.reload(); return; }
+        if (!note) {
+          note = document.createElement('a'); note.href = location.pathname + location.search; note.className = 'btn sm primary livenote';
+          note.textContent = 'Нові повідомлення — оновити'; note.setAttribute('role', 'status');
+          document.body.append(note);
+        }
+      } catch { /* offline: try again later */ }
+    };
+    setInterval(check, 5000);
+    document.addEventListener('visibilitychange', check);
+  }
+
   // A page waiting on the worker (Telegram login check) reloads itself once the worker had time to answer.
   const wait = $('[data-reload-in]');
   if (wait) setTimeout(() => location.reload(), Number(wait.getAttribute('data-reload-in')) || 3000);
