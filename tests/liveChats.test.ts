@@ -10,7 +10,7 @@ test('chat_stamp_moves_and_queued_reply_shows', async () => {
   const chat = talk(w.db, 'telegram', [['in', 'Olá, queria um bolo']]);
   const stamp = async () => { const r = await w.get('/chats/stamp'); assert.equal(r.status, 200); assert.equal(r.headers['cache-control'], 'no-store'); return JSON.parse(r.body).s as string; };
   const s0 = await stamp();
-  for (const url of ['/chats', `/chats/${chat}`]) assert.match((await w.get(url)).body, new RegExp(`data-live="${s0.replace(/\./g, '\\.')}"`));
+  for (const url of ['/chats', `/chats/${chat}`]) assert.match((await w.get(url)).body, new RegExp(`data-live-stamp="${s0.replace(/\./g, '\\.')}"`));
   // a reply queued from the CRM shows at once as «надсилається…»
   w.db.prepare("INSERT INTO outbox(kind, channel, chat_id, text, status, created_at) VALUES ('chat', 'telegram', ?, 'Bom dia! Claro.', 'pending', ?)").run(chat, NOW);
   const s1 = await stamp(); assert.notEqual(s1, s0);

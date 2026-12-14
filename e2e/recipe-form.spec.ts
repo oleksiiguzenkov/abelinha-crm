@@ -201,6 +201,7 @@ test('long names fit on phones', async ({ page }) => {
 });
 
 test('design shots', async ({ page }) => {
+  test.setTimeout(60_000); // four viewports with full-page screenshots
   const url = await cakeEdit(page, 0); // the recipe saved with 3 rows above
   for (const [w, h, tag] of [[1280, 800, 'laptop'], [430, 932, 'phone430'], [390, 844, 'phone390'], [360, 780, 'phone360']] as const) {
     await page.setViewportSize({ width: w, height: h });

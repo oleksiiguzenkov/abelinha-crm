@@ -47,7 +47,7 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
     const pr = db.prepare("SELECT COALESCE(MAX(id), 0) AS i, COUNT(*) FILTER (WHERE status = 'open') AS n FROM proposals").get() as { i: number; n: number };
     return `${m.i}.${m.e}.${m.d}.${o.i}.${o.p}.${o.f}.${u.u}.${pr.i}.${pr.n}`;
   };
-  const liveMark = () => html`<span hidden data-live="${liveStamp()}"></span>`;
+  const liveMark = () => html`<span hidden data-live-stamp="${liveStamp()}"></span>`;
   app.get('/chats/stamp', async (_req, reply) => { reply.header('cache-control', 'no-store'); return reply.send({ s: liveStamp() }); });
   app.get('/chats', async (req, reply) => {
     const qs = q(req);

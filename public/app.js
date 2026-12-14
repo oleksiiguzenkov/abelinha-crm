@@ -8,11 +8,11 @@
   const sum = $('[data-autofocus]');
   if (sum) sum.focus();
 
-  // Chats update by themselves: poll a small stamp and reload when messages or the outbox changed. Never while the owner
+  // Chats update by themselves (only pages with data-live-stamp: data-live is the recipe form's own status line): poll a small stamp and reload when messages or the outbox changed. Never while the owner
   // is typing, has a menu or panel open: then a «Нові повідомлення» link appears instead.
-  const live = $('[data-live]');
+  const live = $('[data-live-stamp]');
   if (live) {
-    let seen = live.getAttribute('data-live'); let note = null;
+    let seen = live.getAttribute('data-live-stamp'); let note = null;
     const busy = () => {
       const a = document.activeElement;
       if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'radio') return true;
