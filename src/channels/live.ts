@@ -288,7 +288,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
       if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000);
         // names as in the owner's phone (owner 2026-12-14: «зачем ты показываешь номера телефонов вместо имен?»): WhatsApp sends
         // the address book only at linking, so it is asked for again on every connect; names are applied to chats, the book is not kept
-        setTimeout(() => { sock?.resyncAppState?.(['critical_unblock_low'], true).catch((e: Error) => log('wa_contacts_resync_failed', { err: errCode(e) })); }, 3000); }
+        setTimeout(() => { void keys.set({ 'app-state-sync-version': { critical_unblock_low: null } }); /* no saved version → WhatsApp sends the full contact list, not just changes */ sock?.resyncAppState?.(['critical_unblock_low'], true).catch((e: Error) => log('wa_contacts_resync_failed', { err: errCode(e) })); }, 3000); }
       if (u.connection === 'close') {
         const code = u.lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); }
