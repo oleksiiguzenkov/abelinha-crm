@@ -19,6 +19,8 @@ export interface LiveCtx {
   connected: (channel: string) => { backfillFrom: number };
   /** erase a stored chat that should never have been ingested (a Telegram channel or bot) */
   forget: (channel: string, externalId: string) => void;
+  /** give a chat its real name (contact or group subject) when it has none yet, or only its number */
+  retitle: (channel: string, externalId: string, title: string) => void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -76,6 +78,65 @@ function tgTitle(e: any): string {
   return String(e?.title ?? ([e?.firstName, e?.lastName].filter(Boolean).join(' ') || e?.username || ''));
 }
 
+/** WhatsApp wraps content (disappearing, view-once, captioned documents, edits): the inner message. */
+function waUnwrap(msg: any): any {
+  let m = msg ?? {};
+  for (let i = 0; i < 5; i++) {
+    const inner = m.ephemeralMessage?.message ?? m.viewOnceMessage?.message ?? m.viewOnceMessageV2?.message ?? m.viewOnceMessageV2Extension?.message
+      ?? m.documentWithCaptionMessage?.message ?? m.editedMessage?.message;
+    if (!inner) break;
+    m = inner;
+  }
+  return m;
+}
+/** What a WhatsApp message shows in the CRM (owner 2026-12-14: «что за пиздец с Вотсап-сообщениями» — empty bubbles):
+ *  text, or a short label for stickers, video, documents…; null for service events (reactions, keys, protocol) that are no message. */
+export function waContent(raw: any): { text: string; kind: 'voice' | 'photo' | null } | null {
+  const m = waUnwrap(raw);
+  const caption = (x: any) => (x?.caption ? ` ${x.caption}` : '');
+  if (m.conversation) return { text: String(m.conversation), kind: null };
+  if (m.extendedTextMessage?.text) return { text: String(m.extendedTextMessage.text), kind: null };
+  if (m.imageMessage) return { text: String(m.imageMessage.caption ?? ''), kind: 'photo' };
+  if (m.audioMessage) return { text: '', kind: 'voice' };
+  if (m.videoMessage) return { text: `[Відео]${caption(m.videoMessage)}`, kind: null };
+  if (m.ptvMessage) return { text: '[Відеоповідомлення]', kind: null };
+  if (m.stickerMessage) return { text: '[Стікер]', kind: null };
+  if (m.documentMessage) return { text: `[Документ${m.documentMessage.fileName ? `: ${m.documentMessage.fileName}` : ''}]${caption(m.documentMessage)}`, kind: null };
+  if (m.contactMessage) return { text: `[Контакт: ${m.contactMessage.displayName ?? ''}]`, kind: null };
+  if (m.contactsArrayMessage) return { text: '[Контакти]', kind: null };
+  if (m.locationMessage || m.liveLocationMessage) return { text: '[Геолокація]', kind: null };
+  const poll = m.pollCreationMessage ?? m.pollCreationMessageV2 ?? m.pollCreationMessageV3;
+  if (poll) return { text: `[Опитування: ${poll.name ?? ''}]`, kind: null };
+  if (m.buttonsResponseMessage?.selectedDisplayText) return { text: String(m.buttonsResponseMessage.selectedDisplayText), kind: null };
+  if (m.listResponseMessage?.title) return { text: String(m.listResponseMessage.title), kind: null };
+  return null; // reactions, protocol / key-distribution / pin / poll-vote events, calls: not messages
+}
+/** WhatsApp chats in the CRM: people and groups; never channels (@newsletter), broadcast lists or status. */
+export function waChatKind(jid: string): 'private' | 'group' | 'skip' {
+  if (!jid || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return 'skip';
+  if (jid.endsWith('@g.us')) return 'group';
+  if (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) return 'private';
+  return 'skip';
+}
+/** Telegram: stickers, video, documents… get a label instead of an empty bubble; null when there is nothing to show. */
+export function tgContent(msg: any): { text: string; kind: 'voice' | 'photo' | null } | null {
+  const text = String(msg?.message ?? '');
+  const cap = text ? ` ${text}` : '';
+  if (msg?.voice) return { text, kind: 'voice' };
+  if (msg?.photo) return { text, kind: 'photo' };
+  if (msg?.sticker) return { text: '[Стікер]', kind: null };
+  if (msg?.videoNote) return { text: '[Відеоповідомлення]', kind: null };
+  if (msg?.gif) return { text: `[GIF]${cap}`, kind: null };
+  if (msg?.video) return { text: `[Відео]${cap}`, kind: null };
+  if (msg?.audio) return { text: `[Аудіо]${cap}`, kind: null };
+  if (msg?.document) return { text: `[Документ]${cap}`, kind: null };
+  if (msg?.contact) return { text: '[Контакт]', kind: null };
+  if (msg?.geo || msg?.venue) return { text: '[Геолокація]', kind: null };
+  if (msg?.poll) return { text: '[Опитування]', kind: null };
+  if (text) return { text, kind: null };
+  return null;
+}
+
 /** Telegram login errors the owner can fix by typing again: the login goes on and asks for that field once more. */
 export const TG_RETRY: Record<string, string> = {
   PHONE_CODE_INVALID: 'code_invalid', PHONE_CODE_EMPTY: 'code_invalid', PHONE_CODE_EXPIRED: 'code_expired',
@@ -120,12 +181,14 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
     if (kind0 === 'skip') return null; // channels, bots, Telegram's service account, Saved Messages: never ingested
     const chatId = String(msg.chatId ?? msg.peerId?.userId ?? '');
     if (!chatId || chatId === selfId) return null;
-    let media: IncomingMessage['media'] = null; let kind: IncomingMessage['mediaKind'] = null;
-    if (msg.voice) { kind = 'voice'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
-    else if (msg.photo) { kind = 'photo'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'jpg' }; } catch { /* ignore */ } }
+    const content = tgContent(msg);
+    if (!content) return null;
+    let media: IncomingMessage['media'] = null; const kind: IncomingMessage['mediaKind'] = content.kind;
+    if (kind === 'voice') { try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
+    else if (kind === 'photo') { try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'jpg' }; } catch { /* ignore */ } }
     return {
       chatExternalId: chatId, chatTitle: tgTitle(chat), isGroup: kind0 === 'group', externalId: String(msg.id), direction: msg.out ? 'out' : 'in',
-      sender: msg.out ? 'Ви' : '', text: String(msg.message ?? ''), sentAt: Number(msg.date) * 1000, mediaKind: kind, media,
+      sender: msg.out ? 'Ви' : '', text: content.text, sentAt: Number(msg.date) * 1000, mediaKind: kind, media,
       editedAt: msg.editDate ? Number(msg.editDate) * 1000 : null, phone: msg.sender?.phone ?? null, handle: msg.sender?.username ?? null,
     };
   };
@@ -188,15 +251,15 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   const titles = new Map<string, string>();
   const map = async (m: any, backfill: boolean): Promise<IncomingMessage | null> => {
     const jid: string = m.key?.remoteJid ?? '';
-    if (!jid || jid === 'status@broadcast') return null;
-    const msg = m.message ?? {};
-    const text = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? '';
-    let kind: IncomingMessage['mediaKind'] = null; let media: IncomingMessage['media'] = null;
-    if (msg.audioMessage) kind = 'voice'; else if (msg.imageMessage) kind = 'photo';
+    const chatKind = waChatKind(jid);
+    if (chatKind === 'skip') return null;
+    const content = waContent(m.message);
+    if (!content) return null;
+    const text = content.text; const kind: IncomingMessage['mediaKind'] = content.kind; let media: IncomingMessage['media'] = null;
     if (kind && !backfill) { try { media = { data: await downloadMediaMessage(m, 'buffer', {}), ext: kind === 'voice' ? 'ogg' : 'jpg' }; } catch { /* keep text */ } }
-    if (m.pushName && !m.key.fromMe) titles.set(jid, m.pushName);
+    if (m.pushName && !m.key.fromMe && chatKind === 'private' && !titles.has(jid)) titles.set(jid, m.pushName);
     return {
-      chatExternalId: jid, chatTitle: titles.get(jid) ?? '', isGroup: jid.endsWith('@g.us'), externalId: String(m.key.id),
+      chatExternalId: jid, chatTitle: titles.get(jid) ?? '', isGroup: chatKind === 'group', externalId: String(m.key.id),
       direction: m.key.fromMe ? 'out' : 'in', sender: m.key.fromMe ? 'Ви' : m.pushName ?? '', text, sentAt: Number(m.messageTimestamp) * 1000,
       mediaKind: kind, media, phone: jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0] : null,
     };
@@ -227,7 +290,24 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
         } catch (e) { log('wa_event_error', { err: errCode(e) }); }
       }
     });
+    // names: the phone's contacts and group subjects; a chat stored without a name gets it as soon as it is known
+    const named = (list: any[]) => {
+      for (const c of list ?? []) {
+        const name = String(c?.name ?? c?.subject ?? c?.notify ?? c?.verifiedName ?? '').trim();
+        if (!name) continue;
+        for (const id of [c?.id, c?.lid, c?.jid, c?.phoneNumber].filter((x) => typeof x === 'string' && x.includes('@'))) {
+          if (waChatKind(id) === 'skip') continue;
+          titles.set(id, name); ctx.retitle('whatsapp', id, name);
+        }
+      }
+    };
+    sock.ev.on('contacts.upsert', named);
+    sock.ev.on('contacts.update', named);
+    sock.ev.on('chats.upsert', named);
+    sock.ev.on('groups.upsert', named);
+    sock.ev.on('groups.update', named);
     sock.ev.on('messaging-history.set', async (h: any) => {
+      named(h.contacts ?? []); named(h.chats ?? []);
       for (const m of h.messages ?? []) {
         if (Number(m.messageTimestamp) * 1000 < backfillFrom) continue;
         const im = await map(m, true); if (im) ctx.ingest('whatsapp', im, true);

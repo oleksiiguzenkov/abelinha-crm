@@ -276,4 +276,10 @@ ALTER TABLE products ADD COLUMN plus_checked_at INTEGER;
      shown above the password field. */ `
 ALTER TABLE channel_login ADD COLUMN hint TEXT;
 `,
+  /* 21: empty bubbles (owner 2026-12-14: «что за пиздец с Вотсап-сообщениями»): service events stored as messages with no
+     text and no media (reactions, protocol, stickers before they got a label) are dropped; a chat with no name shows its number. */ `
+DELETE FROM messages WHERE text = '' AND media_kind IS NULL AND deleted_at IS NULL AND order_id IS NULL
+  AND chat_id IN (SELECT id FROM chats WHERE channel IN ('whatsapp', 'telegram'));
+UPDATE chats SET title = phone WHERE title = '' AND phone IS NOT NULL AND erased = 0;
+`,
 ];

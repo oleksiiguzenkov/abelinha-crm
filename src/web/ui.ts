@@ -180,5 +180,6 @@ export function banner(kind: 'warn' | 'alert' | 'ok' | 'ig', text: string | Raw,
   return html`<div class="banner ${kind}" role="${kind === 'alert' ? 'alert' : 'status'}"><span>${text}</span>${link ? html`<a href="${link.href}">${link.label}</a>` : ''}</div>`;
 }
 export function initials(name: string): string {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('') || '?';
+  // whole characters only (an emoji is never cut in half); words without a letter or digit are skipped
+  return name.split(/\s+/).map((w) => Array.from(w).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? '').filter(Boolean).slice(0, 2).map((c) => c.toUpperCase()).join('') || '?';
 }

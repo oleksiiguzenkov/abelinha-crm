@@ -44,6 +44,9 @@ async function main() {
     ingest: (channel, m, backfill) => { ingest(db, channel, m, { now: now(), backfill, mediaDir: p.mediaDir }); },
     lost: (channel, err) => markChannelLost(db, channel, now(), err),
     connected: (channel) => markChannelConnected(db, channel, now()),
+    retitle: (channel, externalId, title) => {
+      db.prepare("UPDATE chats SET title = ? WHERE channel = ? AND external_id = ? AND erased = 0 AND (title = '' OR title = phone)").run(title.slice(0, 200), channel, externalId);
+    },
     forget: (channel, externalId) => {
       const c = db.prepare('SELECT id FROM chats WHERE channel = ? AND external_id = ? AND erased = 0').get(channel, externalId) as { id: number } | undefined;
       if (c) { eraseChat(db, c.id, p, now()); log('chat_forgotten', { channel }); }

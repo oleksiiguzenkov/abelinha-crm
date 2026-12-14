@@ -36,10 +36,16 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
   return db.transaction((): IngestResult => {
     let chat = db.prepare('SELECT * FROM chats WHERE channel = ? AND external_id = ?').get(channel, m.chatExternalId) as Chat | undefined;
     if (chat?.erased) return 'skipped_erased';
+    const phone = canonicalPhone(m.phone ?? null);
     if (!chat) {
+      // no name known yet: the number (or @handle) stands in, so a chat is never a blank «?»; the real name replaces it later
+      const title = m.chatTitle.trim() || phone || (m.handle ? `@${m.handle}` : '');
       const id = Number(db.prepare('INSERT INTO chats(channel, external_id, title, is_group, phone, handle) VALUES (?,?,?,?,?,?)')
-        .run(channel, m.chatExternalId, m.chatTitle.slice(0, 200), m.isGroup ? 1 : 0, canonicalPhone(m.phone ?? null), m.handle ?? null).lastInsertRowid);
+        .run(channel, m.chatExternalId, title.slice(0, 200), m.isGroup ? 1 : 0, phone, m.handle ?? null).lastInsertRowid);
       chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(id) as Chat;
+    } else if (!chat.title && phone) {
+      db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(phone, chat.id);
+      chat = { ...chat, title: phone };
     }
     const existing = db.prepare('SELECT * FROM messages WHERE chat_id = ? AND external_id = ?').get(chat.id, m.externalId) as Message | undefined;
     if (existing) {
