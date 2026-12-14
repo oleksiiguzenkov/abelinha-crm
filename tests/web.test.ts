@@ -151,7 +151,9 @@ test('chat page keeps every form and field name', async () => {
   assert.match(b, new RegExp(`<form method="post" action="/chats/${chat}/send"[^>]*id="composer"`));
   assert.match(b, /<textarea id="f-text" name="text"/);
   assert.match(b, /<input type="radio" name="lang" value="pt"/);
-  assert.equal((b.match(/name="lang"/g) ?? []).length >= 8, true, 'every reply language is a choice');
+  // owner 2026-12-14: «оставь только PT EN FR» (plus «авто»)
+  for (const l of ['auto', 'pt', 'en', 'fr']) assert.match(b, new RegExp(`<input type="radio" name="lang" value="${l}"`));
+  for (const l of ['es', 'uk', 'ru', 'de', 'it']) assert.doesNotMatch(b, new RegExp(`<input type="radio" name="lang" value="${l}"`));
   assert.match(b, /name="variant"/);
   assert.match(b, new RegExp(`formaction="/chats/${chat}/draft"`));
   assert.match(b, /name="tone" value="normal"/);

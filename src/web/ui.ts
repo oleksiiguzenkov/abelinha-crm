@@ -119,7 +119,7 @@ ${err ? html`<span class="err" id="e-${o.field ?? o.name}">${err.message}</span>
 }
 
 /** One-of-many choice as a row of chips (radios hidden behind styled labels). */
-export function chipRadios(o: { name: string; legend: string; options: [string, string, string?][]; selected: string; id?: string; scroll?: boolean; form?: string }): Raw {
+export function chipRadios(o: { name: string; legend: string; options: [string, string | Raw, string?][]; selected: string; id?: string; scroll?: boolean; form?: string }): Raw {
   return html`<fieldset class="field chips-f" ${o.id ? html`id="${o.id}"` : ''}><legend>${o.legend}</legend><div class="seg ${o.scroll ? 'scroll' : 'wrap'}">
 ${o.options.map(([v, l, sr]) => html`<label><input type="radio" name="${o.name}" value="${v}" ${v === o.selected ? raw('checked') : ''} ${o.form ? html`form="${o.form}"` : ''}><span>${l}${sr ? html`<span class="sr-only"> ${sr}</span>` : ''}</span></label>`)}</div></fieldset>`;
 }

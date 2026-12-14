@@ -75,7 +75,7 @@ test('reply_lang_auto_latest', async () => {
   const w = await web();
   const c = talk(w.db, 'whatsapp', [['in', 'Olá, um bolo por favor']], { chat: 'p' });
   const page = await w.get(`/chats/${c}`);
-  assert.match(page.body, /<input type="radio" name="lang" value="auto" checked[^>]*><span>Як у клієнта \(авто\) · PT/);
+  assert.match(page.body, /<input type="radio" name="lang" value="auto" checked[^>]*><span><span class="auto-long">Як у клієнта \(авто\)<\/span><span class="auto-short" aria-hidden="true">Авто<\/span>\u00a0· PT/);
   const d = await w.post(`/chats/${c}/draft`, { tone: 'normal', lang: 'auto', variant: '1' });
   assert.match(d.body, /value="auto" checked/, 'auto stays chosen after the draft');
   assert.match(d.body, /Olá! Obrigada/);

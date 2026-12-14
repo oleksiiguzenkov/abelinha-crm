@@ -28,3 +28,11 @@ test('chat_stamp_moves_and_queued_reply_shows', async () => {
   const anon = await w.app.inject({ method: 'GET', url: '/chats/stamp' });
   assert.notEqual(anon.statusCode, 200);
 });
+
+test('reply_language_chips_only_pt_en_fr', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', [['in', 'Olá']]);
+  const page = (await w.get(`/chats/${chat}`)).body;
+  const values = [...page.matchAll(/name="lang"[^>]*value="([a-z]+)"|value="([a-z]+)"[^>]*name="lang"/g)].map((m) => m[1] ?? m[2]);
+  assert.deepEqual([...new Set(values)], ['auto', 'pt', 'en', 'fr']);
+});

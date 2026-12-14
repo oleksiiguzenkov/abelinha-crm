@@ -942,3 +942,19 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .web-chosen .src { color: var(--honey-ink); font-weight: 700; min-height: 32px; display: inline-flex; align-items: center; }
 .msg.pending { opacity: .7; }
 .livenote { position: fixed; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 50; box-shadow: 0 6px 18px rgba(46,30,26,.15); }
+/* «Мова відповіді» on a phone (owner 2026-12-14: «сделай нормальную мобильную верстку в этом месте»): the legend on its own line,
+   «Авто · PT» + PT EN FR in one row that fills the width, «Згенерувати відповідь» fills its row next to the mic */
+.composer .seg span .auto-long, .composer .seg span .auto-short { display: inline; min-height: 0; min-width: 0; width: auto; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; box-shadow: none; font: inherit; }
+.composer .seg span .auto-short { display: none; }
+@media (max-width: 767px) {
+  .composer .chips-f { flex-direction: column; align-items: stretch; gap: 6px; }
+  .composer .chips-f legend { float: none; }
+  .composer .chips-f .seg.scroll { flex-wrap: nowrap; overflow: visible; gap: 6px; padding: 0; margin: 0; }
+  .composer .chips-f .seg label { flex: 1 1 0; min-width: 0; }
+  .composer .chips-f .seg label:first-child { flex: 2.2 1 0; }
+  .composer .chips-f .seg label > span { width: 100%; justify-content: center; padding: 0 8px; gap: 0; }
+  .composer .seg span .auto-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .composer .seg span .auto-short { display: inline; }
+  .composer .tones { overflow: visible; }
+  .composer .tones .btn:first-child { flex: 1 1 auto; }
+}
