@@ -36,3 +36,14 @@ test('reply_language_chips_only_pt_en_fr', async () => {
   const values = [...page.matchAll(/name="lang"[^>]*value="([a-z]+)"|value="([a-z]+)"[^>]*name="lang"/g)].map((m) => m[1] ?? m[2]);
   assert.deepEqual([...new Set(values)], ['auto', 'pt', 'en', 'fr']);
 });
+
+test('connected_channel_card_shows_facts', async () => {
+  const w = await web();
+  talk(w.db, 'telegram', [['in', 'Olá']]);
+  const page = (await w.get('/more/connections')).body;
+  const tg = page.slice(page.indexOf('id="telegram"'), page.indexOf('id="whatsapp"'));
+  assert.match(tg, /<dt>Чатів<\/dt><dd class="num">1<\/dd>/);
+  assert.match(tg, /Останнє повідомлення/);
+  assert.match(tg, /href="\/chats\?channel=telegram">Відкрити чати/);
+  assert.match(tg, /class="conn-off"[^]*Відключити/);
+});

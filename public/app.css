@@ -961,3 +961,10 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   .composer .tones .btn.dictate { width: 48px; min-width: 48px; padding: 0; flex: none; }
   .composer .tones .btn.dictate .lbl { display: none; }
 }
+/* Підключення: a connected channel's facts, «Відключити» quiet at the bottom of the card */
+.connfacts { display: grid; gap: 6px; margin: 0; }
+.connfacts div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.connfacts dt { color: var(--muted); }
+.connfacts dd { margin: 0; font-weight: 700; text-align: right; }
+.grid-cards.conn .conn-off { margin-top: auto; padding-top: 4px; }
+.grid-cards.conn .conn-off .btn.danger { background: transparent; border-color: var(--line); }

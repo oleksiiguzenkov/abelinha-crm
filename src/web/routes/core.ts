@@ -280,6 +280,19 @@ ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
     const site = siteStatus(db);
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
     const tgStep = tg?.step ?? '';
+    // a connected channel's card says what is going on (owner 2026-12-14: «подключенные карточки выглядят пустыми»)
+    const liveInfo = (id: string) => {
+      const since = rows.get(id)?.connected_at;
+      const c = db.prepare('SELECT COUNT(*) AS n, MAX(last_message_at) AS last FROM chats WHERE channel = ? AND erased = 0 AND hidden = 0').get(id) as { n: number; last: number | null };
+      const when = (t: number) => (localDate(t) === localDate(ctx.now()) ? `сьогодні о ${localTime(t)}` : `${ukDayShort(localDate(t))}, ${localTime(t)}`);
+      return html`<dl class="connfacts">
+${since ? html`<div><dt>Підключено</dt><dd>${when(since)}</dd></div>` : ''}
+<div><dt>Чатів</dt><dd class="num">${c.n}</dd></div>
+<div><dt>Останнє повідомлення</dt><dd>${c.last ? when(c.last) : '—'}</dd></div></dl>
+<p class="small muted" style="margin:0">Нові повідомлення зʼявляються в «Чати» одразу.</p>
+<a class="btn sm" href="/chats?channel=${id}">Відкрити чати</a>`;
+    };
+    const disconnect = (id: string, label: string) => html`<div class="conn-off">${postButton(`/more/connections/${id}/disconnect`, 'Відключити', { kind: 'danger', sm: true, confirm: `Відключити ${label}?` })}</div>`;
     const tgNote = tg?.error && (tgStep === 'error' || tgStep.startsWith('need_')) ? html`<p class="err" role="alert" style="margin:0">${tgError(tg.error)}</p>` : '';
     return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
 ${section('Канали', html`<div class="grid-cards conn">
@@ -287,12 +300,11 @@ ${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="
       : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', autocomplete: 'one-time-code', hint: 'Прийде в застосунок Telegram від «Telegram». Нікому його не пересилайте — Telegram тоді скасує код.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
       : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password"><p class="small" style="margin:0">Код прийнято. У вашому Telegram увімкнено двоетапну перевірку — потрібен її хмарний пароль (не код з повідомлення і не пароль від CRM).</p>${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', autocomplete: 'new-password', hint: tg?.hint ? `Підказка до пароля: ${tg.hint}` : 'Telegram → Налаштування → Конфіденційність → Двоетапна перевірка.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
       : tgStep.startsWith('check_') ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Перевіряємо в Telegram… сторінка оновиться сама.</p><a class="btn sm" href="/more/connections#telegram">Оновити</a>${postButton('/more/connections/telegram/start', 'Почати знову', { sm: true })}`
-      : st('telegram') === 'connected' ? postButton('/more/connections/telegram/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити Telegram?' })
+      : st('telegram') === 'connected' ? html`${liveInfo('telegram')}${disconnect('telegram', 'Telegram')}`
       : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Запускаємо… сторінка оновиться сама.</p>` : ''}${postButton('/more/connections/telegram/start', tgStep === 'error' ? 'Спробувати ще раз' : 'Підключити Telegram', { kind: 'primary' })}`}`)}
 ${card('whatsapp', html`${wa?.error && wa.step === 'error' && st('whatsapp') !== 'connected' ? html`<p class="err" role="alert" style="margin:0">${tgError(wa.error)}</p>` : ''}${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><img class="qr" src="/more/connections/whatsapp/qr.svg?t=${wa?.updated_at ?? 0}" data-qr-live alt="QR-код для WhatsApp (оновлюється сам)" width="240" height="240"><p class="small muted" style="margin:0">Код оновлюється сам кожні кілька секунд.</p>`
-      : st('whatsapp') === 'connected' ? postButton('/more/connections/whatsapp/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити WhatsApp?' })
-      : postButton('/more/connections/whatsapp/start', wa?.step === 'error' ? 'Спробувати ще раз' : 'Підключити WhatsApp', { kind: 'primary' })}
-<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`)}
+      : st('whatsapp') === 'connected' ? html`${liveInfo('whatsapp')}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>${disconnect('whatsapp', 'WhatsApp')}`
+      : html`${postButton('/more/connections/whatsapp/start', wa?.step === 'error' ? 'Спробувати ще раз' : 'Підключити WhatsApp', { kind: 'primary' })}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`}`)}
 ${card('instagram', html`<form method="post" action="/more/connections/instagram" class="stack">
 ${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим.' })}
 ${field({ name: 'selfId', label: 'ID вашого Instagram-акаунта', errors, optional: true })}${button('Зберегти', { kind: 'primary' })}</form>
