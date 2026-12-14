@@ -3,7 +3,10 @@ import type { DB } from '../db/index.ts';
 import { latestClientLines, type AiClient, type ChatLine } from '../ai/client.ts';
 import { chatById, chatMessages } from './sync.ts';
 import { DomainError } from './catalog.ts';
-import { localDate, localTime } from '../lib/time.ts';
+import { localDate, localTime, addDays, weekday } from '../lib/time.ts';
+import { listCakes } from './catalog.ts';
+import { getSettings } from './settings.ts';
+import { eur } from '../lib/money.ts';
 import { kg } from '../lib/money.ts';
 import { detectLang } from '../lib/lang.ts';
 
@@ -41,18 +44,31 @@ export function latestClientLang(db: DB, chatId: number): string | null {
   return t ? detectLang(t) : null;
 }
 
-export async function draftReply(db: DB, ai: AiClient, chatId: number, o: { lang?: string; tone?: 'normal' | 'warmer' | 'shorter'; variant?: number; intent?: string }) {
+export async function draftReply(db: DB, ai: AiClient, chatId: number, o: { lang?: string; tone?: 'normal' | 'warmer' | 'shorter'; variant?: number; intent?: string; now?: number }) {
   // the owner pressing the button is the consent for this one chat; the background pipeline still skips it (A34)
   const chat = guardChat(db, chatId);
   const choice = replyLangChoice(o.lang);
   const order = db.prepare("SELECT * FROM orders WHERE chat_id = ? AND status != 'cancelled' ORDER BY id DESC LIMIT 1").get(chatId) as any;
   const r = await ai.reply({
+    shop: shopFacts(db, o.now ?? Date.now()),
     lines: chatLines(db, chatId), lang: choice, tone: o.tone ?? 'normal', variant: o.variant ?? 1, clientName: chat.title,
     orderSummary: order ? `${order.cake_name} ${order.unit === 'kg' ? kg(order.weight_g) : order.qty + ' шт'}, ${order.due_date} ${order.due_time}` : null,
     intent: o.intent?.slice(0, 1000),
   });
   const lang = choice !== 'auto' ? choice : /^[a-z]{2}$/.test(r.lang) ? r.lang : latestClientLang(db, chatId) ?? 'pt';
   return { text: r.text, uk: r.translationUk, lang, auto: choice === 'auto' };
+}
+
+const WD = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** The menu, prices and the booked load per day: what a useful answer needs (owner 2026-12-14). No client data. */
+export function shopFacts(db: DB, now: number) {
+  const today = localDate(now);
+  const s = getSettings(db);
+  const menu = listCakes(db).map((c) => `${c.name_pt || c.name} — ${eur(c.price_cents)}${c.unit === 'kg' ? '/kg' : '/un'}`);
+  const booked = (db.prepare(`SELECT due_date AS d, SUM(CASE WHEN unit = 'kg' THEN COALESCE(weight_g, 0) ELSE 0 END) AS g, COUNT(*) AS n FROM orders
+    WHERE status NOT IN ('cancelled','closed') AND due_date BETWEEN ? AND ? GROUP BY due_date ORDER BY due_date`).all(today, addDays(today, 60)) as { d: string; g: number; n: number }[])
+    .map((r) => `${r.d} ${WD[weekday(r.d)]}: ${(r.g / 1000).toFixed(1)} kg, ${r.n} orders`);
+  return { today: `${today} ${WD[weekday(today)]}`, menu, booked, prepayPct: s.prepayPct, packaging: s.packaging.map((p) => `${p.label} ${eur(p.priceCents)}`) };
 }
 
 /** Dictation (spec 2026-12-12 §4): speech in any language (auto-detected) -> transcript -> the reply language. */

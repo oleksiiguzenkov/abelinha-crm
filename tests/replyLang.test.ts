@@ -114,3 +114,15 @@ test('dictation_any_language', async () => {
   assert.match(page.body, /Згенерувати відповідь<\/button>\s*<button type="button" class="btn mic dictate" data-action="record" aria-label="Надиктувати відповідь будь-якою мовою"/);
   assert.match(page.body, /<input type="hidden" name="lang" value="auto">/, 'the voice form follows the reply language choice');
 });
+
+test('reply_draft_gets_menu_prices_and_booked_days', async () => {
+  const { shopFacts } = await import('../src/domain/reply.ts');
+  const w = await web();
+  const f = shopFacts(w.db, Date.UTC(2026, 11, 14, 12));
+  assert.match(f.today, /^2026-12-14 Monday$/);
+  assert.ok(f.menu.length > 0, 'the menu goes to the draft');
+  assert.match(f.menu[0], /€\/(kg|un)$/);
+  assert.equal(typeof f.prepayPct, 'number');
+  // nothing about clients: only cakes, prices and kg per day
+  assert.doesNotMatch(JSON.stringify(f), /@|\+351/);
+});

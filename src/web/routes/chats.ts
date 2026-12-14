@@ -188,7 +188,7 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
     const id = idParam(req); const b = body(req);
     const tone = b.tone === 'warmer' || b.tone === 'shorter' ? b.tone : 'normal';
     try {
-      const d = await draftReply(db, ctx.ai, id, { lang: b.lang, tone, variant: Number(b.variant) || 1, intent: tone === 'normal' && b.text?.trim() ? b.text : undefined });
+      const d = await draftReply(db, ctx.ai, id, { lang: b.lang, tone, variant: Number(b.variant) || 1, now: ctx.now(), intent: tone === 'normal' && b.text?.trim() ? b.text : undefined });
       return chatPage(req, reply, id, { draft: d });
     } catch (e) {
       if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text, lang: b.lang }); }

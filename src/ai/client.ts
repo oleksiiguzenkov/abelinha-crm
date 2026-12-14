@@ -65,7 +65,11 @@ export type RecipesT = z.infer<typeof RecipesOut>;
 export interface ChatLine { dir: 'in' | 'out'; text: string; at: string }
 export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string }[]; linkedOrder: string | null; negatives: string[]; today: string; history: boolean }
 /** lang: an ISO 639-1 code, or 'auto' = the language of the client's messages after our last outgoing one. */
-export interface ReplyInput { lines: ChatLine[]; lang: string; tone: 'normal' | 'warmer' | 'shorter'; variant: number; clientName: string; orderSummary: string | null; intent?: string }
+export interface ReplyInput {
+  lines: ChatLine[]; lang: string; tone: 'normal' | 'warmer' | 'shorter'; variant: number; clientName: string; orderSummary: string | null; intent?: string;
+  /** what the bakery knows, so the draft answers instead of «I'll check» (owner 2026-12-14: «в чем ценность такого ответа?») */
+  shop?: { today: string; menu: string[]; booked: string[]; prepayPct: number; packaging: string[] };
+}
 
 export interface AiClient {
   agreement(i: AgreementInput, task?: Task): Promise<AgreementT>;
