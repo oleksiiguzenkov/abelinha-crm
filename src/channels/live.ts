@@ -32,6 +32,7 @@ function setLogin(db: DB, channel: string, step: string, now: number, extra: { q
 }
 /** Waits until the web UI stores the requested login field (phone / code / password). `error` is why the previous answer was refused. */
 async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password', extra: { error?: string | null; hint?: string | null } = {}): Promise<string> {
+  ctx.db.prepare(`UPDATE channel_login SET ${field}_enc = NULL WHERE channel = ?`).run(channel); // only an answer typed after this question counts
   setLogin(ctx.db, channel, `need_${field}`, ctx.now(), extra);
   for (let i = 0; i < 600; i++) {
     const r = loginRow(ctx.db, channel);
@@ -43,6 +44,18 @@ async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' 
     await sleep(1000);
   }
   throw new Error('login_timeout');
+}
+
+/** At worker start: a login that was waiting for the owner (code, password, QR) belonged to the previous worker process
+ *  and nobody is listening for it any more, so it is shown as interrupted with «Спробувати ще раз». */
+export function recoverChannelLogins(db: DB, now: number): void {
+  db.prepare(`UPDATE channel_login SET step = 'error', error = 'login_interrupted', qr = NULL, hint = NULL,
+    phone_enc = NULL, code_enc = NULL, password_enc = NULL, updated_at = ?
+    WHERE step LIKE 'need\\_%' ESCAPE '\\' OR step LIKE 'check\\_%' ESCAPE '\\' OR step = 'qr'`).run(now);
+}
+/** A channel runs when the owner pressed «Підключити», or when it has a saved session (after any worker restart). */
+export function shouldStartChannel(r: { step: string; has_session: number }): boolean {
+  return r.step === 'start' || ((r.step === 'done' || r.step === 'connected') && !!r.has_session);
 }
 
 /** Telegram login errors the owner can fix by typing again: the login goes on and asks for that field once more. */

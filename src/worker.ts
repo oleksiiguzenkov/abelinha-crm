@@ -2,7 +2,7 @@
 import { loadConfig, ConfigError } from './config.ts';
 import { openDb } from './db/index.ts';
 import { ensureChannels, setAdapter, unregisterChannel } from './channels/registry.ts';
-import { startTelegram, startWhatsApp, type LiveCtx } from './channels/live.ts';
+import { startTelegram, startWhatsApp, recoverChannelLogins, shouldStartChannel, type LiveCtx } from './channels/live.ts';
 import { InstagramAdapter } from './channels/adapters.ts';
 import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
 import { secretGet, kvGet, kvSet } from './domain/kv.ts';
@@ -47,11 +47,12 @@ async function main() {
 
   // channel sessions: started from the web UI («Підключити») through channel_login rows
   const running = new Set<string>();
+  recoverChannelLogins(db, now());
   async function channelsLoop() {
-    const rows = db.prepare('SELECT channel, step FROM channel_login').all() as { channel: string; step: string }[];
+    const rows = db.prepare('SELECT l.channel, l.step, c.session_enc IS NOT NULL AS has_session FROM channel_login l LEFT JOIN channels c ON c.id = l.channel').all() as { channel: string; step: string; has_session: number }[];
     for (const r of rows) {
       if (r.step === 'stop' && running.has(r.channel)) { running.delete(r.channel); unregisterChannel(r.channel); markChannelLost(db, r.channel, now(), 'stopped'); continue; }
-      if ((r.step === 'start' || r.step === 'connected') && !running.has(r.channel) && (r.channel === 'telegram' || r.channel === 'whatsapp')) {
+      if (shouldStartChannel(r) && !running.has(r.channel) && (r.channel === 'telegram' || r.channel === 'whatsapp')) {
         running.add(r.channel);
         const start = r.channel === 'telegram' ? startTelegram : startWhatsApp;
         start(live).then((a) => { if (a) setAdapter(a); else running.delete(r.channel); })

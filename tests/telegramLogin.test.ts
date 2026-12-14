@@ -65,3 +65,56 @@ test('telegram_login_fatal_error_is_shown', async () => {
   const page = (await w.get('/more/connections')).body;
   assert.match(page, /Telegram просить зачекати/); assert.match(page, /Спробувати ще раз/);
 });
+
+test('worker_restart_mid_login_is_shown_and_sessions_restart', async () => {
+  const { recoverChannelLogins, shouldStartChannel } = await import('../src/channels/live.ts');
+  const w = await web();
+  await w.post('/more/connections/telegram/start', {});
+  w.db.prepare("UPDATE channel_login SET step = 'need_password' WHERE channel = 'telegram'").run();
+  await w.post('/more/connections/telegram/field', { field: 'password', value: 'secret' });
+  assert.equal(row(w).step, 'check_password');
+  w.db.prepare("INSERT INTO channel_login(channel, step, qr, updated_at) VALUES ('whatsapp', 'qr', 'QRDATA', 1)").run();
+  recoverChannelLogins(w.db, NOW); // what the new worker does first
+  assert.deepEqual({ ...row(w), hint: undefined }, { step: 'error', error: 'login_interrupted', hint: undefined });
+  assert.equal((w.db.prepare("SELECT password_enc FROM channel_login WHERE channel = 'telegram'").get() as { password_enc: string | null }).password_enc, null);
+  assert.equal((w.db.prepare("SELECT step FROM channel_login WHERE channel = 'whatsapp'").get() as { step: string }).step, 'error');
+  w.db.prepare("UPDATE channels SET status = 'lost' WHERE id = 'telegram'").run();
+  const page = (await w.get('/more/connections')).body;
+  assert.match(page, /Вхід перервано/); assert.match(page, /Спробувати ще раз/); assert.doesNotMatch(page, /Перевіряємо/);
+  // a connected channel (step done + saved session) starts again after a restart; done without a session does not
+  assert.equal(shouldStartChannel({ step: 'done', has_session: 1 }), true);
+  assert.equal(shouldStartChannel({ step: 'done', has_session: 0 }), false);
+  assert.equal(shouldStartChannel({ step: 'start', has_session: 0 }), true);
+  assert.equal(shouldStartChannel({ step: 'error', has_session: 1 }), false);
+  assert.equal(shouldStartChannel({ step: 'stop', has_session: 1 }), false);
+});
+
+test('telegram_field_guard_and_exact_password', async () => {
+  const { decrypt } = await import('../src/lib/crypto.ts');
+  const w = await web();
+  const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: w.dir }).appSecret, 'secrets');
+  const enc = (f: string) => (w.db.prepare(`SELECT ${f}_enc AS v FROM channel_login WHERE channel = 'telegram'`).get() as { v: string | null }).v;
+  await w.post('/more/connections/telegram/start', {});
+  // not asked for a code yet: nothing is stored, the step stays
+  await w.post('/more/connections/telegram/field', { field: 'code', value: '12345' });
+  assert.equal(row(w).step, 'start'); assert.equal(enc('code'), null);
+  // password kept exactly as typed (spaces too); a second submit while it is checked is not stored
+  w.db.prepare("UPDATE channel_login SET step = 'need_password' WHERE channel = 'telegram'").run();
+  assert.equal((await w.post('/more/connections/telegram/field', { field: 'password', value: '   ' })).status, 400);
+  assert.equal(row(w).step, 'need_password');
+  await w.post('/more/connections/telegram/field', { field: 'password', value: ' my pass ' });
+  assert.equal(decrypt(enc('password')!, key), ' my pass ');
+  const first = enc('password');
+  await w.post('/more/connections/telegram/field', { field: 'password', value: 'other' });
+  assert.equal(enc('password'), first);
+  const page = (await w.get('/more/connections')).body;
+  assert.match(page, /Перевіряємо/); assert.match(page, /Почати знову/);
+  // a new question drops an answer left over from before it
+  const auth = telegramAuth({ db: w.db, key, now: () => NOW } as unknown as LiveCtx);
+  w.db.prepare("UPDATE channel_login SET code_enc = ? WHERE channel = 'telegram'").run(first);
+  const code = auth.phoneCode();
+  await until(() => row(w).step === 'need_code');
+  assert.equal(enc('code'), null);
+  await w.post('/more/connections/telegram/field', { field: 'code', value: '777' });
+  assert.equal(await code, '777');
+});
