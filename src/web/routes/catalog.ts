@@ -286,7 +286,9 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
       { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q);
         // the same name in another unit is a different product: the Lidl title tells them apart (review 110318 F3)
         const key = oneLine(String(b.name ?? '')).toLocaleLowerCase('uk');
-        if (pk && listProducts(db).some((p) => oneLine(p.name).toLocaleLowerCase('uk') === key && p.base_unit !== b.unit)) b.name = `${oneLine(String(b.name))} (${pk.title})`.slice(0, 120); }
+        const same = listProducts(db).filter((p) => oneLine(p.name).toLocaleLowerCase('uk') === key);
+        // only when no product of that name has the picked unit: one that has it is reused (review 111145)
+        if (pk && same.length && !same.some((p) => p.base_unit === b.unit)) b.name = `${oneLine(String(b.name))} (${pk.title})`.slice(0, 120); }
       const r = quickProduct(b, '');
       // a product picked from the recipe's Lidl list brings its Lidl Plus photo (owner 2026-12-14)
       // an existing product of that name with no photo yet takes the pick too (review 100650 F2)

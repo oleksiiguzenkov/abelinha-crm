@@ -45,12 +45,17 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "outcomes": [
     {
       "at": "2026-12-14T11:15:34+00:00",
       "outcome": "incomplete",
       "reason": "receipt live"
+    },
+    {
+      "at": "2026-12-14T11:19:19+00:00",
+      "outcome": "incomplete",
+      "reason": "review"
     }
   ],
   "plan": null,
@@ -68,6 +73,38 @@
       "snapshot": "29130e07a263811f358edb6e8b25a9e99f1bcb2a",
       "step": "live",
       "tail": "[75/92] [laptop] › e2e/shopping.spec.ts:3:1 › tick and have at home\n[76/92] [laptop] › e2e/shopping.spec.ts:30:1 › a new order far ahead is in Закупи straight away (default «Усі замовлення»)\n[77/92] [laptop] › e2e/today.spec.ts:3:1 › home: today's orders are honey-coloured\n[78/92] [laptop] › e2e/visual.spec.ts:56:1 › no native controls\n[79/92] [laptop] › e2e/visual.spec.ts:71:1 › targets 44\n[80/92] [laptop] › e2e/visual.spec.ts:91:1 › focus visible\n[81/92] [laptop] › e2e/visual.spec.ts:115:1 › tab bar never covers content\n[82/92] [laptop] › e2e/visual.spec.ts:133:1 › tab focus never hides under the sticky action bar\n[83/92] [laptop] › e2e/visual.spec.ts:171:1 › chat composer\n[84/92] [laptop] › e2e/visual.spec.ts:210:1 › chat menu\n[85/92] [laptop] › e2e/visual.spec.ts:235:1 › chat split\n[86/92] [laptop] › e2e/visual.spec.ts:249:1 › order actions\n[87/92] [laptop] › e2e/visual.spec.ts:266:1 › new order layout\n[88/92] [laptop] › e2e/visual.spec.ts:284:1 › receipt drop zone\n[89/92] [laptop] › e2e/visual.spec.ts:296:1 › merge rows\n[90/92] [laptop] › e2e/visual.spec.ts:319:1 › shopping row tick\n[91/92] [laptop] › e2e/visual.spec.ts:341:1 › analytics legend\n[92/92] [laptop] › e2e/visual.spec.ts:360:1 › screenshots\n  92 passed (3.2m)\n",
+      "tier": "full"
+    },
+    "review": {
+      "acceptance_rev": null,
+      "at": "2026-12-14T11:19:19.773063+00:00",
+      "cmd": "claude",
+      "duration_s": null,
+      "exit": null,
+      "findings": [
+        {
+          "confidence": 0.9,
+          "evidence": "src/web/routes/catalog.ts:287-289 renames whenever ANY product with the name has another base_unit (`some(... p.base_unit !== b.unit)`), before quickProduct's same-name+same-unit lookup. Probe: with «Кориця» in pcs (id 1) and «Кориця» in g (id 2), POST /products/quick {name: Кориця, unit: g, plus_id...} returned 201 with a new id 3 «Кориця (Kania Canela em Pau)», existed=false. Expected: id 2, existed=true, which is the 100650 F2 behaviour (an existing product without a photo takes the pick). A unit sent as an array (unit=g&unit=pcs) also always renames, because the comparison is against a non-string.",
+          "file": "src/web/routes/catalog.ts",
+          "id": "F1",
+          "line_end": 289,
+          "line_start": 287,
+          "recommendation": "Rename only when no product with that name exists in the picked unit: `const same = list.some(p => key match && p.base_unit === b.unit); const other = list.some(p => key match && p.base_unit !== b.unit); if (pk && other && !same) ...`. Use String(b.unit), and add the both-units case to quick_pick_in_another_unit_gets_the_lidl_title_in_its_name.",
+          "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --test --import tsx .review-probes/p1.test.ts 2>&1 | grep -E 'F3-same-unit|korica rows'",
+          "severity": "medium",
+          "title": "F3 rename fires even when a product with that name already exists in the same unit, so a Lidl pick creates a duplicate instead of reusing (and photo-filling) the existing product"
+        }
+      ],
+      "findings_file": "docs/compound-v/runs/20261214-111145-owner-2026-12-14-verbati-review-1.json",
+      "ignored_env": "5881a87668678c54c4314d67f7f8f86bc7c7d4beffaf1a4a9593f669bd5ecb78",
+      "mac": "e2475e3dbcf88640f5458071ecd9267e93431092c5dac69a095af4605454d786",
+      "open": [],
+      "result": "pass",
+      "round": 1,
+      "run": "20261214-111145-owner-2026-12-14-verbati",
+      "snapshot": "29130e07a263811f358edb6e8b25a9e99f1bcb2a",
+      "step": "review",
+      "tail": "Ship with one fix. The request's three items and the 110318 F1/F2 swap fixes hold under probing: a catalog 500/429/404 falls back to a text item; a card is sent, resent unchanged, has its quantity updated and is removed when no longer needed; the new routes refuse GET/HEAD state changes, cross-site and sessionless POSTs; and lidlSend, lidlSendSwap and lidlSearch all pass. The F3 fix is too broad: when a name already exists in both the picked unit and another unit, the pick makes a renamed duplicate instead of reusing the existing product in the same unit.",
       "tier": "full"
     },
     "scope": {
@@ -103,8 +140,26 @@
     }
   },
   "request": "Owner 2026-12-14, verbatim:\n1) «Desktop/3.png - нигда блядь оно не работает! Ты на фронте проверяешь? … Я Хромом пользуюсь в Айфоне. Но какая хуй разница, какой там браузер, если оно даже на ноутбуке не работет!» — the screenshot shows «молоко» typed into the search field of «Ціни продуктів» (/prices). That field now filters the list as you type, and a space (or a pause) lists Lidl Plus products under it; a pick creates the product (typed word as the name, pack/price/photo from Lidl) and opens it; a pack the app cannot read opens «Новий продукт» with the name and the Lidl list already shown.\n2) «И какого хуя ты задаешь вопросы? Кончено делай и те мелочи тоже фикси» — the review 101720 leftovers: /client-log takes an exact list of kinds and states only; the recipe panel sends the searched word (plus_q); the off-palette hover colour is gone.\n3) «Почему в Лидл плюс не долетает изображение?» (a screenshot of the app's list with «ACUCAR BRANCO XXL ×1» as a grey text item next to a photo card) — a product with its Lidl Plus id goes to the shopping list as the app's own product card (photo, pack, price, quantity); an earlier text item for it is replaced; without an id or when Lidl has no such product, a text item as before. Live-probed on the real list (item added, read back with images, removed).\nFixes for review 20261214-110318: F1 the text→card swap deletes the text item first and frees the product only after a confirmed deletion (regression tests tests/lidlSendSwap.test.ts A–D); F2 a text item the owner edited or ticked is never swapped; F3 a pick whose name exists in another unit gets the Lidl title in its name.",
-  "review_round": 0,
+  "review_round": 1,
   "reviewer": "claude",
+  "reviewer_stops": [
+    {
+      "agent_id": "a8c8caecceb5ee7e4",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-14T11:19:19.772279+00:00",
+      "consumed": true,
+      "source": "transcript"
+    }
+  ],
+  "reviews": [
+    {
+      "file": "docs/compound-v/runs/20261214-111145-owner-2026-12-14-verbati-review-1.json",
+      "open": [],
+      "result": "pass",
+      "reviewer": "claude",
+      "round": 1
+    }
+  ],
   "sessions": [
     "8cca2bc0-a000-4dec-b385-f8651b5661eb"
   ],
@@ -112,7 +167,8 @@
   "spec": null,
   "stage": "verify",
   "stop_refusals": [
-    "29130e07a263811f358edb6e8b25a9e99f1bcb2a:verify"
+    "29130e07a263811f358edb6e8b25a9e99f1bcb2a:verify",
+    "808f31ada519b808d939f36b920818fd9e8a003b:verify"
   ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {

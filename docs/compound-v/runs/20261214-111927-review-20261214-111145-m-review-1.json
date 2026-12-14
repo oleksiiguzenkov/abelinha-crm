@@ -1,0 +1,25 @@
+{
+  "snapshot": "808f31ada519b808d939f36b920818fd9e8a003b",
+  "summary": "Meets the request: a Lidl pick reuses the product with the same name and unit (case and whitespace insensitive, the same rule quickProduct uses), and the Lidl title is added only when that name exists in other units but not the picked one. Both acceptance tests pass and assert id, existed and name; the probes found no 500, no duplicate on a repeat pick, and no state change through GET, HEAD, OPTIONS or an unknown verb. One low issue predates this change: long names lose the title when cut to 120 characters.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login, /products/quick needs a session (401 without one); no public create or identifiers to rotate",
+    "4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "Title suffix cut at 120 UTF-16 units drops the Lidl title and shortens the user's name (pre-existing)",
+      "evidence": "src/web/routes/catalog.ts:291 `.slice(0, 120)` while PRODUCT_NAME_MAX is 200 (catalog.ts:47). A 199-char name in pcs plus a pick in g created a 120-char name with no Lidl title (201). slice can also split a surrogate pair at odd lengths. HEAD has the same slice, so this change did not introduce it.",
+      "reproduce": "bash scripts/n22.sh node --test --import tsx .review-probes/quick.test.ts  (test 'P1', which logs 'P1 long 201 120')",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 291,
+      "line_end": 291,
+      "confidence": 0.8,
+      "recommendation": "Shorten the base name, not the suffix, so the whole result fits PRODUCT_NAME_MAX, cutting by code points (Array.from)."
+    }
+  ]
+}

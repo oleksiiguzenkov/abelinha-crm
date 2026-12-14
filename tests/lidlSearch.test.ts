@@ -215,3 +215,14 @@ test('quick_pick_in_another_unit_gets_the_lidl_title_in_its_name', async () => {
   assert.equal(r.status, 201, r.body);
   assert.equal(JSON.parse(r.body).name, 'Кориця (Kania Canela em Pau)');
 });
+
+test('quick_pick_reuses_the_product_with_the_same_unit', async () => {
+  // review 111145: «Кориця» exists in pieces and in grams; a pick by weight reuses the grams one
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  await w.post('/products/quick', { name: 'Кориця', unit: 'pcs', pack: '1', price: '' });
+  const g = JSON.parse((await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '' }).then((r) => r)).body);
+  const r = await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '0,78', plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png', plus_pack: '30g' });
+  const j = JSON.parse(r.body);
+  assert.equal(j.id, g.id); assert.equal(j.existed, true); assert.equal(j.name, 'Кориця');
+});

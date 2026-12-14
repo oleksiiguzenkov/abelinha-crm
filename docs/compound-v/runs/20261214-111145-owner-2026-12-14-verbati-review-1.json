@@ -1,0 +1,25 @@
+{
+  "snapshot": "29130e07a263811f358edb6e8b25a9e99f1bcb2a",
+  "summary": "Ship with one fix. The request's three items and the 110318 F1/F2 swap fixes hold under probing: a catalog 500/429/404 falls back to a text item; a card is sent, resent unchanged, has its quantity updated and is removed when no longer needed; the new routes refuse GET/HEAD state changes, cross-site and sessionless POSTs; and lidlSend, lidlSendSwap and lidlSearch all pass. The F3 fix is too broad: when a name already exists in both the picked unit and another unit, the pick makes a renamed duplicate instead of reusing the existing product in the same unit.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login; the new routes are session-only (401 without a cookie) and /client-log has a global cap, not a per-identity one",
+    "4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "F3 rename fires even when a product with that name already exists in the same unit, so a Lidl pick creates a duplicate instead of reusing (and photo-filling) the existing product",
+      "evidence": "src/web/routes/catalog.ts:287-289 renames whenever ANY product with the name has another base_unit (`some(... p.base_unit !== b.unit)`), before quickProduct's same-name+same-unit lookup. Probe: with «Кориця» in pcs (id 1) and «Кориця» in g (id 2), POST /products/quick {name: Кориця, unit: g, plus_id...} returned 201 with a new id 3 «Кориця (Kania Canela em Pau)», existed=false. Expected: id 2, existed=true, which is the 100650 F2 behaviour (an existing product without a photo takes the pick). A unit sent as an array (unit=g&unit=pcs) also always renames, because the comparison is against a non-string.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --test --import tsx .review-probes/p1.test.ts 2>&1 | grep -E 'F3-same-unit|korica rows'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 287,
+      "line_end": 289,
+      "confidence": 0.9,
+      "recommendation": "Rename only when no product with that name exists in the picked unit: `const same = list.some(p => key match && p.base_unit === b.unit); const other = list.some(p => key match && p.base_unit !== b.unit); if (pk && other && !same) ...`. Use String(b.unit), and add the both-units case to quick_pick_in_another_unit_gets_the_lidl_title_in_its_name."
+    }
+  ]
+}
