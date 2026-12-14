@@ -12,9 +12,12 @@ import { addMonths, monthEnd, weekday, addDays, weekStart, localDate, daysBetwee
 export interface Money { revenue: number; cost: number; profit: number; orders: number; grams: number; avg: number; estimated: number; incomplete: number; fees: number; net: number; extra: number }
 interface Row { o: Order; month: string; revenue: number; cost: number; grams: number; profit: number; work: number; estimated: boolean; incomplete: boolean; cancelled: boolean; isBake?: boolean; extra?: number }
 
-function rows(db: DB, from: string, to: string, s: Settings): Row[] {
+/** `all`: open orders too, at their quoted price (load and next month's forecast only). Money, cakes, clients and channels
+ *  count only what is done: closed orders and merged cakes, and cancellations (owner 2026-12-14: «должна учитывать только закрытые позиции»). */
+function rows(db: DB, from: string, to: string, s: Settings, all = false): Row[] {
   const fromM = from.slice(0, 7); const toM = to.slice(0, 7);
-  const list = db.prepare(`SELECT * FROM orders WHERE (status != 'cancelled' AND due_date BETWEEN ? AND ?) OR (status = 'cancelled' AND cancel_month BETWEEN ? AND ?)`).all(from, to, fromM, toM) as Order[];
+  const live = all ? "status != 'cancelled'" : "status = 'closed'";
+  const list = db.prepare(`SELECT * FROM orders WHERE (${live} AND due_date BETWEEN ? AND ?) OR (status = 'cancelled' AND cancel_month BETWEEN ? AND ?)`).all(from, to, fromM, toM) as Order[];
   return list.map((o) => {
     if (o.status === 'cancelled') {
       const kept = o.prepaid_cents - (o.refund_cents ?? 0);
@@ -28,12 +31,12 @@ function rows(db: DB, from: string, to: string, s: Settings): Row[] {
     const cost = q.costCents + extra;
     return { o, month: o.due_date.slice(0, 7), revenue: q.priceCents, cost, grams, profit: q.priceCents - cost,
       work: q.workMinutes, estimated: o.status !== 'closed', incomplete: q.costIncomplete, cancelled: false, extra };
-  }).concat(bakeRows(db, from, to, s));
+  }).concat(bakeRows(db, from, to, s, all));
 }
 
 /** Merged cakes carry their own cost once (A111); revenue stays on the lines. */
-function bakeRows(db: DB, from: string, to: string, s: Settings): Row[] {
-  const bakes = db.prepare("SELECT * FROM bakes WHERE mode != 'single' AND status != 'cancelled' AND due_date BETWEEN ? AND ?").all(from, to) as Bake[];
+function bakeRows(db: DB, from: string, to: string, s: Settings, all = false): Row[] {
+  const bakes = db.prepare(`SELECT * FROM bakes WHERE mode != 'single' AND ${all ? "status != 'cancelled'" : "status = 'closed'"} AND due_date BETWEEN ? AND ?`).all(from, to) as Bake[];
   return bakes.map((b) => {
     const sum = bakeSummary(db, b, s);
     const lineOwn = sum.lines.filter((o) => o.status !== 'cancelled').reduce((t, o) => t + orderQuote(db, o, s).costCents, 0);
@@ -105,6 +108,7 @@ export function analytics(db: DB, period: Period, today: string) {
 
   // clients (by client id) and channels (by registry)
   const live = cur.filter((r) => !r.cancelled && !r.isBake);
+  const liveAll = rows(db, b.from, b.to, s, true).filter((r) => !r.cancelled && !r.isBake); // the funnel follows every order
   const chans = [...channels().map((c) => c.id), 'manual'].map((id) => {
     const rs = live.filter((r) => (r.o.channel ?? 'manual') === id);
     return { channel: id, orders: rs.length, revenue: rs.reduce((t, r) => t + r.revenue, 0) };
@@ -124,14 +128,14 @@ export function analytics(db: DB, period: Period, today: string) {
   const priced = (db.prepare("SELECT COUNT(DISTINCT m.chat_id) AS n FROM messages m WHERE m.direction = 'out' AND (m.text LIKE '%€%' OR m.text LIKE '%eur%') AND m.sent_at >= ?").get(Date.parse(b.from)) as { n: number }).n;
 
   // load: heatmap weekday x month (12 months), next peaks, forecast, kg per week
-  const year = rows(db, `${addMonths(ym, -11)}-01`, monthEnd(addMonths(ym, 1)), s).filter((r) => !r.cancelled && !r.isBake);
+  const year = rows(db, `${addMonths(ym, -11)}-01`, monthEnd(addMonths(ym, 1)), s, true).filter((r) => !r.cancelled && !r.isBake);
   const heat = Array.from({ length: 7 }, (_, w) => Array.from({ length: 12 }, (_, i) => year.filter((r) => weekday(r.o.due_date) === w + 1 && r.o.due_date.slice(0, 7) === addMonths(ym, i - 11)).length));
   const y = Number(today.slice(0, 4));
   const peaks = [...HOLIDAYS.flatMap((h) => [`${y}-${h.md}`, `${y + 1}-${h.md}`].map((d) => ({ date: d, name: h.name }))), { date: mothersDay(y), name: 'Dia da Mãe' }, { date: mothersDay(y + 1), name: 'Dia da Mãe' }]
     .filter((p) => daysBetween(today, p.date) >= 0 && daysBetween(today, p.date) <= 90).sort((a, z) => a.date.localeCompare(z.date)).slice(0, 5)
     .map((p) => ({ ...p, lastYear: (db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status != 'cancelled' AND due_date BETWEEN ? AND ?").get(addDays(p.date.replace(/^\d{4}/, String(Number(p.date.slice(0, 4)) - 1)), -3), p.date.replace(/^\d{4}/, String(Number(p.date.slice(0, 4)) - 1))) as { n: number }).n }));
   const next = addMonths(ym, 1);
-  const confirmed = sum(rows(db, `${next}-01`, monthEnd(next), s));
+  const confirmed = sum(rows(db, `${next}-01`, monthEnd(next), s, true));
   const pace = Math.round(byMonth.slice(-4, -1).reduce((t, m) => t + m.revenue, 0) / 3);
   const weeks = Array.from({ length: 8 }, (_, i) => {
     const from = addDays(weekStart(today), (i - 3) * 7); const to = addDays(from, 6);
@@ -167,8 +171,9 @@ export function analytics(db: DB, period: Period, today: string) {
   const decor6 = histLive.reduce((t, r) => t + r.o.decor_cents, 0); const pack6 = histLive.reduce((t, r) => t + r.o.packaging_cents, 0);
 
   return {
+    open: { orders: liveAll.length - live.length, revenue: liveAll.filter((r) => r.o.status !== 'closed').reduce((t, r) => t + r.revenue, 0) },
     period, bounds: b, totals: sum(cur, feesFor(b.months)), prev, byMonth, cakes, chans, clients: [...clientAgg.values()].sort((a, z) => z.revenue - a.revenue).slice(0, 10),
-    newClients, repeatClients: periodClients.length - newClients, dormant, funnel: { chats: chatsAbout, priced, prepaid: live.filter((r) => r.o.prepaid_cents > 0).length, issued: live.filter((r) => ['issued', 'closed'].includes(r.o.status)).length },
+    newClients, repeatClients: periodClients.length - newClients, dormant, funnel: { chats: chatsAbout, priced, prepaid: liveAll.filter((r) => r.o.prepaid_cents > 0).length, issued: liveAll.filter((r) => ['issued', 'closed'].includes(r.o.status)).length },
     heat, heatMonths: Array.from({ length: 12 }, (_, i) => addMonths(ym, i - 11)), peaks, forecast: { month: next, confirmed: confirmed.revenue, confirmedOrders: confirmed.orders, pace },
     weeks, normKg: s.weeklyNormKg, structure, changes, hints, weight: { avgDiffPct: avgDiff, extraPerOrder, n: closedKg.length }, buckets,
     shares: { decorPct: rev6 ? (decor6 / rev6) * 100 : 0, packagingPct: rev6 ? (pack6 / rev6) * 100 : 0, decor: decor6, packaging: pack6 },

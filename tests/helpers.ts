@@ -49,3 +49,9 @@ export function withNapoleonRecipe(db: DB): { cake: number; butter: number; crea
   }, { manual: true }, NOW);
   return { cake, butter, cream, eggs };
 }
+
+/** Analytics count only closed orders and cakes (owner 2026-12-14): mark everything open as done. */
+export function closeAll(db: DB): void {
+  db.prepare("UPDATE orders SET status = 'closed' WHERE status NOT IN ('cancelled', 'closed')").run();
+  db.prepare("UPDATE bakes SET status = 'closed' WHERE status NOT IN ('cancelled', 'closed')").run();
+}

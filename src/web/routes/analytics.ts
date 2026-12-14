@@ -50,7 +50,8 @@ export function registerAnalytics(app: FastifyInstance, ctx: Ctx) {
 <div class="stat"><span class="label">Середній чек</span><strong>${eur(t.avg)}</strong></div>
 <div class="stat"><span class="label">Продано, вага</span><strong>${kg(t.grams)}</strong></div></div>
 <div class="card pad lines">${moneyLine('Прибуток із замовлень', t.profit)}${moneyLine('Доставка і збори (онлайн-закупи)', -t.fees)}${moneyLine('Чистий прибуток', t.net, { total: true })}${moneyLine('Непередбачені витрати', t.extra, { sub: 'у собівартості' })}</div>
-${t.estimated || t.incomplete ? html`<p class="small muted">${t.estimated ? `${t.estimated} замовлень ще не закрито — суми орієнтовні. ` : ''}${t.incomplete ? `${t.incomplete} без повних цін продуктів.` : ''}</p>` : ''}
+${a.open.orders ? html`<p class="small muted">Враховано лише закриті замовлення. Ще ${a.open.orders} не закрито (≈ ${eur(a.open.revenue)}) — потраплять сюди після закриття.</p>` : ''}
+${t.incomplete ? html`<p class="small muted">${t.incomplete ? `${t.incomplete} без повних цін продуктів.` : ''}</p>` : ''}
 ${section('Виручка і собівартість, 6 місяців', barChart(a.byMonth.map((m) => ({ label: mLabel(m.month), a: m.revenue, b: m.cost })), 'Виручка', 'Собівартість'))}
 ${section('Прибуток на 1 кг', hbars([...a.cakes].filter((c) => c.grams).sort((x, z) => z.profitPerKg - x.profitPerKg).map((c) => ({ label: c.name, v: c.profitPerKg, text: eur(c.profitPerKg) }))))}
 <p class="small muted">Податки не враховано.</p>`;

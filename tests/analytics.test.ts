@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, NOW, TODAY, withNapoleonRecipe, cakeId } from './helpers.ts';
+import { freshDb, NOW, TODAY, withNapoleonRecipe, cakeId, closeAll } from './helpers.ts';
 import { monthTotals, analytics, analyticsCsv, csvCell, priceRiseHint } from '../src/domain/analytics.ts';
 import { createOrder, closeOrder, cancelOrder, markPrepaid, deleteOrder, getOrder, orderQuote } from '../src/domain/orders.ts';
 import { createClient } from '../src/domain/clients.ts';
@@ -22,15 +22,27 @@ test('month_totals', () => {
   deleteOrder(db, del, getOrder(db, del)!.version);
   closeOrder(db, a, { realWeightG: 1200, method: 'cash' }, getOrder(db, a)!.version, ctx);
   const qa = orderQuote(db, getOrder(db, a)!); const qb = orderQuote(db, getOrder(db, b)!);
+  // owner 2026-12-14: «должна учитывать только закрытые позиции» — the open order b is not counted yet
   const t = monthTotals(db, '2026-12');
-  assert.equal(t.orders, 2);
-  assert.equal(t.revenue, qa.priceCents + qb.priceCents);
-  assert.equal(t.cost, qa.costCents + qb.costCents);
+  assert.equal(t.orders, 1);
+  assert.equal(t.revenue, qa.priceCents);
+  assert.equal(t.cost, qa.costCents);
   assert.equal(t.profit, t.revenue - t.cost);
-  assert.equal(t.grams, 1200 + 2000, 'real weight for closed orders, ordered weight otherwise');
-  assert.equal(t.avg, Math.round(t.revenue / 2));
-  assert.equal(t.estimated, 1);
-  assert.equal(monthTotals(db, '2027-01').orders, 1);
+  assert.equal(t.grams, 1200, 'real weight of the closed order');
+  assert.equal(t.estimated, 0);
+  assert.equal(monthTotals(db, '2027-01').orders, 0, 'nothing closed in January yet');
+  const a12 = analytics(db, 'month', TODAY);
+  assert.equal(a12.open.orders, 1); assert.equal(a12.open.revenue, qb.priceCents);
+  assert.equal(a12.forecast.confirmedOrders, 1, 'next month forecast still sees open orders');
+  assert.equal(a12.funnel.issued, 1);
+  closeAll(db);
+  const all = monthTotals(db, '2026-12');
+  assert.equal(all.orders, 2);
+  assert.equal(all.revenue, qa.priceCents + qb.priceCents);
+  assert.equal(all.cost, qa.costCents + qb.costCents);
+  assert.equal(all.grams, 1200 + 2000);
+  assert.equal(all.avg, Math.round(all.revenue / 2));
+  assert.equal(analytics(db, 'month', TODAY).open.orders, 0);
 });
 
 test('cancel_month_attribution', () => {
@@ -46,7 +58,7 @@ test('cancel_month_attribution', () => {
 
 test('tabs_payloads', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  mk(db, cake, 1000, '2026-12-14');
+  mk(db, cake, 1000, '2026-12-14'); closeAll(db);
   for (const p of ['month', 'prev', 'year'] as const) {
     const a = analytics(db, p, TODAY);
     for (const k of ['totals', 'byMonth', 'cakes', 'chans', 'clients', 'funnel', 'heat', 'peaks', 'forecast', 'weeks', 'structure', 'changes', 'hints', 'weight', 'buckets', 'shares']) {
@@ -68,6 +80,7 @@ test('csv_formula_injection', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const evil = createClient(db, '=cmd|calc!A1', '', NOW);
   mk(db, cake, 1000, '2026-12-14', { clientId: evil, clientName: undefined });
+  closeAll(db);
   const csv = analyticsCsv(db, 'month', TODAY);
   assert.ok(csv.startsWith('﻿'));
   assert.ok(csv.includes("'=cmd|calc!A1"));
@@ -108,6 +121,7 @@ test('same_name_two_clients', () => {
   mk(db, cake, 1000, '2026-12-14', { clientId: m1, clientName: undefined });
   mk(db, cake, 2000, '2026-12-15', { clientId: m2, clientName: undefined });
   mk(db, cake, 1000, '2026-12-16', { clientId: m2, clientName: undefined });
+  closeAll(db);
   const c = analytics(db, 'month', TODAY).clients.filter((x) => x.name === 'Maria Santos');
   assert.equal(c.length, 2);
   assert.deepEqual(c.map((x) => [x.clientId, x.orders]).sort(), [[m1, 1], [m2, 2]].sort());
@@ -121,6 +135,7 @@ test('analytics_shared_bake_once', async () => {
   const whole = mk(db, cake, 1000, '2026-12-14');
   const a = mk(db, cake, 1000, '2026-12-20'); const b = mk(db, cake, 300, '2026-12-20');
   const merged = mergeOrders(db, [a, b], ctx).bakeId;
+  closeAll(db);
   const t = monthTotals(db, '2026-12');
   const sumMerged = bakeSummary(db, mustBake(db, merged));
   const qWhole = orderQuote(db, getOrder(db, whole)!);

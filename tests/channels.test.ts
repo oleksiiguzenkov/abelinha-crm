@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, NOW, TODAY, cakeId } from './helpers.ts';
+import { freshDb, NOW, TODAY, cakeId, closeAll } from './helpers.ts';
 import { talk } from './chatkit.ts';
 import { channelInfo, channels, registerChannel, unregisterChannel, ensureChannels, instagramPolicy, HOUR, DAY, setAdapter } from '../src/channels/registry.ts';
 import { humanSend, FakeAdapter, verifyInstagramSignature, parseInstagramWebhook } from '../src/channels/adapters.ts';
@@ -34,6 +34,7 @@ test('fake_channel_plugs_in', () => {
     const chatId = talk(db, 'viber', [['in', 'Olá, bolo de 2 kg?']], { chat: 'vb-1' });
     const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 2000, dueDate: '2026-12-15', dueTime: '12:00', chatId }, { now: NOW, today: TODAY }).id;
     assert.equal((db.prepare('SELECT channel FROM orders WHERE id = ?').get(id) as { channel: string }).channel, 'viber');
+    closeAll(db);
     const a = analytics(db, 'month', TODAY);
     const row = a.chans.find((c) => c.channel === 'viber');
     assert.ok(row, 'analytics iterate the registry');
