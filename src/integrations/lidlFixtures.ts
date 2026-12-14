@@ -14,7 +14,7 @@ export function fixtureFetch(log: FixtureLog = { urls: [], headers: [] }): typeo
   return (async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
     log.urls.push(url.toString()); log.headers.push({ ...(init.headers as Record<string, string>) });
-    if (url.pathname.startsWith('/assets/')) return new Response(new Uint8Array(TINY_PNG), { status: 200, headers: { 'Content-Type': 'image/png', 'Content-Length': String(TINY_PNG.length) } });
+    if (url.pathname.startsWith('/assets/') || url.hostname.endsWith('.cdn.schwarz')) return new Response(new Uint8Array(TINY_PNG), { status: 200, headers: { 'Content-Type': 'image/png', 'Content-Length': String(TINY_PNG.length) } });
     if (url.pathname === '/q/search') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
       const file = ['manteiga', 'farinha', 'ovos'].find((k) => q.startsWith(k)) ?? 'filler';

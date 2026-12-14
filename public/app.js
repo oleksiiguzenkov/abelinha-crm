@@ -503,4 +503,91 @@
     document.addEventListener('pointerout', (e) => { if (e.target.closest && e.target.closest('img[data-zoom]')) hidePeek(); });
     addEventListener('scroll', hidePeek, { passive: true });
   }
+
+  // ---------- «Новий продукт»: Lidl search by the typed name (owner 2026-12-13: «пишет название… ставит пробел… вываливается список»)
+  const lidlName = $('[data-lidl-search]');
+  const lidlBox = $('[data-lidl-find]');
+  if (lidlName && lidlBox) {
+    const form = lidlName.form;
+    const hid = (n) => form.querySelector(`input[type=hidden][name="${n}"]`);
+    let ctl = null, timer = 0, lastQ = '';
+    const eur = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
+    /** «250g» → g 250, «1kg» → g 1000, «4x200ml» → ml 800, «1.5l» → ml 1500, «10 un» → pcs 10. */
+    const packOf = (s) => {
+      const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid)\.?$/i.exec(String(s || '').trim());
+      if (!m) return null;
+      const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));
+      const u = m[3].toLowerCase();
+      if (u === 'kg') return { unit: 'g', qty: n * 1000 };
+      if (u === 'g' || u === 'gr') return { unit: 'g', qty: n };
+      if (u === 'l' || u === 'lt') return { unit: 'ml', qty: n * 1000 };
+      if (u === 'cl') return { unit: 'ml', qty: n * 10 };
+      if (u === 'ml') return { unit: 'ml', qty: n };
+      return { unit: 'pcs', qty: n };
+    };
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); } };
+    const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack'].forEach((n) => { hid(n).value = ''; }); };
+    const status = (text, cls = '') => { lidlBox.innerHTML = ''; const p = document.createElement('p'); p.className = 'small muted lidl-st ' + cls; p.textContent = text; lidlBox.append(p); };
+    const showChosen = (it) => {
+      lidlBox.innerHTML = '';
+      const card = document.createElement('div'); card.className = 'lidl-chosen';
+      card.innerHTML = '<img alt=""><span class="grow"><strong lang="pt"></strong><span class="small muted"></span></span><button type="button" class="btn sm ghost">Інший</button>';
+      card.querySelector('img').src = it.img; card.querySelector('img').dataset.zoom = it.title;
+      card.querySelector('strong').textContent = it.title;
+      card.querySelector('.muted').textContent = 'Lidl · ' + [it.pack, it.priceCents != null ? eur(it.priceCents) : ''].filter(Boolean).join(' · ') + ' — фото й португальська назва додадуться';
+      card.querySelector('button').addEventListener('click', () => { clearPick(); search(true); });
+      lidlBox.append(card);
+    };
+    const pick = (it) => {
+      hid('plus_id').value = it.id; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || '';
+      const pk = packOf(it.pack);
+      if (pk) { set('f-unit', pk.unit); set('f-pack', String(Math.round(pk.qty * 100) / 100).replace('.', ',')); }
+      if (it.priceCents != null) set('f-price', (it.priceCents / 100).toFixed(2).replace('.', ','));
+      set('f-store', 'Lidl');
+      lidlName.value = lidlName.value.trim();
+      showChosen(it);
+    };
+    const render = (data) => {
+      lidlBox.innerHTML = '';
+      const head = document.createElement('p'); head.className = 'small muted lidl-st';
+      head.textContent = data.items.length ? `Lidl: «${data.pt}» — оберіть товар` : `У Lidl за «${data.pt}» нічого не знайшлося — спробуйте інше слово`;
+      lidlBox.append(head);
+      if (!data.items.length) return;
+      const ul = document.createElement('ul'); ul.className = 'lidl-list';
+      for (const it of data.items) {
+        const li = document.createElement('li');
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'lidl-it';
+        b.innerHTML = '<img alt="" loading="lazy"><span class="nm" lang="pt"></span><span class="mt"></span>';
+        b.querySelector('img').src = it.img;
+        b.querySelector('.nm').textContent = it.title;
+        b.querySelector('.mt').textContent = [it.pack, it.priceCents != null ? eur(it.priceCents) : ''].filter(Boolean).join(' · ');
+        b.addEventListener('click', () => pick(it));
+        li.append(b); ul.append(li);
+      }
+      lidlBox.append(ul);
+    };
+    const search = async (force) => {
+      const q = lidlName.value.trim();
+      if (q.length < 2 || hid('plus_id').value) return;
+      if (!force && q === lastQ) return;
+      lastQ = q;
+      if (ctl) ctl.abort();
+      ctl = new AbortController();
+      status('Шукаю в Lidl…');
+      try {
+        const r = await fetch('/prices/lidl-search?q=' + encodeURIComponent(q), { signal: ctl.signal, headers: { Accept: 'application/json' } });
+        const data = await r.json();
+        if (data.error === 'not_connected') return status('Lidl Plus не підключено — пошук товарів недоступний.');
+        if (data.error) return status('Пошук у Lidl не вдався — спробуйте ще раз.', 'err');
+        render(data);
+      } catch (e) { if (e.name !== 'AbortError') status('Пошук у Lidl не вдався — спробуйте ще раз.', 'err'); }
+    };
+    lidlName.addEventListener('input', (e) => {
+      clearTimeout(timer);
+      if (hid('plus_id').value) { clearPick(); lastQ = ''; }
+      if (/\s$/.test(lidlName.value) || e.data === ' ') search(false);
+      else timer = setTimeout(() => search(false), 1200);
+    });
+    if (hid('plus_id').value) showChosen({ id: hid('plus_id').value, title: hid('plus_title').value, image: hid('plus_image').value, img: '/prices/lidl-img?u=' + encodeURIComponent(hid('plus_image').value), pack: hid('plus_pack').value, priceCents: null });
+  }
 })();

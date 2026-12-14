@@ -1,0 +1,66 @@
+{
+  "snapshot": "16db297e47a222e6cc602af1a3e20877209f2a3e",
+  "summary": "No-ship on one point. The owner's request works end to end in the server tests: a Cyrillic name is translated to Portuguese, the Lidl Plus catalog is searched, and a pick fills the fields and brings the photo. The review medium carried over from run 232106 is NOT fixed: a CDN image failure still uses up the one-time Lidl Plus check, and the product is now also kept out of the lidl.pt fallback for 7 days. That acceptance row has no test. The other findings are low.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login; the change adds no public create, code or login path",
+    "4",
+    "5 skipped: no config, secret or startup change in this diff",
+    "6 skipped: no session or credential code changed",
+    "7 skipped: no new personal data (grocery names and catalog titles only); erasure paths untouched",
+    "8",
+    "9 skipped: single owner, no roles; new routes checked unauthenticated (303/401) under probe 2/4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Review medium 232106 not fixed: a CDN image failure still uses up the one-time Lidl Plus check, and now also blocks the lidl.pt fallback for 7 days",
+      "evidence": "src/domain/productPhotos.ts:138 calls mark() (sets plus_checked_at) before applyMatch at :140. When the image fetch throws LidlSiteError, the catch at :148 only sets lidl_checked_at and never clears plus_checked_at. photoPass at :212 selects only plus_checked_at IS NULL, so the product is never retried. The new lidl_checked_at=now also keeps it out of the lidl.pt pass (:236 lidl_checked_at <= now-7d). Probe: after a CDN 503, plus_checked_at=NOW and lidl_checked_at=NOW, photo null. With the CDN back, passes at +1h-1ms, +1h, +1h+1ms and +7h give searched=0 and photo null. The acceptance row says 'no dedicated test'.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-14 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep -E 'PROBE (cdnhit|after_cdn|pass_)'",
+      "file": "src/domain/productPhotos.ts",
+      "line_start": 133,
+      "line_end": 151,
+      "confidence": 0.95,
+      "recommendation": "In plusFind, call mark() only after applyMatch succeeds (or when there is no best match). In the LidlSiteError catch, leave plus_checked_at NULL and store the retry time in its own column or kv entry, not lidl_checked_at. Add a test: CDN 503 → the product is retried after 1 h and gets the photo."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "HEAD/GET /prices/lidl-search runs a paid OpenAI call and writes the grocery_pt cache, with no limit",
+      "evidence": "src/web/routes/catalog.ts:359-363 (GET route, which Fastify also answers for HEAD) calls lidlSearchByName → ptTerm → ai.groceryPt and kvSet. Probe: an authenticated HEAD with a new Cyrillic word raised the cache from 1 to 2 entries. Only the owner can reach it (anonymous gets 303/401), and the write is a derived cache, so this is not counted as a user-state change.",
+      "reproduce": "bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep 'PROBE head_writes_cache'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 359,
+      "line_end": 363,
+      "confidence": 0.8,
+      "recommendation": "Answer HEAD with 405 or an empty 200 without calling the model, and add a small per-minute cap on model calls from this route."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "A Cyrillic model answer is still sent to Lidl and is never cached, so each retry calls the model again",
+      "evidence": "src/domain/lidlSearch.ts:25-31 skips the cache when pt has Cyrillic but still returns pt, and lidlSearchByName searches Lidl with it. Probe: the model returned 'щось', and Lidl was searched for 'щось' (no results, no cache entry).",
+      "reproduce": "bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep 'PROBE cyrillic_model'",
+      "file": "src/domain/lidlSearch.ts",
+      "line_start": 25,
+      "line_end": 31,
+      "confidence": 0.85,
+      "recommendation": "When the model answer is Cyrillic or empty, return 'empty' (or 'failed') instead of searching Lidl with it."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "The search error colour comes from an undefined CSS variable, so its fallback #b3261e is used, which is not in DESIGN.md",
+      "evidence": "public/app.css:849 `.lidl-st.err { color: var(--alert, #b3261e); }`. --alert is not defined in :root (only --honey* and others at app.css:17), so #b3261e is what shows, and DESIGN.md has no such colour.",
+      "reproduce": "grep -n -- '--alert' public/app.css DESIGN.md",
+      "file": "public/app.css",
+      "line_start": 849,
+      "line_end": 849,
+      "confidence": 0.8,
+      "recommendation": "Use the existing alert token from DESIGN.md / app.css, the one the alert chip uses."
+    }
+  ]
+}

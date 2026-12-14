@@ -32,6 +32,8 @@ export const TranslateOut = z.object({ text: z.string(), backUk: z.string(), lan
 /** An incoming client message: its language and, unless it is Ukrainian or Russian, an exact Ukrainian translation. */
 export const TranslateInOut = z.object({ lang: z.string(), ukOrRu: z.boolean(), uk: z.string() });
 export type TranslateInT = z.infer<typeof TranslateInOut>;
+/** A grocery name typed in Ukrainian or Russian → the Portuguese shelf term for a supermarket search. */
+export const GroceryPtOut = z.object({ pt: z.string() });
 
 export const ReceiptOut = z.object({
   store: z.string(),
@@ -65,6 +67,8 @@ export interface AiClient {
   /** The owner's text (typed or dictated, any language) into `lang`, or 'auto' = the language of `clientLines`. */
   translate(text: string, lang: string, clientLines?: ChatLine[]): Promise<{ text: string; backUk: string; lang: string }>;
   translateIn(text: string): Promise<TranslateInT>;
+  /** «дріжджі» → «fermento»: the 1–3 word Portuguese (Portugal) supermarket term, lowercase, no brand or size. */
+  groceryPt(text: string): Promise<{ pt: string }>;
   receipt(file: Buffer, mime: string, products: { id: number; name: string }[]): Promise<ReceiptT>;
   recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT>;
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
@@ -127,6 +131,12 @@ export class FakeAi implements AiClient {
     this.use('translate', text);
     const to = lang === 'auto' ? fakeClientLang(clientLines) : lang;
     return { text: to === 'uk' ? text : `[${to}] ${text}`, backUk: text, lang: to };
+  }
+  async groceryPt(text: string): Promise<{ pt: string }> {
+    this.use('translate', text);
+    const t = text.trim().toLowerCase();
+    const dict: Record<string, string> = { 'кориця': 'canela', 'корица': 'canela', 'дріжджі': 'fermento', 'дрожжи': 'fermento', 'масло': 'manteiga', 'цукор': 'açúcar', 'сахар': 'açúcar', 'борошно': 'farinha', 'мука': 'farinha' };
+    return { pt: dict[t] ?? t };
   }
   async translateIn(text: string): Promise<TranslateInT> {
     this.use('translate', text);

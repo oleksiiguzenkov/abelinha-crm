@@ -94,6 +94,18 @@
   "request": "Owner (2026-12-13, verbatim): «Подтяни изображения для всех существующих уже товаров. И впредь, когда добавляется новый - тяни его изображения из Лидл плюс» and then «Как обновишь изображения, заодно и увеличь их размер, бо в списке товаров они такие маленькие. Сделай идеально красиво».\nContext: lidl.pt site search gave wrong photos (Кориця → air freshener, Лимон → dish soap). Lidl Plus catalog search (product-catalog.lidlplus.com/api/app/v1/PT/store/{store}/search?q=) returns the store's assortment with image, brand, pack.\nBehaviour: when Lidl Plus is connected, product photos are searched in the Lidl Plus catalog first (by the product's Portuguese receipt name), food lines only, same head-word rule; lidl.pt stays the fallback. Every existing product (except own photo / «Без фото») is re-checked once in Lidl Plus and gets its photo when a match is found; new products get theirs on the next worker pass. The Lidl Plus product id is kept. Photos in the price list and on «Закупи» are bigger (80 px phone / 88 px desktop) white tiles that fill with the product.",
   "review_round": 0,
   "reviewer": "claude",
+  "reviewer_stops": [
+    {
+      "agent_id": "a99e88a9df74eef1e",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-14T09:04:01.597828+00:00"
+    },
+    {
+      "agent_id": "a3d3a3a59624408fd",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-14T09:05:05.520544+00:00"
+    }
+  ],
   "sessions": [
     "8cca2bc0-a000-4dec-b385-f8651b5661eb"
   ],
@@ -193,7 +205,13 @@
   "transcripts": {
     "8cca2bc0-a000-4dec-b385-f8651b5661eb": "/home/aleksey/.claude/projects/-home-aleksey-Desktop-Everything-Abelinha-CRM/8cca2bc0-a000-4dec-b385-f8651b5661eb.jsonl"
   },
-  "usage": {},
+  "usage": {
+    "8cca2bc0-a000-4dec-b385-f8651b5661eb": {
+      "last_usd": 183.75142529499982,
+      "start_usd": 183.75142529499982,
+      "unknown_cost": false
+    }
+  },
   "usage_by_stage": {},
   "waivers": {}
 }

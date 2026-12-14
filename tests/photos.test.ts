@@ -307,3 +307,25 @@ test('lidlplus_down_pauses_and_lidl_pt_goes_on', async () => {
   await photoPass(d);
   assert.ok(getProduct(db, id)!.plus_checked_at, 'after the pause the check runs');
 });
+
+test('lidlplus_image_failure_retries_and_keeps_lidl_pt', async () => {
+  // review 084522 H1: a CDN hiccup neither uses up the one-time Lidl Plus check nor holds back lidl.pt
+  const db = freshDb(); const { d } = withPlus(db);
+  let cdn = false;
+  const site = new LidlSite(db, (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = String(u);
+    if (url.startsWith('https://mam.cdn.schwarz/')) return cdn ? new Response(TINY_PNG, { status: 200 }) : new Response('', { status: 503 });
+    return fixtureFetch(d.log)(u, init);
+  }) as typeof fetch, { now: () => d.now(), sleep: async () => {} }, async () => ['93.184.216.34']);
+  d.lidl = site;
+  const id = lidlProduct(db, 'Кориця', 'CANELA PAU 30G');
+  await photoPass(d);
+  assert.equal(getProduct(db, id)!.plus_checked_at, null, 'not used up');
+  await photoPass(d); // within the hour: Lidl Plus held, lidl.pt still tried
+  assert.ok(getProduct(db, id)!.lidl_checked_at, 'lidl.pt ran');
+  cdn = true; d.at(NOW + 3600_000 + 1);
+  db.prepare('UPDATE products SET photo_url = NULL, photo_source = NULL WHERE id = ?').run(id);
+  await photoPass(d);
+  assert.equal(getProduct(db, id)!.photo_source, 'lidlplus', 'retried after an hour');
+  assert.ok(getProduct(db, id)!.plus_checked_at);
+});

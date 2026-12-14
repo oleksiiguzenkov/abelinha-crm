@@ -47,7 +47,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {
     "live": {
@@ -128,6 +128,11 @@
       "agent_id": "a83bc488140890774",
       "agent_type": "compound-v:reviewer",
       "at": "2026-12-14T08:41:28.984979+00:00"
+    },
+    {
+      "agent_id": "a99e88a9df74eef1e",
+      "agent_type": "compound-v:reviewer",
+      "at": "2026-12-14T09:01:22.736447+00:00"
     }
   ],
   "sessions": [
@@ -136,7 +141,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "a6aa3284d4402e95a291cde69f8a7e36f31190ca:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

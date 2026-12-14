@@ -105,7 +105,7 @@ function mustOwnRace(db: DB, id: number, file: string): boolean { return getProd
 export async function findPhoto(d: PhotoDeps, id: number, o: { manual: boolean }): Promise<FindResult> {
   const p = mustProduct(d.db, id);
   if (!o.manual && (paused(d) || p.photo_off || p.photo_source === 'own')) return 'none';
-  const plusOn = d.plus && (o.manual || (p.plus_checked_at == null && (kvGet<number | null>(d.db, 'lidl_plus_photo_pause', null) ?? 0) <= d.now()));
+  const plusOn = d.plus && (o.manual || (p.plus_checked_at == null && !retryHeld(d, p.id) && (kvGet<number | null>(d.db, 'lidl_plus_photo_pause', null) ?? 0) <= d.now()));
   if (plusOn && (await plusFind(d, p)) === 'found') return 'found';
   const q = queryFor(d.db, p);
   try {
@@ -128,6 +128,18 @@ export async function findPhoto(d: PhotoDeps, id: number, o: { manual: boolean }
   }
 }
 
+/** Image retries per product (kv): { id: [tries, notBefore] }; null clears. Returns the tries so far. */
+function retryLater(d: PhotoDeps, id: number, at: number | null): number {
+  const m = kvGet<Record<string, [number, number]>>(d.db, 'lidl_plus_photo_retry', {});
+  const k = String(id);
+  if (at === null) { if (m[k]) { delete m[k]; kvSet(d.db, 'lidl_plus_photo_retry', m, d.now()); } return 0; }
+  const tries = (m[k]?.[0] ?? 0) + 1;
+  m[k] = [tries, at];
+  kvSet(d.db, 'lidl_plus_photo_retry', m, d.now());
+  return tries;
+}
+const retryHeld = (d: PhotoDeps, id: number) => (kvGet<Record<string, [number, number]>>(d.db, 'lidl_plus_photo_retry', {})[String(id)]?.[1] ?? 0) > d.now();
+
 /** Lidl Plus catalog search for one product by its Portuguese receipt name; marks it checked unless Lidl Plus failed. */
 async function plusFind(d: PhotoDeps, p: Product): Promise<FindResult> {
   const pt = ptNameFor(d.db, p.id, 'Lidl');
@@ -138,15 +150,25 @@ async function plusFind(d: PhotoDeps, p: Product): Promise<FindResult> {
     let { ranked, best } = rankCandidates(q, await d.plus(q));
     const head = q.split(' ')[0];
     if (!best && head !== q) ({ ranked, best } = rankCandidates(head, await d.plus(head)));
-    mark();
-    if (!best) return 'none';
+    if (!best) { mark(); return 'none'; }
     await applyMatch(d, p.id, best, ranked);
+    mark(); retryLater(d, p.id, null);
     return 'found';
   } catch (e) {
     log('lidlplus_photo_failed', { product: p.id, err: (e as Error).message });
-    if (e instanceof LidlSiteError) { mark(); return 'none'; } // the image only: the next product goes on
+    // the image only (a CDN hiccup): not marked, the Lidl Plus check is retried after an hour and lidl.pt is not held back;
+    // after 5 failed tries it counts as checked (review 232106 M1, 084522 H1)
+    if (e instanceof LidlSiteError) { if (retryLater(d, p.id, d.now() + 3600_000) >= 5) mark(); return 'none'; }
     return 'error';
   }
+}
+
+/** A product picked from the Lidl Plus search on «Новий продукт»: its Portuguese name, Lidl Plus id and photo. */
+export async function adoptPlusCandidate(d: PhotoDeps, id: number, c: LidlCandidate): Promise<void> {
+  d.db.prepare(`INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, 'Lidl', ?, NULL) ON CONFLICT DO NOTHING`).run(id, c.title.slice(0, 120));
+  d.db.prepare('UPDATE products SET plus_checked_at = ? WHERE id = ?').run(d.now(), id);
+  try { await applyMatch(d, id, c, [c]); }
+  catch (e) { log('lidlplus_adopt_photo_failed', { product: id, err: (e as Error).message }); d.db.prepare('UPDATE products SET plus_checked_at = NULL WHERE id = ?').run(id); }
 }
 
 /** «Це не той товар» → the owner picks one of the stored candidates; any other URL is refused and nothing changes. */
@@ -201,12 +223,13 @@ export async function photoPass(d: PhotoDeps): Promise<{ localised: number; sear
   const plusPaused = (kvGet<number | null>(d.db, 'lidl_plus_photo_pause', null) ?? 0) > d.now();
   if (d.plus && !plusPaused) {
     const re = d.db.prepare(`SELECT * FROM products p WHERE plus_checked_at IS NULL AND photo_off = 0 AND photo_source IS NOT 'own'
-        AND EXISTS (SELECT 1 FROM product_names n WHERE n.product_id = p.id) ORDER BY id LIMIT ?`).all(PER_PASS) as Product[];
+        AND EXISTS (SELECT 1 FROM product_names n WHERE n.product_id = p.id) ORDER BY id`).all() as Product[];
     let failed = false;
-    for (const p of re) { res.searched++; if ((await plusFind(d, p)) === 'error') { failed = true; break; } }
+    const due = re.filter((p) => !retryHeld(d, p.id)).slice(0, PER_PASS);
+    for (const p of due) { res.searched++; if ((await plusFind(d, p)) === 'error') { failed = true; break; } }
     // Lidl Plus down (expired login, 5xx, no store): pause it for 6 h and let lidl.pt and receipt photos go on (review F1)
     if (failed) kvSet(d.db, 'lidl_plus_photo_pause', d.now() + PAUSE_MS, d.now());
-    else if (re.length) return res;
+    else if (due.length) return res;
   }
   if (paused(d)) return res;
   const ext = d.db.prepare("SELECT * FROM products WHERE photo_url LIKE 'http%' AND photo_off = 0 ORDER BY id LIMIT ?").all(PER_PASS) as Product[];

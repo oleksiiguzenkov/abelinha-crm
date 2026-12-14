@@ -8,7 +8,9 @@ import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
-import { localPhoto, plusSearcher, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
+import { lidlSearchByName } from '../../domain/lidlSearch.ts';
+import { isLidlPlusHost, type LidlCandidate } from '../../integrations/lidlSite.ts';
+import { localPhoto, plusSearcher, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
 import {
@@ -314,7 +316,8 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
-${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"` })}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
+${p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`}
 <div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}</div>
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
@@ -342,12 +345,37 @@ ${fileDrop({ id: 'pf', name: 'photo', accept: 'image/jpeg,image/png,image/webp',
 ${button('Завантажити фото', { sm: true })}</form></div>`);
   };
   app.get('/prices/new', async (_req, reply) => productForm(reply, null, []));
+  /** A product picked in the «Новий продукт» Lidl search (hidden fields): only a Lidl Plus CDN image, short texts. */
+  const plusPick = (b: Record<string, string>): LidlCandidate | null => {
+    const id = String(b.plus_id ?? '').trim(); const title = String(b.plus_title ?? '').trim(); const image = String(b.plus_image ?? '').trim();
+    if (!/^[\w.-]{1,64}$/.test(id) || !title || title.length > 120) return null;
+    let u: URL; try { u = new URL(image); } catch { return null; }
+    if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return null;
+    const pack = String(b.plus_pack ?? '').trim().slice(0, 40) || null;
+    return { title, url: `https://www.lidl.pt/q/search?q=${encodeURIComponent(title)}#lp-${encodeURIComponent(id)}`, image: u.toString(), pack, plusId: id };
+  };
+  // the typed name → Portuguese → the Lidl Plus catalog (JSON for app.js); images go through /prices/lidl-img (no hotlinking)
+  app.get('/prices/lidl-search', { exposeHeadRoute: false }, async (req, reply) => {
+    const r = await lidlSearchByName(db, ctx.ai, plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), String(q(req).q ?? ''), ctx.now());
+    if (typeof r === 'string') return reply.code(r === 'failed' ? 502 : 200).send({ error: r, items: [] });
+    return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(c.image)}` })) });
+  });
+  app.get('/prices/lidl-img', async (req, reply) => {
+    let u: URL; try { u = new URL(String(q(req).u ?? '')); } catch { return reply.code(400).send(''); }
+    if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return reply.code(400).send('');
+    try {
+      const img = await ctx.lidl.image(u.toString(), { lidlPlus: true });
+      return reply.header('Content-Type', img.ext === 'jpg' ? 'image/jpeg' : `image/${img.ext}`).header('Cache-Control', 'private, max-age=86400').header('X-Content-Type-Options', 'nosniff').send(img.bytes);
+    } catch { return reply.code(502).send(''); }
+  });
   app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return productForm(reply, p, [], 200, {}, q(req).t); });
   app.post('/prices', async (req, reply) => {
     const b = body(req);
     try {
       const x = productInput(b, { create: true, defaultStore: 'Інше' });
       const id = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
+      const pick = plusPick(b);
+      if (pick) await adoptPlusCandidate(photoDeps(), id, pick);
       return see(reply, `/prices/${id}?t=added`);
     } catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, null, f.errors, f.status, b); }
   });

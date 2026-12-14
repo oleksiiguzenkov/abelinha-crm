@@ -837,9 +837,24 @@ dialog.zoom::backdrop { background: rgb(30 20 8 / .62); backdrop-filter: blur(3p
 dialog.zoom[open] { animation: zoom-in .18s ease-out; }
 dialog.zoom figure { margin: 0; background: #fff; border-radius: 24px; padding: 20px; box-shadow: 0 24px 70px rgb(0 0 0 / .35); cursor: zoom-out; }
 dialog.zoom img { display: block; width: 100%; max-height: 72vh; object-fit: contain; }
-dialog.zoom figcaption { margin-top: 12px; text-align: center; font-weight: 700; color: var(--ink, #2a1d10); }
+dialog.zoom figcaption { margin-top: 12px; text-align: center; font-weight: 700; color: var(--cocoa); }
 dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #fff;
   font-size: 26px; line-height: 1; box-shadow: 0 4px 14px rgb(0 0 0 / .25); cursor: pointer; }
 @media (max-width: 480px) { dialog.zoom .zoom-x { top: -52px; right: 0; } }
 @keyframes zoom-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .zoom-peek, dialog.zoom[open] { animation: none; } }
+
+/* «Новий продукт»: Lidl search list under the name */
+.lidl-find:empty { display: none; }
+.lidl-st { margin: 0 0 8px; } .lidl-st.err { color: var(--berry-ink); font-weight: 700; }
+.lidl-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.lidl-it { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; text-align: left; background: #fff;
+  border: 1px solid var(--line-soft); border-radius: 16px; cursor: pointer; font: inherit; color: inherit; min-height: 44px; }
+.lidl-it:hover, .lidl-it:focus-visible { border-color: var(--honey, #e0a82e); box-shadow: 0 4px 14px rgb(60 40 10 / .08); }
+.lidl-it img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #fff; }
+.lidl-it .nm { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.lidl-it .mt { font-size: 13px; color: var(--muted); }
+.lidl-chosen { display: flex; gap: 12px; align-items: center; padding: 10px; background: #fff; border: 1px solid var(--line-soft); border-radius: 16px; }
+.lidl-chosen img { width: 64px; height: 64px; object-fit: cover; border-radius: 12px; flex: none; }
+.lidl-chosen .grow { display: flex; flex-direction: column; min-width: 0; }
+@media (max-width: 480px) { .lidl-list { grid-template-columns: 1fr 1fr; } }

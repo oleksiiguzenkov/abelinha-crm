@@ -138,3 +138,29 @@ test('photo zoom: hover peek and lightbox without leaving the list', async ({ pa
   await page.getByRole('button', { name: 'Закрити' }).click();
   await expect(dlg).toBeHidden();
 });
+
+test('new product: Ukrainian name + space lists Lidl products; a pick fills the form and brings the photo', async ({ page }) => {
+  // owner 2026-12-13: «пишет название на украинском или русском и ставит пробел… вываливается список подходящих товаров»
+  await page.goto('/more/connections');
+  const card = page.locator('#lidl');
+  if (await card.getByLabel('Refresh token Lidl Plus').isVisible()) {
+    await card.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
+    await card.getByRole('button', { name: /Зберегти/ }).first().click();
+  }
+  await page.goto('/prices/new');
+  const name = page.getByLabel('Назва українською');
+  await name.pressSequentially('Кориця ');
+  const item = page.getByRole('button', { name: /Kania Canela em Pau/ });
+  await expect(item).toBeVisible();
+  await expect(page.getByText('Lidl: «canela» — оберіть товар')).toBeVisible();
+  await page.screenshot({ path: '.tmp/shots/lidl-search.png' });
+  await item.click();
+  await expect(page.getByLabel('Упаковка')).toHaveValue('30');
+  await expect(page.getByLabel('Ціна упаковки, €')).toHaveValue('0,78');
+  await expect(page.getByLabel('Магазин')).toHaveValue('Lidl');
+  await page.screenshot({ path: '.tmp/shots/lidl-picked.png' });
+  await page.locator('form button[type=submit]').last().click();
+  await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
+  await expect(page.locator('#photo')).toContainText('Фото з Lidl Plus');
+  await expect(page.getByText('Kania Canela em Pau').first()).toBeVisible();
+});
