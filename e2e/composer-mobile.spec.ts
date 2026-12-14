@@ -96,6 +96,10 @@ test('generating a reply shows a loader and the live refresh never cuts it off',
   await incoming(page, { channel: 'whatsapp', chat: 'wa-load', title: 'Load Rita', text: 'Queria um bolo' });
   await page.goto('/chats');
   await page.locator('a.chatrow', { hasText: 'Load Rita' }).first().click();
+  // a long chat, scrolled to the top: the loader must still show (review F1)
+  for (let i = 0; i < 12; i++) await incoming(page, { channel: 'whatsapp', chat: 'wa-load', title: 'Load Rita', text: `Mensagem ${i} — queria um bolo de chocolate para o fim de semana` });
+  await page.reload();
+  await page.evaluate(() => scrollTo(0, 0));
   // the reload that a new message would cause is what must not happen while the draft is on its way
   await page.evaluate(() => { (window as any).__reloads = 0; });
   // the AI takes seconds in real life: hold the draft response 8 s
@@ -106,10 +110,12 @@ test('generating a reply shows a loader and the live refresh never cuts it off',
     b.click();
     await new Promise((ok) => setTimeout(ok, 50));
     const st = document.querySelector('#composer .genstatus');
-    return { text: st?.textContent, role: st?.getAttribute('role'), nav: document.documentElement.dataset.navigating, busy: b.classList.contains('is-busy'),
+    const r = st?.getBoundingClientRect();
+    return { onScreen: !!r && r.top >= 0 && r.bottom <= innerHeight, text: st?.textContent, role: st?.getAttribute('role'), nav: document.documentElement.dataset.navigating, busy: b.classList.contains('is-busy'),
       others: [...document.querySelectorAll<HTMLButtonElement>('#composer .tones .btn')].filter((x) => x !== b).every((x) => x.getAttribute('aria-disabled') === 'true' && x.disabled) };
   });
-  expect(seen).toEqual({ text: 'ШІ пише відповідь…', role: 'status', nav: '1', busy: true, others: true });
+  // onScreen: scrolled up in the chat, the loader is still in view (review F1)
+  expect(seen).toEqual({ onScreen: true, text: 'ШІ пише відповідь…', role: 'status', nav: '1', busy: true, others: true });
   await expect(page.locator('.draftuk')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.genstatus')).toHaveCount(0);
 });

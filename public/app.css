@@ -999,4 +999,5 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 @media (prefers-reduced-motion: reduce) { .composer .genstatus::before { animation-duration: 2.4s; } }
 /* with a draft (and its Ukrainian) the composer is taller than a phone screen: it stops sticking and scrolls with
    the chat, so the client's message stays readable above it (owner 2026-12-14: «блок не скроллится») */
-.composer:has(.draftuk), .composer.generating { position: static; }
+/* while generating it stays stuck, so «ШІ пише відповідь…» is on screen wherever the chat is scrolled (review F1) */
+.composer:has(.draftuk):not(.generating) { position: static; }
