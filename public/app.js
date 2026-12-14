@@ -722,4 +722,15 @@
     if (lidlName.value.trim() && !hid('plus_id').value) search(true);
     if (hid('plus_id').value) showChosen({ id: hid('plus_id').value, title: hid('plus_title').value, image: hid('plus_image').value, img: '/prices/lidl-img?u=' + encodeURIComponent(hid('plus_image').value), pack: hid('plus_pack').value, priceCents: null });
   }
+  // «Закупи» «Є вдома»: one panel open at a time; a click elsewhere or Esc closes it, so it never hides the rows below
+  const homes = [...document.querySelectorAll('ul.shop details.home')];
+  if (homes.length) {
+    homes.forEach((d) => d.addEventListener('toggle', () => {
+      if (!d.open) return;
+      homes.forEach((o) => { if (o !== d) o.open = false; });
+      d.querySelector('input[name=qty]')?.focus();
+    }));
+    document.addEventListener('click', (e) => { homes.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }); });
+    document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; homes.forEach((d) => { if (d.open) { d.open = false; d.querySelector('summary')?.focus(); } }); });
+  }
 })();

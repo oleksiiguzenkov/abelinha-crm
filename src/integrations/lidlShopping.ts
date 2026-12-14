@@ -74,6 +74,30 @@ export function catalogListItem(p: Record<string, unknown> | null, id: string, q
   };
 }
 
+/** A Lidl pack text («2kg», «3x11g», «Emb. 125 g», «12Stk.», «1 un = 2.29» is not a pack) → amount in the CRM base unit. */
+export function packFromText(s: string | null | undefined): { unit: 'g' | 'ml' | 'pcs'; qty: number } | null {
+  const t = String(s ?? '').trim().replace(/^emb\.?\s*/i, '');
+  const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid|stk|pcs|pc)\.?$/i.exec(t);
+  if (!m) return null;
+  const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0 || n > 100_000) return null;
+  const u = m[3].toLowerCase();
+  if (u === 'kg') return { unit: 'g', qty: n * 1000 };
+  if (u === 'g' || u === 'gr') return { unit: 'g', qty: n };
+  if (u === 'l' || u === 'lt') return { unit: 'ml', qty: n * 1000 };
+  if (u === 'cl') return { unit: 'ml', qty: n * 10 };
+  if (u === 'ml') return { unit: 'ml', qty: n };
+  return { unit: 'pcs', qty: n };
+}
+/** Price and pack text of a catalog product (catalogProduct): price in cents (0 < p < 10 000 €), the first annotation without «=». */
+export function detailPrice(p: Record<string, unknown> | null): { priceCents: number | null; pack: string | null } | null {
+  if (!p) return null;
+  const pr = obj(p.price) ?? {};
+  const notes = (Array.isArray(pr.annotations) ? pr.annotations : []).filter((a): a is string => typeof a === 'string');
+  const price = typeof pr.price === 'number' && Number.isFinite(pr.price) && pr.price > 0 && pr.price < 10000 ? Math.round(pr.price * 100) : null;
+  return { priceCents: price, pack: notes.find((a) => !a.includes('='))?.slice(0, 40) ?? null };
+}
+
 /** Catalog results → photo candidates: groceries, an https image, 768 px (sharp in the big view) instead of the 144 px thumbnail. */
 export function parseCatalog(v: unknown): LidlCandidate[] {
   const out: LidlCandidate[] = [];

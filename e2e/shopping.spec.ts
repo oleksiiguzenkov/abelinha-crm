@@ -53,3 +53,21 @@ test('a new order far ahead is in Закупи straight away (default «Усі �
   await page.goto((await mine.getByRole('link').getAttribute('href'))!);
   await expect(page.locator('main')).toContainText('Далеко');
 });
+
+test('one «Є вдома» panel at a time; a click elsewhere or Esc closes it (owner 2026-12-14: «что за верстка?»)', async ({ page }) => {
+  await page.goto('/shopping?period=week');
+  const a = page.locator('.shop > li', { hasText: 'Масло 82%' }).locator('details.home');
+  const b = page.locator('.shop > li', { hasText: 'Яйця L' }).locator('details.home');
+  await a.locator('summary').click();
+  await expect(a).toHaveAttribute('open', '');
+  await expect(a.locator('input[name=qty]')).toBeFocused();
+  await b.locator('summary').click();
+  await expect(b).toHaveAttribute('open', '');
+  await expect(a).not.toHaveAttribute('open', '');
+  await page.locator('main h1, main .topbar').first().click();
+  await expect(b).not.toHaveAttribute('open', '');
+  await a.locator('summary').click();
+  await page.keyboard.press('Escape');
+  await expect(a).not.toHaveAttribute('open', '');
+  await expect(a.locator('summary')).toBeFocused();
+});

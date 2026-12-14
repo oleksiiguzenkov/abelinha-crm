@@ -819,11 +819,16 @@ ul.shop ul.for { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px;
 ul.shop ul.for li { padding: 1px 0; }
 ul.shop ul.for a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 /* Закупи «Є вдома»: amount at home (owner 2026-12-13) */
-ul.shop details.home { position: relative; }
 ul.shop details.home > summary { list-style: none; cursor: pointer; white-space: nowrap; }
 ul.shop details.home > summary::-webkit-details-marker { display: none; }
-ul.shop details.home[open] > form { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: 240px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(46, 30, 26, .12); }
+/* the open panel sits in the row, on its own line under the product, and pushes the rows below down: it never covers another row's price or button */
+ul.shop > li { flex-wrap: wrap; }
+ul.shop .shop-r:has(> details.home[open]) { flex: 1 0 100%; }
+@media (min-width: 768px) { ul.shop .shop-r:has(> details.home[open]) { flex: 0 0 300px; } ul.shop > li:has(details.home[open]) { align-items: flex-start; } }
+ul.shop details.home[open] > form { width: min(100%, 300px); margin: 4px 0 8px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 14px rgba(46, 30, 26, .08); }
+ul.shop details.home[open] { display: flex; flex-direction: column; align-items: flex-end; }
 ul.shop details.home .row { gap: 6px; flex-wrap: wrap; }
+ul.shop .noprice { font-size: 13px; font-weight: 700; color: var(--berry-ink); text-decoration: underline; text-underline-offset: 2px; min-height: 44px; display: inline-flex; align-items: center; }
 
 /* product photos in the price list and on «Закупи» (owner 2026-12-13: «увеличь… идеально красиво»): a white tile, the whole pack visible */
 .thumb.md { width: 80px; height: 80px; border-radius: 16px; }

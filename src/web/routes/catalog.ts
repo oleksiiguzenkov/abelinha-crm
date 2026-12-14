@@ -10,7 +10,7 @@ import { fileDrop, topbar, section, button, postButton, field, errorSummary, ban
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
 import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
 import { isLidlPlusHost, type LidlCandidate } from '../../integrations/lidlSite.ts';
-import { localPhoto, plusSearcher, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
+import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
 import {
@@ -459,7 +459,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
 
   // ---------- Product photos (lidl.pt search on demand, candidate choice, «Без фото», own photo)
-  const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now) });
+  const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), plusPrice: plusPricer(db, ctx.lidlPlus(), ctx.secretKey, ctx.now) });
   const product404 = (id: number) => { const p = getProduct(db, id); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return p; };
   app.post('/prices/:id/photo/find', async (req, reply) => {
     const p = product404(idParam(req));
@@ -573,7 +573,7 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
   function homeForm(i: ShopList['groups'][number]['items'][number], kind: string, r: { from: string; to: string }) {
     const shown = i.homeQty <= 0 ? '' : String(Math.round(i.homeQty * 100) / 100).replace('.', ',');
     const label = i.homeQty <= 0 ? 'Є вдома' : i.atHome ? 'Вдома: усе' : `Вдома: ${fmtNeed(i.homeQty, i.baseUnit)}`;
-    return html`<details class="home"><summary class="btn sm ghost">${label}</summary><form method="post" action="/shopping/home" class="stack">
+    return html`<details class="home" name="home"><summary class="btn sm ghost">${label}</summary><form method="post" action="/shopping/home" class="stack">
 <input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="need" value="${i.need}"><input type="hidden" name="back" value="${kind}">${kind === 'custom' ? html`<input type="hidden" name="from" value="${r.from}"><input type="hidden" name="to" value="${r.to}">` : ''}
 <div class="field"><label for="home-${i.productId}">Скільки є вдома, ${UNIT_WORD[i.baseUnit] ?? ''}</label><input id="home-${i.productId}" name="qty" type="text" inputmode="decimal" autocomplete="off" value="${shown}"></div>
 <div class="row">${button('Зберегти', { sm: true, kind: 'primary' })}<button class="btn sm" type="submit" name="all" value="1">Усе є</button>${i.homeQty > 0 ? html`<button class="btn sm ghost" type="submit" name="none" value="1">Нічого</button>` : ''}</div></form></details>`;
@@ -593,7 +593,7 @@ ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline">
 ${productThumb(i.photo, i.name, 'md')}
 <span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.homeQty > 0 ? ` · вдома ${i.atHome ? 'усе' : fmtNeed(i.homeQty, i.baseUnit)}` : ''}${i.packs ? ` · купити ${i.homeQty > 0 ? `${fmtNeed(i.toBuy, i.baseUnit)}: ` : ''}${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
 <ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}">${x.orderIds.map((id) => `#${id}`).join(' + ')} ${x.label}, ${ukDayShort(x.dueDate)}</a> — ${fmtNeed(x.need, i.baseUnit)}</li>`)}</ul></span>
-<span class="shop-r"><span class="num">${i.totalCents === null ? '—' : eur(i.totalCents)}</span>
+<span class="shop-r">${i.totalCents !== null ? html`<span class="num">${eur(i.totalCents)}</span>` : i.productId ? html`<a class="noprice" href="/prices/${i.productId}">ціна?</a>` : html`<span class="num">—</span>`}
 ${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
     // the Lidl Plus result comes from the stored state, never from the URL (A31)
     const last = qs.lidl === '1' ? lastSend(db) : null;

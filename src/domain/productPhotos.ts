@@ -8,7 +8,7 @@ import { DomainError, getProduct, deleteProduct, type Product } from './catalog.
 import { ptNameFor } from './receipts.ts';
 import { kvGet, kvSet, secretGet } from './kv.ts';
 import { lidlConfig, normalizeStoreId } from './lidlSend.ts';
-import type { LidlShoppingApi } from '../integrations/lidlShopping.ts';
+import { packFromText, detailPrice, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
 import { localDate } from '../lib/time.ts';
 import { LidlSite, LidlSiteError, rankCandidates, searchQuery, sniffImage, type LidlCandidate } from '../integrations/lidlSite.ts';
 import { log } from '../lib/log.ts';
@@ -21,7 +21,34 @@ export const MAX_OWN_BYTES = 8 * 1024 * 1024;
 const PREFIX = '/media/products/';
 
 /** `plus`: the Lidl Plus catalog search (only when Lidl Plus is connected); its matches come first, lidl.pt is the fallback. */
-export interface PhotoDeps { db: DB; lidl: LidlSite; mediaDir: string; now: () => number; plus?: (q: string) => Promise<LidlCandidate[]> }
+export interface PhotoDeps { db: DB; lidl: LidlSite; mediaDir: string; now: () => number; plus?: (q: string) => Promise<LidlCandidate[]>; plusPrice?: PlusPrice }
+/** One Lidl Plus product's price and pack text by its id; null when Lidl has no such product. */
+export type PlusPrice = (plusId: string) => Promise<{ priceCents: number | null; pack: string | null } | null>;
+
+/** The Lidl Plus product detail for prices, or undefined while Lidl Plus is not connected. */
+export function plusPricer(db: DB, api: LidlShoppingApi, key: Buffer, now: () => number): PlusPrice | undefined {
+  if (!secretGet(db, key, 'lidl_refresh_token')) return undefined;
+  return async (id) => {
+    const store = lidlConfig(db).storeId ?? normalizeStoreId(await api.favoriteStore());
+    if (!store) throw new Error('lidlplus_no_store');
+    return detailPrice(await api.catalogProduct(store, id, localDate(now())));
+  };
+}
+
+/** A product without a price takes the Lidl price and pack (owner 2026-12-14: «Где цены?»). Only when the pack is readable in the
+ *  product's own unit; a price already there (receipt, typed) is never replaced. True when the price was set. */
+export function fillPlusPrice(db: DB, id: number, priceCents: number | null | undefined, packText: string | null | undefined, now: number): boolean {
+  const p = getProduct(db, id);
+  const pk = packFromText(packText);
+  if (!p || p.price_cents !== null || !priceCents || !pk || pk.unit !== p.base_unit) return false;
+  const day = localDate(now);
+  return db.transaction(() => {
+    const r = db.prepare('UPDATE products SET price_cents = ?, pack_qty = ?, price_date = ? WHERE id = ? AND price_cents IS NULL').run(priceCents, pk.qty, day, id);
+    if (!r.changes) return false;
+    db.prepare('INSERT INTO price_history(product_id, price_cents, pack_qty, store, purchased_at, created_at) VALUES (?,?,?,?,?,?)').run(id, priceCents, pk.qty, `${p.store} · Lidl Plus`, day, now);
+    return true;
+  })();
+}
 
 /** The Lidl Plus catalog search for photos, or undefined while Lidl Plus is not connected. Store: the chosen one, else «O meu Lidl». */
 export function plusSearcher(db: DB, api: LidlShoppingApi, key: Buffer, now: () => number): PhotoDeps['plus'] {
@@ -95,6 +122,7 @@ async function applyMatch(d: PhotoDeps, id: number, c: LidlCandidate, cands: Lid
     }
     return true;
   }).immediate();
+  if (done && c.plusId) fillPlusPrice(d.db, id, c.priceCents, c.pack, d.now());
   if (!done || (file && mustOwnRace(d.db, id, file))) removePhotoFile(d.mediaDir, file);
   if (old && old !== file) removePhotoFile(d.mediaDir, old);
 }
@@ -217,10 +245,29 @@ export async function saveOwnPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id: nu
   if (p.photo_url !== file) removePhotoFile(d.mediaDir, p.photo_url);
 }
 
+/** Products with a Lidl Plus id and no price: up to 3 a pass take the Lidl price, each tried at most once a day. False when Lidl Plus failed. */
+async function pricePass(d: PhotoDeps, price: PlusPrice): Promise<boolean> {
+  const tried = kvGet<Record<string, number>>(d.db, 'lidl_plus_price_tried', {});
+  const due = (d.db.prepare('SELECT id, lidl_plus_id FROM products WHERE lidl_plus_id IS NOT NULL AND price_cents IS NULL ORDER BY id').all() as { id: number; lidl_plus_id: string }[])
+    .filter((p) => (tried[String(p.id)] ?? 0) <= d.now() - 86400_000).slice(0, PER_PASS);
+  if (!due.length) return true;
+  let ok = true;
+  for (const p of due) {
+    try {
+      const r = await price(p.lidl_plus_id);
+      tried[String(p.id)] = d.now();
+      if (r) fillPlusPrice(d.db, p.id, r.priceCents, r.pack, d.now());
+    } catch (e) { log('lidlplus_price_failed', { product: p.id, err: (e as Error).message }); ok = false; break; }
+  }
+  kvSet(d.db, 'lidl_plus_price_tried', tried, d.now());
+  return ok;
+}
+
 /** Worker pass: localise external photos (Lidl Plus), then match up to 3 Lidl products without a photo. Never throws. */
 export async function photoPass(d: PhotoDeps): Promise<{ localised: number; searched: number }> {
   const res = { localised: 0, searched: 0 };
   const plusPaused = (kvGet<number | null>(d.db, 'lidl_plus_photo_pause', null) ?? 0) > d.now();
+  if (d.plusPrice && !plusPaused && !(await pricePass(d, d.plusPrice))) kvSet(d.db, 'lidl_plus_photo_pause', d.now() + PAUSE_MS, d.now());
   if (d.plus && !plusPaused) {
     const re = d.db.prepare(`SELECT * FROM products p WHERE plus_checked_at IS NULL AND photo_off = 0 AND photo_source IS NOT 'own'
         AND EXISTS (SELECT 1 FROM product_names n WHERE n.product_id = p.id) ORDER BY id`).all() as Product[];
