@@ -139,8 +139,9 @@ export function editDraft(db: DB, id: number, e: { store?: string; date?: string
   });
 }
 
+/** The latest real purchase; a Lidl Plus catalogue price (an estimate, productPhotos.fillPlusPrice) never holds back a receipt (review 133430 H1). */
 function lastPurchase(db: DB, productId: number, excludeReceipt: number): string | null {
-  const r = db.prepare('SELECT MAX(purchased_at) AS d FROM price_history WHERE product_id = ? AND (receipt_id IS NULL OR receipt_id != ?)').get(productId, excludeReceipt) as { d: string | null };
+  const r = db.prepare("SELECT MAX(purchased_at) AS d FROM price_history WHERE product_id = ? AND (receipt_id IS NULL OR receipt_id != ?) AND store NOT LIKE '% · Lidl Plus'").get(productId, excludeReceipt) as { d: string | null };
   return r.d;
 }
 

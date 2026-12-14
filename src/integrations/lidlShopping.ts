@@ -76,7 +76,8 @@ export function catalogListItem(p: Record<string, unknown> | null, id: string, q
 
 /** A Lidl pack text («2kg», «3x11g», «Emb. 125 g», «12Stk.», «1 un = 2.29» is not a pack) → amount in the CRM base unit. */
 export function packFromText(s: string | null | undefined): { unit: 'g' | 'ml' | 'pcs'; qty: number } | null {
-  const t = String(s ?? '').trim().replace(/^emb\.?\s*/i, '');
+  // «1.000 g»: a Portuguese thousands dot (review 133430 L1)
+  const t = String(s ?? '').trim().replace(/^emb\.?\s*/i, '').replace(/^(\d{1,3})\.(\d{3})(?!\d)/, '$1$2');
   const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid|stk|pcs|pc)\.?$/i.exec(t);
   if (!m) return null;
   const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));

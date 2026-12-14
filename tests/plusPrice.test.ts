@@ -89,3 +89,26 @@ test('shopping_without_price_links_to_the_product_and_home_panels_are_exclusive'
   assert.match(r.body, new RegExp(`<a class="noprice" href="/prices/${butter}">ціна\\?</a>`));
   assert.match(r.body, /<details class="home" name="home">/);
 });
+
+test('a_receipt_price_wins_over_the_lidl_plus_estimate', async () => {
+  const { createDraft, applyReceipt } = await import('../src/domain/receipts.ts');
+  const db = freshDb();
+  const id = noPrice(db, 'Цукор');
+  fillPlusPrice(db, id, 999, '2kg', NOW);
+  const rid = createDraft(db, { source: 'upload', store: 'Lidl', date: '2026-12-08', totalCents: 158, lines: [{ raw: 'ACUCAR 2KG', name: 'Цукор', priceCents: 158, packQty: 2000, baseUnit: 'g', isIngredient: true, productId: id }] }, NOW);
+  applyReceipt(db, rid, NOW);
+  assert.equal(getProduct(db, id)!.price_cents, 158, 'an older receipt still replaces the catalogue estimate');
+});
+
+test('one_refused_product_does_not_block_the_others', async () => {
+  const { LidlShoppingError } = await import('../src/integrations/lidlShopping.ts');
+  const db = freshDb();
+  const a = noPrice(db, 'Кориця', 'g', 'BAD'); const b = noPrice(db, 'Крем-фреш', 'g', 'GOOD');
+  const d = deps(db, async (id) => { if (id === 'BAD') throw new LidlShoppingError('api', 'lidl_400'); return { priceCents: 149, pack: '200g' }; });
+  await photoPass(d);
+  assert.equal(getProduct(db, b)!.price_cents, 149);
+  assert.equal(getProduct(db, a)!.price_cents, null);
+  assert.equal(kvGet<number | null>(db, 'lidl_plus_photo_pause', null), null, 'one refused id does not pause Lidl Plus');
+});
+
+test('thousands_dot_in_a_pack', () => { assert.deepEqual(packFromText('1.000 g'), { unit: 'g', qty: 1000 }); assert.deepEqual(packFromText('1.5 l'), { unit: 'ml', qty: 1500 }); });

@@ -592,7 +592,7 @@ ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
 ${productThumb(i.photo, i.name, 'md')}
 <span class="grow"><strong>${i.name}</strong>${i.ptName ? html` <span class="small muted pt" lang="pt">${i.ptName}</span>` : ''}<span class="sub"><b class="need">Потрібно ${fmtNeed(i.need, i.baseUnit)}</b>${i.homeQty > 0 ? ` · вдома ${i.atHome ? 'усе' : fmtNeed(i.homeQty, i.baseUnit)}` : ''}${i.packs ? ` · купити ${i.homeQty > 0 ? `${fmtNeed(i.toBuy, i.baseUnit)}: ` : ''}${i.packs} уп.${i.packQty ? ` по ${fmtNeed(i.packQty, i.baseUnit)}` : ''}` : ''}</span>
-<ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}">${x.orderIds.map((id) => `#${id}`).join(' + ')} ${x.label}, ${ukDayShort(x.dueDate)}</a> — ${fmtNeed(x.need, i.baseUnit)}</li>`)}</ul></span>
+<ul class="for">${i.perOrder.map((x) => html`<li><a href="/orders/${x.orderIds[0]}"><span class="oid">${x.orderIds.map((id) => `#${id}`).join(' + ')}</span><span class="ot">${x.label} · ${ukDayShort(x.dueDate)}</span></a><span class="oq">${fmtNeed(x.need, i.baseUnit)}</span></li>`)}</ul></span>
 <span class="shop-r">${i.totalCents !== null ? html`<span class="num">${eur(i.totalCents)}</span>` : i.productId ? html`<a class="noprice" href="/prices/${i.productId}">ціна?</a>` : html`<span class="num">—</span>`}
 ${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Нічого купувати', 'На цей період замовлень із рецептами немає.')}`;
     // the Lidl Plus result comes from the stored state, never from the URL (A31)

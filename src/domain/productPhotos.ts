@@ -8,7 +8,7 @@ import { DomainError, getProduct, deleteProduct, type Product } from './catalog.
 import { ptNameFor } from './receipts.ts';
 import { kvGet, kvSet, secretGet } from './kv.ts';
 import { lidlConfig, normalizeStoreId } from './lidlSend.ts';
-import { packFromText, detailPrice, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
+import { packFromText, detailPrice, LidlShoppingError, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
 import { localDate } from '../lib/time.ts';
 import { LidlSite, LidlSiteError, rankCandidates, searchQuery, sniffImage, type LidlCandidate } from '../integrations/lidlSite.ts';
 import { log } from '../lib/log.ts';
@@ -253,11 +253,16 @@ async function pricePass(d: PhotoDeps, price: PlusPrice): Promise<boolean> {
   if (!due.length) return true;
   let ok = true;
   for (const p of due) {
+    // counted as tried before the call: one product Lidl refuses never blocks the others (review 133430 M1)
+    tried[String(p.id)] = d.now();
     try {
       const r = await price(p.lidl_plus_id);
-      tried[String(p.id)] = d.now();
       if (r) fillPlusPrice(d.db, p.id, r.priceCents, r.pack, d.now());
-    } catch (e) { log('lidlplus_price_failed', { product: p.id, err: (e as Error).message }); ok = false; break; }
+    } catch (e) {
+      log('lidlplus_price_failed', { product: p.id, err: (e as Error).message });
+      if (e instanceof LidlShoppingError && e.kind === 'api') continue; // this product only (a 400/500 for one id)
+      ok = false; break; // login, network, no store: Lidl Plus pauses
+    }
   }
   kvSet(d.db, 'lidl_plus_price_tried', tried, d.now());
   return ok;
