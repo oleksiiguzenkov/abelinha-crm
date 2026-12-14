@@ -529,7 +529,7 @@ button.check { width: 44px; height: 44px; min-height: 44px; border-radius: 12px;
 .msgs .day { align-self: center; font-size: 12px; font-weight: 700; color: var(--sand-ink); background: var(--sand); border-radius: var(--r-chip); padding: 4px 12px; margin: 6px 0 2px; }
 .composer { position: sticky; bottom: calc(var(--tab) + 8px); z-index: 5; border-radius: 22px; padding: 12px; gap: 10px; }
 @media (min-width: 768px) { .composer { bottom: 16px; } }
-.composer .tones { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.composer .tones { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px; margin: -2px; }
 .composer .tones .btn { border-radius: var(--r-chip); flex: none; }
 .composer .write { display: flex; gap: 8px; align-items: flex-end; }
 .composer .write textarea { flex: 1; min-width: 0; min-height: 48px; max-height: 40vh; padding: 12px 16px; border-radius: 24px; resize: none; field-sizing: content; font-weight: 500; }
@@ -956,7 +956,10 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   .composer .seg span .auto-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .composer .seg span .auto-short { display: inline; }
   .composer .tones { overflow: visible; }
-  .composer .tones .btn:first-child { flex: 1 1 auto; min-width: 0; }
+  /* row 1: «Згенерувати відповідь» + mic; after a draft, row 2: «Тепліше» | «Коротше» halves (owner 2026-12-14, iPhone) */
+  .composer .tones { flex-wrap: wrap; }
+  .composer .tones .btn:first-child { flex: 1 1 calc(100% - 56px); min-width: 0; }
+  .composer .tones .btn[value="warmer"], .composer .tones .btn[value="shorter"] { flex: 1 1 calc(50% - 4px); min-width: 0; }
   /* any phone width (iPhone Pro Max is 430): the mic is a round icon, never a label that pushes out of the card */
   .composer .tones .btn.dictate { width: 48px; min-width: 48px; padding: 0; flex: none; }
   .composer .tones .btn.dictate .lbl { display: none; }

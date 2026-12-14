@@ -24,3 +24,24 @@ test('reply language chips: auto + PT EN FR, all visible on a phone', async ({ p
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
+
+// owner 2026-12-14 (iPhone screenshot): after a draft, «Згенерувати відповідь» was cut off by «Тепліше» and «Коротше»
+test('after a draft every composer button fits and reads in full', async ({ page }) => {
+  await incoming(page, { channel: 'whatsapp', chat: 'wa-tones', title: 'Tones Rita', text: 'Queria um Napoleão de 1 kg para dia 24' });
+  await page.goto('/chats');
+  await page.locator('a.chatrow', { hasText: 'Tones Rita' }).first().click();
+  await page.getByRole('button', { name: /Згенерувати відповідь/ }).click();
+  await expect(page.getByRole('button', { name: 'Тепліше' })).toBeVisible();
+  for (const width of [320, 390, 430, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = (await page.locator('#composer').boundingBox())!;
+    for (const btn of await page.locator('#composer .tones .btn:visible').all()) {
+      const b = (await btn.boundingBox())!;
+      expect(b.x, `${width}px`).toBeGreaterThanOrEqual(box.x - 0.5);
+      expect(b.x + b.width, `${width}px`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      // the label is not clipped
+      expect(await btn.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), `${width}px: ${await btn.textContent()}`).toBe(true);
+    }
+    if (width === 390) await page.locator('#composer').screenshot({ path: '.tmp/composer-draft-390.png' });
+  }
+});

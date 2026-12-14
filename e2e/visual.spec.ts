@@ -197,14 +197,16 @@ test('chat composer', async ({ page }) => {
     await expect(page.locator('#composer').getByText('Перекласти аудіо')).toBeHidden();
     await expect(page.locator('#composer').getByText('No file chosen')).toHaveCount(0);
   }
-  // after a draft the tone chips sit in one row
+  // after a draft on a phone (owner 2026-12-14: the 4-in-a-row cut «Згенерувати відповідь»): generate + mic, then «Тепліше» | «Коротше»
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(i.chat);
   await page.getByRole('button', { name: /Згенерувати відповідь/ }).click();
   await expect(page.locator('.draftuk')).toBeVisible();
   const tops = await page.locator('#composer .tones .btn').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   expect(tops.length).toBe(4);
-  expect(new Set(tops).size).toBe(1);
+  expect(tops[0]).toBe(tops[1]);
+  expect(tops[2]).toBe(tops[3]);
+  expect(tops[2]).toBeGreaterThan(tops[0]);
 });
 
 test('chat menu', async ({ page }) => {
