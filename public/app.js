@@ -623,6 +623,16 @@
     });
   }
 
+  // A cake already chosen (an order from a chat, an edit) is scrolled into the middle of its row, not left off-screen
+  // (owner 2026-12-14). Only the row scrolls, never the page.
+  $$('.cakepick').forEach((row) => {
+    const on = row.querySelector('input[type=radio]:checked');
+    const card = on && on.closest('.cakeopt');
+    if (!card) return;
+    const r = row.getBoundingClientRect(); const c = card.getBoundingClientRect();
+    row.scrollLeft += c.left - r.left - (r.width - c.width) / 2;
+  });
+
   // Push notifications: explicit button only.
   const pb = $('[data-push-enable]');
   const ps = $('[data-push-state]');
