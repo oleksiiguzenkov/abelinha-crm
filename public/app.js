@@ -38,6 +38,14 @@
     document.addEventListener('visibilitychange', check);
   }
 
+  // WhatsApp QR: refreshed in place; when there is no QR any more (scanned, connected or given up) the page reloads once.
+  const qr = $('img[data-qr-live]');
+  if (qr) {
+    const base = qr.src.split('?')[0];
+    qr.addEventListener('error', () => location.reload(), { once: true });
+    setInterval(() => { if (document.visibilityState === 'visible') qr.src = base + '?t=' + Date.now(); }, 4000);
+  }
+
   // A page waiting on the worker (Telegram login check) reloads itself once the worker had time to answer.
   const wait = $('[data-reload-in]');
   if (wait) setTimeout(() => location.reload(), Number(wait.getAttribute('data-reload-in')) || 3000);

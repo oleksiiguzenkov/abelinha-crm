@@ -133,3 +133,25 @@ test('telegram_only_people_and_groups_are_ingested', async () => {
   assert.equal(tgChatKind(null), 'skip');
   assert.equal(tgChatKind({ className: 'Something' }), 'skip');
 });
+
+test('whatsapp_qr_refreshes_in_place_and_interrupt_is_explained', async () => {
+  const w = await web();
+  w.db.prepare("UPDATE channels SET status = 'disconnected' WHERE id = 'whatsapp'").run();
+  assert.equal((await w.get('/more/connections/whatsapp/qr.svg')).status, 404);
+  w.db.prepare("INSERT INTO channel_login(channel, step, qr, updated_at) VALUES ('whatsapp', 'qr', '2@abcdef,ghij', ?)").run(NOW);
+  const img = await w.get('/more/connections/whatsapp/qr.svg');
+  assert.equal(img.status, 200); assert.match(String(img.headers['content-type']), /image\/svg\+xml/); assert.equal(img.headers['cache-control'], 'no-store');
+  assert.match(img.body, /<svg/);
+  let page = (await w.get('/more/connections')).body;
+  assert.match(page, /<img class="qr" src="\/more\/connections\/whatsapp\/qr\.svg\?t=\d+" data-qr-live/);
+  // worker restart: QR gone, the card says why
+  const { recoverChannelLogins } = await import('../src/channels/live.ts');
+  recoverChannelLogins(w.db, NOW);
+  assert.equal((await w.get('/more/connections/whatsapp/qr.svg')).status, 404);
+  page = (await w.get('/more/connections')).body;
+  assert.doesNotMatch(page, /data-qr-live/); assert.match(page, /Вхід перервано/);
+  // connected: no QR even if one is still stored
+  w.db.prepare("UPDATE channel_login SET step = 'qr', qr = 'x' WHERE channel = 'whatsapp'").run();
+  w.db.prepare("UPDATE channels SET status = 'connected' WHERE id = 'whatsapp'").run();
+  assert.equal((await w.get('/more/connections/whatsapp/qr.svg')).status, 404);
+});

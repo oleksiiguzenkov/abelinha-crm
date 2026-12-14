@@ -271,11 +271,11 @@ ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
   };
   const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
-    const login = new Map((db.prepare('SELECT channel, step, qr, error, hint FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null; hint: string | null }[]).map((r) => [r.channel, r]));
+    const login = new Map((db.prepare('SELECT channel, step, qr, error, hint, updated_at FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null; hint: string | null; updated_at: number }[]).map((r) => [r.channel, r]));
     const st = (id: string) => rows.get(id)?.status ?? 'disconnected';
     const stChip = (id: string) => st(id) === 'connected' ? chip('підключено', 'ok') : st(id) === 'lost' ? chip('зʼєднання втрачено', 'alert') : chip('не підключено');
     const tg = login.get('telegram'); const wa = login.get('whatsapp');
-    const qrSvg = wa?.qr ? raw(await QRCode.toString(wa.qr, { type: 'svg', margin: 1, width: 240 })) : null;
+    const qrSvg = !!wa?.qr && wa.step === 'qr';
     const lidl = kvGet<{ status?: string; lastSync?: number } | null>(db, 'lidl', null);
     const site = siteStatus(db);
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
@@ -289,9 +289,9 @@ ${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="
       : tgStep.startsWith('check_') ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Перевіряємо в Telegram… сторінка оновиться сама.</p><a class="btn sm" href="/more/connections#telegram">Оновити</a>${postButton('/more/connections/telegram/start', 'Почати знову', { sm: true })}`
       : st('telegram') === 'connected' ? postButton('/more/connections/telegram/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити Telegram?' })
       : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Запускаємо… сторінка оновиться сама.</p>` : ''}${postButton('/more/connections/telegram/start', tgStep === 'error' ? 'Спробувати ще раз' : 'Підключити Telegram', { kind: 'primary' })}`}`)}
-${card('whatsapp', html`${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><div class="qr">${qrSvg}</div><a class="btn sm" href="/more/connections">Оновити</a>`
+${card('whatsapp', html`${wa?.error && wa.step === 'error' && st('whatsapp') !== 'connected' ? html`<p class="err" role="alert" style="margin:0">${tgError(wa.error)}</p>` : ''}${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><img class="qr" src="/more/connections/whatsapp/qr.svg?t=${wa?.updated_at ?? 0}" data-qr-live alt="QR-код для WhatsApp (оновлюється сам)" width="240" height="240"><p class="small muted" style="margin:0">Код оновлюється сам кожні кілька секунд.</p>`
       : st('whatsapp') === 'connected' ? postButton('/more/connections/whatsapp/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити WhatsApp?' })
-      : postButton('/more/connections/whatsapp/start', 'Підключити WhatsApp', { kind: 'primary' })}
+      : postButton('/more/connections/whatsapp/start', wa?.step === 'error' ? 'Спробувати ще раз' : 'Підключити WhatsApp', { kind: 'primary' })}
 <p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`)}
 ${card('instagram', html`<form method="post" action="/more/connections/instagram" class="stack">
 ${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим.' })}
@@ -311,6 +311,13 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
     ? `lidl.pt не відповідає (${site.reason === 'layout' ? 'сайт змінився' : site.reason === 'blocked' ? 'сайт не пускає' : 'немає відповіді'}) — пошук фото на паузі до ${localTime(site.pausedUntil ?? site.at)}. Ціни, чеки й решта працюють як завжди.`
     : 'Фото Lidl-продуктів шукаються на публічному сайті lidl.pt після кожного чека — не частіше одного запиту на секунду, без входу й без ваших даних.'}</p></div>`)}`;
   };
+  // the WhatsApp QR changes every ~20 s: the page reloads this image in place (app.js), 404 once there is none any more
+  app.get('/more/connections/whatsapp/qr.svg', async (_req, reply) => {
+    const r = db.prepare("SELECT l.qr, c.status FROM channel_login l LEFT JOIN channels c ON c.id = l.channel WHERE l.channel = 'whatsapp' AND l.step = 'qr'").get() as { qr: string | null; status: string | null } | undefined;
+    reply.header('cache-control', 'no-store');
+    if (!r?.qr || r.status === 'connected') return reply.code(404).type('text/plain').send('no qr');
+    return reply.type('image/svg+xml').send(await QRCode.toString(r.qr, { type: 'svg', margin: 1, width: 240 }));
+  });
   app.get('/more/connections', async (req, reply) => sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', body: await connectionsPage(), toast: q(req).t })));
   const CH = /^(telegram|whatsapp|instagram)$/;
   app.post('/more/connections/:ch/start', async (req, reply) => {
