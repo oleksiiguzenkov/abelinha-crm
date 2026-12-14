@@ -272,4 +272,8 @@ UPDATE products SET pack_qty = 1000 WHERE base_unit IN ('g', 'ml') AND pack_qty 
 ALTER TABLE products ADD COLUMN lidl_plus_id TEXT;
 ALTER TABLE products ADD COLUMN plus_checked_at INTEGER;
 `,
+  /* 20: Telegram login (owner, 2026-12-14: «ввод кода из пяти цифр ничего не дает»): the 2FA password hint Telegram returns,
+     shown above the password field. */ `
+ALTER TABLE channel_login ADD COLUMN hint TEXT;
+`,
 ];

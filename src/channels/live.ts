@@ -25,14 +25,14 @@ function loginRow(db: DB, channel: string) {
   return db.prepare('SELECT * FROM channel_login WHERE channel = ?').get(channel) as
     { step: string; phone_enc: string | null; code_enc: string | null; password_enc: string | null } | undefined;
 }
-function setLogin(db: DB, channel: string, step: string, now: number, extra: { qr?: string | null; error?: string | null } = {}) {
-  db.prepare(`INSERT INTO channel_login(channel, step, qr, error, updated_at) VALUES (?,?,?,?,?)
-    ON CONFLICT(channel) DO UPDATE SET step = excluded.step, qr = excluded.qr, error = excluded.error, updated_at = excluded.updated_at`)
-    .run(channel, step, extra.qr ?? null, extra.error ?? null, now);
+function setLogin(db: DB, channel: string, step: string, now: number, extra: { qr?: string | null; error?: string | null; hint?: string | null } = {}) {
+  db.prepare(`INSERT INTO channel_login(channel, step, qr, error, hint, updated_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(channel) DO UPDATE SET step = excluded.step, qr = excluded.qr, error = excluded.error, hint = excluded.hint, updated_at = excluded.updated_at`)
+    .run(channel, step, extra.qr ?? null, extra.error ?? null, extra.hint ?? null, now);
 }
-/** Waits until the web UI stores the requested login field (phone / code / password). */
-async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password'): Promise<string> {
-  setLogin(ctx.db, channel, `need_${field}`, ctx.now());
+/** Waits until the web UI stores the requested login field (phone / code / password). `error` is why the previous answer was refused. */
+async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password', extra: { error?: string | null; hint?: string | null } = {}): Promise<string> {
+  setLogin(ctx.db, channel, `need_${field}`, ctx.now(), extra);
   for (let i = 0; i < 600; i++) {
     const r = loginRow(ctx.db, channel);
     const v = r?.[`${field}_enc` as const];
@@ -45,6 +45,28 @@ async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' 
   throw new Error('login_timeout');
 }
 
+/** Telegram login errors the owner can fix by typing again: the login goes on and asks for that field once more. */
+export const TG_RETRY: Record<string, string> = {
+  PHONE_CODE_INVALID: 'code_invalid', PHONE_CODE_EMPTY: 'code_invalid', PHONE_CODE_EXPIRED: 'code_expired',
+  PASSWORD_HASH_INVALID: 'password_invalid', PHONE_NUMBER_INVALID: 'phone_invalid',
+};
+/** The auth callbacks for teleproto's client.start, kept apart so tests can drive them. */
+export function telegramAuth(ctx: LiveCtx) {
+  let refused: string | null = null; // why the last answer was refused, shown with the next question
+  const ask = (field: 'phone' | 'code' | 'password', hint?: string) => { const error = refused; refused = null; return waitField(ctx, 'telegram', field, { error, hint: hint || null }); };
+  return {
+    phoneNumber: () => ask('phone'),
+    phoneCode: () => ask('code'),
+    password: (hint?: string) => ask('password', hint),
+    onError: async (e: Error & { errorMessage?: string }) => {
+      const why = e.errorMessage ? TG_RETRY[e.errorMessage] : undefined;
+      if (why) { refused = why; log('tg_login_retry', { err: e.errorMessage }); return false; }
+      setLogin(ctx.db, 'telegram', 'error', ctx.now(), { error: String(e.errorMessage ?? e.message ?? errCode(e)).slice(0, 80) });
+      return true;
+    },
+  };
+}
+
 // ---------------- Telegram
 export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null> {
   const { TelegramClient } = await import('teleproto');
@@ -55,12 +77,7 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
   if (!row.session_enc && !wantLogin) return null;
   const session = new StringSession(row.session_enc ? decrypt(row.session_enc, ctx.key) : '');
   const client = new TelegramClient(session, ctx.config.telegramApiId, ctx.config.telegramApiHash, { connectionRetries: 5 });
-  await client.start({
-    phoneNumber: () => waitField(ctx, 'telegram', 'phone'),
-    phoneCode: () => waitField(ctx, 'telegram', 'code'),
-    password: () => waitField(ctx, 'telegram', 'password'),
-    onError: async (e: Error) => { setLogin(ctx.db, 'telegram', 'error', ctx.now(), { error: errCode(e) }); return true; },
-  } as any);
+  await client.start(telegramAuth(ctx) as any);
   ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'telegram'").run(encrypt(String((client.session as any).save()), ctx.key));
   setLogin(ctx.db, 'telegram', 'done', ctx.now());
   const me: any = await client.getMe();

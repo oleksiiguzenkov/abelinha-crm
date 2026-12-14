@@ -8,6 +8,10 @@
   const sum = $('[data-autofocus]');
   if (sum) sum.focus();
 
+  // A page waiting on the worker (Telegram login check) reloads itself once the worker had time to answer.
+  const wait = $('[data-reload-in]');
+  if (wait) setTimeout(() => location.reload(), Number(wait.getAttribute('data-reload-in')) || 3000);
+
   // Confirm before destructive posts (native dialog, keyboard friendly).
   document.addEventListener('submit', (e) => {
     const f = e.target;

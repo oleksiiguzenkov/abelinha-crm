@@ -29,6 +29,21 @@ import { asset, serviceWorkerSource } from '../assets.ts';
 
 const COOKIE = { httpOnly: true, sameSite: 'lax' as const, path: '/' };
 
+/** Why Telegram refused the login, in the owner's words. */
+export function tgError(code: string): string {
+  const m: Record<string, string> = {
+    code_invalid: 'Код не підійшов. Введіть найсвіжіший код з Telegram.',
+    code_expired: 'Код застарів — Telegram надіслав новий. Введіть номер ще раз.',
+    password_invalid: 'Пароль двоетапної перевірки не підійшов. Спробуйте ще раз.',
+    phone_invalid: 'Telegram не знає такого номера. Перевірте номер і код країни.',
+    PasswordHashInvalidError: 'Пароль двоетапної перевірки не підійшов.',
+    login_timeout: 'Минуло 10 хвилин без відповіді — почніть знову.',
+    AUTH_USER_CANCEL: 'Вхід перервано — почніть знову.',
+  };
+  if (m[code]) return m[code];
+  if (/^FLOOD_WAIT|FloodWait/i.test(code)) return 'Telegram просить зачекати перед новою спробою. Спробуйте пізніше.';
+  return `Telegram не пустив (${code}). Спробуйте ще раз.`;
+}
 function loginPage(o: { title: string; body: Raw; error?: string; status?: number }): string {
   return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title><meta name="theme-color" content="#FBF6EC">
@@ -255,7 +270,7 @@ ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
   };
   const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
-    const login = new Map((db.prepare('SELECT channel, step, qr, error FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null }[]).map((r) => [r.channel, r]));
+    const login = new Map((db.prepare('SELECT channel, step, qr, error, hint FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null; hint: string | null }[]).map((r) => [r.channel, r]));
     const st = (id: string) => rows.get(id)?.status ?? 'disconnected';
     const stChip = (id: string) => st(id) === 'connected' ? chip('підключено', 'ok') : st(id) === 'lost' ? chip('зʼєднання втрачено', 'alert') : chip('не підключено');
     const tg = login.get('telegram'); const wa = login.get('whatsapp');
@@ -264,13 +279,15 @@ ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
     const site = siteStatus(db);
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
     const tgStep = tg?.step ?? '';
+    const tgNote = tg?.error && (tgStep === 'error' || tgStep.startsWith('need_')) ? html`<p class="err" role="alert" style="margin:0">${tgError(tg.error)}</p>` : '';
     return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
 ${section('Канали', html`<div class="grid-cards conn">
-${card('telegram', html`${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', errors })}${button('Далі', { kind: 'primary' })}</form>`
-      : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
-      : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password">${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
+${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', hint: 'З кодом країни, напр. +351 912 345 678', errors })}${button('Далі', { kind: 'primary' })}</form>`
+      : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', autocomplete: 'one-time-code', hint: 'Прийде в застосунок Telegram від «Telegram». Нікому його не пересилайте — Telegram тоді скасує код.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
+      : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password"><p class="small" style="margin:0">Код прийнято. У вашому Telegram увімкнено двоетапну перевірку — потрібен її хмарний пароль (не код з повідомлення і не пароль від CRM).</p>${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', autocomplete: 'new-password', hint: tg?.hint ? `Підказка до пароля: ${tg.hint}` : 'Telegram → Налаштування → Конфіденційність → Двоетапна перевірка.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
+      : tgStep.startsWith('check_') ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Перевіряємо в Telegram… сторінка оновиться сама.</p><a class="btn sm" href="/more/connections#telegram">Оновити</a>`
       : st('telegram') === 'connected' ? postButton('/more/connections/telegram/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити Telegram?' })
-      : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0">Запускаємо… оновіть сторінку за кілька секунд.</p>` : ''}${postButton('/more/connections/telegram/start', 'Підключити Telegram', { kind: 'primary' })}`}`)}
+      : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Запускаємо… сторінка оновиться сама.</p>` : ''}${postButton('/more/connections/telegram/start', tgStep === 'error' ? 'Спробувати ще раз' : 'Підключити Telegram', { kind: 'primary' })}`}`)}
 ${card('whatsapp', html`${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><div class="qr">${qrSvg}</div><a class="btn sm" href="/more/connections">Оновити</a>`
       : st('whatsapp') === 'connected' ? postButton('/more/connections/whatsapp/disconnect', 'Відключити', { kind: 'danger', sm: true, confirm: 'Відключити WhatsApp?' })
       : postButton('/more/connections/whatsapp/start', 'Підключити WhatsApp', { kind: 'primary' })}
@@ -305,7 +322,8 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
     const b = body(req);
     const f = b.field;
     if (!['phone', 'code', 'password'].includes(f) || !b.value || b.value.length > 100) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'value', message: 'Заповніть поле' }]) }), 400);
-    db.prepare(`UPDATE channel_login SET ${f}_enc = ?, updated_at = ? WHERE channel = 'telegram'`).run(encrypt(b.value.trim(), ctx.secretKey), ctx.now());
+    // check_<field>: the form does not come back while the worker hands the answer to Telegram (it polls every second)
+    db.prepare(`UPDATE channel_login SET ${f}_enc = ?, step = ?, error = NULL, updated_at = ? WHERE channel = 'telegram'`).run(encrypt(b.value.trim(), ctx.secretKey), `check_${f}`, ctx.now());
     return see(reply, '/more/connections#telegram');
   });
   app.post('/more/connections/:ch/disconnect', async (req, reply) => {

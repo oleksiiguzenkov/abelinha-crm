@@ -55,7 +55,7 @@ async function main() {
         running.add(r.channel);
         const start = r.channel === 'telegram' ? startTelegram : startWhatsApp;
         start(live).then((a) => { if (a) setAdapter(a); else running.delete(r.channel); })
-          .catch((e) => { running.delete(r.channel); markChannelLost(db, r.channel, now(), errCode(e)); log('channel_start_failed', { channel: r.channel, err: errCode(e) }); });
+          .catch((e) => { running.delete(r.channel); markChannelLost(db, r.channel, now(), errCode(e)); log('channel_start_failed', { channel: r.channel, err: errCode(e), msg: String((e as { errorMessage?: string; message?: string })?.errorMessage ?? (e as Error)?.message ?? '').slice(0, 80) }); });
       }
     }
     if (secretGet(db, key, 'instagram_token') && !running.has('instagram')) {

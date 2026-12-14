@@ -1,0 +1,67 @@
+// Telegram login through «Підключення» (owner 2026-12-14: «ввод кода из пяти цифр ничего не дает»).
+// The worker's auth callbacks and the web form talk through channel_login; a refused answer is shown and asked again.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { web } from './webkit.ts';
+import { NOW } from './helpers.ts';
+import { telegramAuth, type LiveCtx } from '../src/channels/live.ts';
+import { deriveKey } from '../src/lib/crypto.ts';
+import { loadConfig } from '../src/config.ts';
+import { TEST_ENV } from './helpers.ts';
+
+const row = (w: { db: any }) => w.db.prepare("SELECT step, error, hint FROM channel_login WHERE channel = 'telegram'").get() as { step: string; error: string | null; hint: string | null };
+const until = async (f: () => boolean) => { for (let i = 0; i < 50 && !f(); i++) await new Promise((r) => setTimeout(r, 100)); assert.ok(f(), 'timed out'); };
+
+test('telegram_login_code_then_password_with_retry', async () => {
+  const w = await web();
+  const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: w.dir }).appSecret, 'secrets');
+  const ctx = { db: w.db, key, now: () => NOW } as unknown as LiveCtx;
+  await w.post('/more/connections/telegram/start', {});
+  const auth = telegramAuth(ctx);
+
+  // code: the form is shown, a sent code is not asked again while the worker checks it
+  const code = auth.phoneCode();
+  await until(() => row(w).step === 'need_code');
+  let page = (await w.get('/more/connections')).body;
+  assert.match(page, /Код з Telegram/); assert.match(page, /autocomplete="one-time-code"/);
+  await w.post('/more/connections/telegram/field', { field: 'code', value: ' 12345 ' });
+  page = (await w.get('/more/connections')).body;
+  assert.doesNotMatch(page, /Код з Telegram/); assert.match(page, /Перевіряємо в Telegram/); assert.match(page, /data-reload-in/);
+  assert.equal(await code, '12345');
+
+  // a wrong code is not the end: the reason is shown and the code is asked again
+  assert.equal(await auth.onError(Object.assign(new Error('x'), { errorMessage: 'PHONE_CODE_INVALID' })), false);
+  const code2 = auth.phoneCode();
+  await until(() => row(w).step === 'need_code');
+  page = (await w.get('/more/connections')).body;
+  assert.match(page, /Код не підійшов/); assert.match(page, /Код з Telegram/);
+  await w.post('/more/connections/telegram/field', { field: 'code', value: '54321' });
+  assert.equal(await code2, '54321');
+
+  // 2FA: explains it is the cloud password, shows Telegram's hint, the browser does not autofill the CRM password
+  const pw = auth.password('кіт');
+  await until(() => row(w).step === 'need_password');
+  page = (await w.get('/more/connections')).body;
+  assert.match(page, /Код прийнято/); assert.match(page, /Підказка до пароля: кіт/); assert.match(page, /autocomplete="new-password"/);
+  assert.doesNotMatch(page, /Код не підійшов/);
+  await w.post('/more/connections/telegram/field', { field: 'password', value: 'bad' });
+  assert.equal(await pw, 'bad');
+  assert.equal(await auth.onError(Object.assign(new Error('x'), { errorMessage: 'PASSWORD_HASH_INVALID' })), false);
+  const pw2 = auth.password('кіт');
+  await until(() => row(w).step === 'need_password');
+  assert.match((await w.get('/more/connections')).body, /Пароль двоетапної перевірки не підійшов/);
+  await w.post('/more/connections/telegram/field', { field: 'password', value: 'good' });
+  assert.equal(await pw2, 'good');
+});
+
+test('telegram_login_fatal_error_is_shown', async () => {
+  const w = await web();
+  const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: w.dir }).appSecret, 'secrets');
+  const auth = telegramAuth({ db: w.db, key, now: () => NOW } as unknown as LiveCtx);
+  await w.post('/more/connections/telegram/start', {});
+  assert.equal(await auth.onError(Object.assign(new Error('x'), { errorMessage: 'FLOOD_WAIT_300' })), true);
+  assert.equal(row(w).step, 'error');
+  w.db.prepare("UPDATE channels SET status = 'lost' WHERE id = 'telegram'").run(); // what the worker does when client.start fails
+  const page = (await w.get('/more/connections')).body;
+  assert.match(page, /Telegram просить зачекати/); assert.match(page, /Спробувати ще раз/);
+});
