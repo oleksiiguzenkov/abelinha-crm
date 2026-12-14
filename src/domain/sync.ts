@@ -89,6 +89,8 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
       const what = m.text.trim() || MEDIA_WORD[m.mediaKind ?? ''] || 'Нове повідомлення';
       notify(db, { dedupe: `msg:${msgId}`, kind: 'message', title: `${who} · ${channelInfo(channel)?.label ?? channel}`,
         body: what.length > 160 ? `${what.slice(0, 159)}…` : what, link: `/chats/${chat.id}`, channel }, o.now);
+      // a phone push only: the chat list already counts unread messages, so it never adds to the in-app bell
+      db.prepare("UPDATE notifications SET read_at = created_at WHERE dedupe = ?").run(`msg:${msgId}`);
     }
     return 'inserted';
   })();

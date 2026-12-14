@@ -17,8 +17,12 @@ export async function sendPending(db: DB, send: PushSender): Promise<number> {
   let sent = 0;
   for (const n of pending) {
     const unread = (db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE read_at IS NULL').get() as { c: number }).c;
-    // a message the owner has already seen in the open chat is not pushed
-    if (n.kind === 'message' && n.read_at) { db.prepare('UPDATE notifications SET pushed = 1 WHERE id = ?').run(n.id); continue; }
+    // a message push whose chat was hidden or erased before it went out is dropped
+    if (n.kind === 'message') {
+      const id = Number(/^\/chats\/(\d+)$/.exec(n.link)?.[1] ?? 0);
+      const c = db.prepare('SELECT hidden, erased FROM chats WHERE id = ?').get(id) as { hidden: number; erased: number } | undefined;
+      if (!c || c.hidden || c.erased) { db.prepare('UPDATE notifications SET pushed = 1 WHERE id = ?').run(n.id); continue; }
+    }
     // one banner per chat: a newer message replaces the older one on the phone
     const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, badge: unread, ...(n.kind === 'message' ? { tag: n.link } : {}) });
     for (const s of subs) {

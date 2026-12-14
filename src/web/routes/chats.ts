@@ -159,11 +159,7 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
   };
 
-  app.get('/chats/:id', async (req, reply) => {
-    // the chat is open: its message pushes are seen
-    db.prepare("UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND kind = 'message' AND link = ?").run(ctx.now(), `/chats/${idParam(req)}`);
-    return chatPage(req, reply, idParam(req));
-  });
+  app.get('/chats/:id', async (req, reply) => chatPage(req, reply, idParam(req)));
   app.post('/chats/:id/read', async (req, reply) => {
     db.prepare('UPDATE chats SET unread = 0 WHERE id = ?').run(idParam(req));
     return see(reply, `/chats/${idParam(req)}`);

@@ -18,7 +18,8 @@ function eraseChatRows(db: DB, chatId: number, p: PrivacyPaths): void {
   db.prepare('DELETE FROM messages WHERE chat_id = ?').run(chatId);
   db.prepare('DELETE FROM proposals WHERE chat_id = ?').run(chatId);
   db.prepare('DELETE FROM outbox WHERE chat_id = ?').run(chatId);
-  db.prepare('DELETE FROM notifications WHERE link LIKE ?').run(`/chats/${chatId}%`);
+  // exactly this chat (/chats/1, /chats/1?…, /chats/1#…), never /chats/10
+  db.prepare("DELETE FROM notifications WHERE link = ? OR link LIKE ? OR link LIKE ?").run(`/chats/${chatId}`, `/chats/${chatId}?%`, `/chats/${chatId}#%`);
   db.prepare("UPDATE chats SET erased = 1, title = 'стерто', phone = NULL, handle = NULL, client_id = NULL, unread = 0, lang = NULL, jev_last = NULL, gate_skipped_on = NULL WHERE id = ?").run(chatId);
   for (const m of media) { try { fs.rmSync(path.join(p.mediaDir, m.media_path), { force: true }); } catch { /* already gone */ } }
   try { fs.rmSync(path.join(p.mediaDir, String(chatId)), { recursive: true, force: true }); } catch { /* none */ }

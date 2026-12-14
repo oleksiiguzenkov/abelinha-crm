@@ -86,13 +86,31 @@ test('new_incoming_message_pushes_who_and_what', async () => {
   ingest(w.db, 'telegram', msg('h2', 'ще канал', { chat: 'hid', title: 'Hidden' }), { now });
   const rows = w.db.prepare("SELECT title, body, link FROM notifications WHERE kind = 'message' ORDER BY id").all() as { title: string; body: string; link: string }[];
   assert.deepEqual(rows.map((r) => [r.title, r.body]), [['Rita Silva · WhatsApp', 'Olá! Queria um bolo para sábado'], ['Rita Silva · WhatsApp', '📷 Фото'], ['Hidden · Telegram', 'канал']]);
-  // opening the chat marks its pushes seen; a seen one is never sent
+  // opening a chat (GET) changes nothing (review F1); message pushes never add to the in-app bell
   const chat = rows[0].link;
+  const before = w.db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL').get();
   await w.get(chat);
+  assert.deepEqual(w.db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL').get(), before);
+  assert.equal((w.db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'message' AND read_at IS NULL").get() as { n: number }).n, 0);
+  // the hidden chat's push was queued before hiding: it is dropped, not sent (review F4)
   const sent: string[] = [];
   w.db.prepare("INSERT INTO push_subscriptions(endpoint, p256dh, auth, created_at) VALUES ('https://push.example/x','k','a',0)").run();
   await sendPending(w.db, async (_s, p) => { sent.push(p); return 201; });
-  assert.equal(sent.length, 1, 'only the not-yet-seen push goes out');
-  assert.deepEqual(JSON.parse(sent[0]).tag, JSON.parse(sent[0]).link);
-  assert.match(JSON.parse(sent[0]).body, /канал/);
+  assert.equal(sent.length, 2, 'the two Rita pushes go out, the hidden chat one does not');
+  assert.ok(sent.every((p) => JSON.parse(p).tag === JSON.parse(p).link));
+  assert.ok(!sent.some((p) => /канал/.test(p)));
+  assert.equal((w.db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE pushed = 0').get() as { n: number }).n, 0);
+});
+
+test('erase_chat_1_keeps_notifications_of_chat_10', async () => {
+  const { eraseChat } = await import('../src/domain/privacy.ts');
+  const w = await web();
+  for (const l of ['/chats/1', '/chats/1?x=1', '/chats/10', '/chats/15'])
+    w.db.prepare("INSERT INTO notifications(dedupe, kind, title, body, link, created_at) VALUES (?, 'message', 't', 'b', ?, 0)").run(`d${l}`, l);
+  w.db.prepare("INSERT OR IGNORE INTO chats(id, channel, external_id, title) VALUES (1, 'telegram', 'e1', 'x')").run();
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abl-'));
+  eraseChat(w.db, 1, { mediaDir: path.join(dir, 'media'), ledger: path.join(dir, 'erasures.jsonl') }, Date.now());
+  const left = (w.db.prepare("SELECT link FROM notifications WHERE dedupe LIKE 'd/%' ORDER BY link").all() as { link: string }[]).map((r) => r.link);
+  assert.deepEqual(left, ['/chats/10', '/chats/15']);
 });
