@@ -733,4 +733,34 @@
     document.addEventListener('click', (e) => { homes.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }); });
     document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; homes.forEach((d) => { if (d.open) { d.open = false; d.querySelector('summary')?.focus(); } }); });
   }
+  // «Закупи»: a tick saves in place (no reload, the page stays where it is; owner 2026-12-14: «страница прыгает вверх»);
+  // other forms on the list («Є вдома») reload, and the page comes back to the same place
+  const shopList = document.querySelector('ul.shop');
+  if (shopList) {
+    const KEY = 'shop-scroll:' + location.pathname + location.search.replace(/[?&](t|lidl)=[^&]*/g, '');
+    const back = sessionStorage.getItem(KEY);
+    if (back !== null) { sessionStorage.removeItem(KEY); scrollTo(0, Number(back) || 0); }
+    document.addEventListener('submit', (e) => {
+      const f = e.target;
+      if (!(f instanceof HTMLFormElement) || !f.closest('ul.shop')) return;
+      const tick = f.querySelector('button.check');
+      if (!tick || !f.classList.contains('inline') || !window.fetch) { sessionStorage.setItem(KEY, String(scrollY)); return; }
+      e.preventDefault();
+      if (f.dataset.busy) return;
+      const li = f.closest('li'); const val = f.querySelector('input[name=value]');
+      const name = (tick.getAttribute('aria-label') || '').replace(/^[^:]*:\s*/, '');
+      const set = (on) => {
+        li.classList.toggle('done', on); tick.setAttribute('aria-pressed', String(on));
+        tick.setAttribute('aria-label', (on ? 'Не куплено: ' : 'Куплено: ') + name); tick.textContent = on ? '✓' : '';
+        val.value = on ? '0' : '1';
+      };
+      const on = val.value === '1';
+      const body = new URLSearchParams(new FormData(f));
+      set(on); f.dataset.busy = '1';
+      fetch(f.action, { method: 'POST', body, credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
+        .then((r) => { if (!r.ok) throw new Error(String(r.status)); })
+        .catch(() => { set(!on); sessionStorage.setItem(KEY, String(scrollY)); val.value = on ? '1' : '0'; f.submit(); })
+        .finally(() => { delete f.dataset.busy; });
+    });
+  }
 })();

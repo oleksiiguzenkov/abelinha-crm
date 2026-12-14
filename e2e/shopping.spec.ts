@@ -71,3 +71,33 @@ test('one «Є вдома» panel at a time; a click elsewhere or Esc closes it 
   await expect(a).not.toHaveAttribute('open', '');
   await expect(a.locator('summary')).toBeFocused();
 });
+
+test('a tick saves in place and the page does not jump (owner 2026-12-14: «страница прыгает вверх»)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/shopping?period=week');
+  const row = () => page.locator('.shop > li', { hasText: 'Яйця L' });
+  await row().scrollIntoViewIfNeeded();
+  await page.evaluate(() => scrollBy(0, 150));
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(100);
+  const was = (await row().getAttribute('class'))!.includes('done');
+  let navigated = false; page.on('framenavigated', () => { navigated = true; });
+  const saved = page.waitForResponse((r) => r.url().includes('/shopping/'));
+  await row().locator('button.check').click();
+  await expect(row()).toHaveClass(was ? /^(?!.*done)/ : /done/);
+  await saved;
+  expect(navigated).toBe(false);
+  expect(Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThanOrEqual(2);
+  await page.reload();
+  await expect(row()).toHaveClass(was ? /^(?!.*done)/ : /done/);
+  // back as it was; «Є вдома» saves with a reload and comes back to the same place
+  const saved2 = page.waitForResponse((r) => r.url().includes('/shopping/'));
+  await row().locator('button.check').click();
+  await expect(row()).toHaveClass(was ? /done/ : /^(?!.*done)/);
+  await saved2;
+  await row().locator('summary').click();
+  const y2 = await page.evaluate(() => scrollY);
+  await row().getByRole('button', { name: 'Нічого' }).or(row().getByRole('button', { name: 'Зберегти' })).first().click();
+  await page.waitForLoadState('load');
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(Math.max(0, y2 - 400));
+});
