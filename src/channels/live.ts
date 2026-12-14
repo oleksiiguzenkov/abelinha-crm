@@ -17,6 +17,8 @@ export interface LiveCtx {
   ingest: (channel: string, m: IncomingMessage, backfill: boolean) => void;
   lost: (channel: string, err: string) => void;
   connected: (channel: string) => { backfillFrom: number };
+  /** erase a stored chat that should never have been ingested (a Telegram channel or bot) */
+  forget: (channel: string, externalId: string) => void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +60,22 @@ export function shouldStartChannel(r: { step: string; has_session: number }): bo
   return r.step === 'start' || ((r.step === 'done' || r.step === 'connected') && !!r.has_session);
 }
 
+/** Which Telegram chats belong in the CRM (owner 2026-12-14: «не отличает публичные страницы и контакты реальных людей»):
+ *  private chats with people and groups; never broadcast channels, bots, Telegram's own service account (777000, it sends
+ *  the login codes) or Saved Messages. An unknown entity is left out. */
+export function tgChatKind(e: any, selfId = ''): 'private' | 'group' | 'skip' {
+  if (!e) return 'skip';
+  switch (e.className) {
+    case 'User': { const id = String(e.id ?? ''); return e.bot || e.self || e.support || e.deleted || id === '777000' || id === '42777' || (selfId && id === selfId) ? 'skip' : 'private'; }
+    case 'Chat': case 'ChatForbidden': return 'group';
+    case 'Channel': case 'ChannelForbidden': return e.megagroup ? 'group' : 'skip';
+    default: return 'skip';
+  }
+}
+function tgTitle(e: any): string {
+  return String(e?.title ?? ([e?.firstName, e?.lastName].filter(Boolean).join(' ') || e?.username || ''));
+}
+
 /** Telegram login errors the owner can fix by typing again: the login goes on and asks for that field once more. */
 export const TG_RETRY: Record<string, string> = {
   PHONE_CODE_INVALID: 'code_invalid', PHONE_CODE_EMPTY: 'code_invalid', PHONE_CODE_EXPIRED: 'code_expired',
@@ -96,23 +114,25 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
   const me: any = await client.getMe();
   const selfId = String(me?.id ?? '');
 
-  const map = async (msg: any, title: string): Promise<IncomingMessage | null> => {
+  const map = async (msg: any, chat: any): Promise<IncomingMessage | null> => {
     if (!msg || msg.className !== 'Message') return null;
+    const kind0 = tgChatKind(chat, selfId);
+    if (kind0 === 'skip') return null; // channels, bots, Telegram's service account, Saved Messages: never ingested
     const chatId = String(msg.chatId ?? msg.peerId?.userId ?? '');
-    if (!chatId || chatId === selfId) return null; // Saved Messages are ours, never ingested
+    if (!chatId || chatId === selfId) return null;
     let media: IncomingMessage['media'] = null; let kind: IncomingMessage['mediaKind'] = null;
     if (msg.voice) { kind = 'voice'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
     else if (msg.photo) { kind = 'photo'; try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'jpg' }; } catch { /* ignore */ } }
     return {
-      chatExternalId: chatId, chatTitle: title, isGroup: !!msg.isGroup, externalId: String(msg.id), direction: msg.out ? 'out' : 'in',
+      chatExternalId: chatId, chatTitle: tgTitle(chat), isGroup: kind0 === 'group', externalId: String(msg.id), direction: msg.out ? 'out' : 'in',
       sender: msg.out ? 'Ви' : '', text: String(msg.message ?? ''), sentAt: Number(msg.date) * 1000, mediaKind: kind, media,
       editedAt: msg.editDate ? Number(msg.editDate) * 1000 : null, phone: msg.sender?.phone ?? null, handle: msg.sender?.username ?? null,
     };
   };
-  const titleOf = async (msg: any) => { try { const c: any = await msg.getChat(); return String(c?.title ?? [c?.firstName, c?.lastName].filter(Boolean).join(' ') ?? ''); } catch { return ''; } };
+  const chatOf = async (msg: any) => { try { return await msg.getChat(); } catch { return null; } };
 
   client.addEventHandler(async (ev: any) => {
-    try { const m = await map(ev.message, await titleOf(ev.message)); if (m) ctx.ingest('telegram', m, false); } catch (e) { log('tg_event_error', { err: errCode(e) }); }
+    try { const m = await map(ev.message, await chatOf(ev.message)); if (m) ctx.ingest('telegram', m, false); } catch (e) { log('tg_event_error', { err: errCode(e) }); }
   }, new NewMessage({}));
 
   const { backfillFrom } = ctx.connected('telegram');
@@ -120,10 +140,12 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
     try {
       const dialogs: any[] = await (client as any).getDialogs({ limit: 300 });
       for (const d of dialogs) {
+        // a channel or bot stored before this filter existed is erased like any chat the owner erases
+        if (tgChatKind(d.entity, selfId) === 'skip') { ctx.forget('telegram', String(d.id)); continue; }
         const msgs: any[] = await client.getMessages(d.entity, { limit: 300 } as any);
         for (const msg of msgs) {
           if (Number(msg.date) * 1000 < backfillFrom) break;
-          const m = await map(msg, String(d.title ?? '')); if (m) ctx.ingest('telegram', m, true);
+          const m = await map(msg, d.entity); if (m) ctx.ingest('telegram', m, true);
         }
         await sleep(300);
       }

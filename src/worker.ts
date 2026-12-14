@@ -17,6 +17,7 @@ import { LidlShoppingApi } from './integrations/lidlShopping.ts';
 import { photoPass, plusSearcher, plusPricer } from './domain/productPhotos.ts';
 import { pass } from './pipeline.ts';
 import { pathsFor } from './paths.ts';
+import { eraseChat } from './domain/privacy.ts';
 import { deriveKey } from './lib/crypto.ts';
 import { localDate } from './lib/time.ts';
 import { log, errCode } from './lib/log.ts';
@@ -43,6 +44,10 @@ async function main() {
     ingest: (channel, m, backfill) => { ingest(db, channel, m, { now: now(), backfill, mediaDir: p.mediaDir }); },
     lost: (channel, err) => markChannelLost(db, channel, now(), err),
     connected: (channel) => markChannelConnected(db, channel, now()),
+    forget: (channel, externalId) => {
+      const c = db.prepare('SELECT id FROM chats WHERE channel = ? AND external_id = ? AND erased = 0').get(channel, externalId) as { id: number } | undefined;
+      if (c) { eraseChat(db, c.id, p, now()); log('chat_forgotten', { channel }); }
+    },
   };
 
   // channel sessions: started from the web UI («Підключити») through channel_login rows

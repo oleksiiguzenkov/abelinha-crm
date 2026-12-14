@@ -118,3 +118,18 @@ test('telegram_field_guard_and_exact_password', async () => {
   await w.post('/more/connections/telegram/field', { field: 'code', value: '777' });
   assert.equal(await code, '777');
 });
+
+test('telegram_only_people_and_groups_are_ingested', async () => {
+  const { tgChatKind } = await import('../src/channels/live.ts');
+  assert.equal(tgChatKind({ className: 'User', id: 123, firstName: 'Ana' }), 'private');
+  assert.equal(tgChatKind({ className: 'User', id: 124, bot: true }), 'skip');
+  assert.equal(tgChatKind({ className: 'User', id: 777000 }), 'skip'); // Telegram's login codes
+  assert.equal(tgChatKind({ className: 'User', id: 5, self: true }), 'skip');
+  assert.equal(tgChatKind({ className: 'User', id: 9 }, '9'), 'skip');
+  assert.equal(tgChatKind({ className: 'User', id: 10, deleted: true }), 'skip');
+  assert.equal(tgChatKind({ className: 'Channel', id: 1, broadcast: true }), 'skip'); // a public channel
+  assert.equal(tgChatKind({ className: 'Channel', id: 2, megagroup: true }), 'group');
+  assert.equal(tgChatKind({ className: 'Chat', id: 3 }), 'group');
+  assert.equal(tgChatKind(null), 'skip');
+  assert.equal(tgChatKind({ className: 'Something' }), 'skip');
+});
