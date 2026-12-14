@@ -884,3 +884,24 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .day.today .ocard { background: var(--honey-tint); border-color: var(--honey); box-shadow: inset 4px 0 0 var(--honey); }
 .day.today .ocard .chip.warn { background: #fff; }
 .lidl-it.busy { opacity: .6; cursor: progress; }
+
+/* Закупи on a phone (owner 2026-12-14: «Сделай нормальную мобильную верстку»): tick, photo and name on top, the orders list
+   and the price line («ціна» left, «Є вдома» right) full width below, so the text is not squeezed into a narrow column */
+@media (max-width: 600px) {
+  ul.shop { padding: 2px 12px; }
+  ul.shop > li, ul.shop > li.row:has(> .thumb.md) { display: grid; grid-template-columns: 44px 56px minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 14px 0; }
+  ul.shop > li + li:not(.done) { background: linear-gradient(var(--line-soft), var(--line-soft)) 50% 0 / calc(100% - 28px) 1px no-repeat; }
+  ul.shop > li.done { padding-left: 4px; padding-right: 8px; margin: 2px -4px; }
+  ul.shop > li > form.inline { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+  ul.shop > li > .thumb { grid-column: 2; grid-row: 1 / span 3; width: 56px; height: 56px; border-radius: 14px; }
+  ul.shop .thumb.ini { display: grid; font-size: 14px; }
+  ul.shop > li > .grow { display: contents; }
+  ul.shop > li > .grow > :is(strong, .pt, .sub) { grid-column: 3; }
+  ul.shop > li > .grow > strong { font-size: 17px; line-height: 1.25; }
+  ul.shop > li > .grow > ul.for { grid-column: 2 / -1; margin-top: 8px; }
+  ul.shop > li > .shop-r { grid-column: 2 / -1; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-top: 4px; }
+  ul.shop > li > .shop-r .num { font-size: 17px; font-weight: 700; }
+  ul.shop .shop-r:has(> details.home[open]) { flex: initial; }
+  ul.shop details.home[open] { flex: 1 0 100%; }
+  ul.shop details.home[open] > form { width: 100%; box-sizing: border-box; }
+}
