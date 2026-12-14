@@ -1,7 +1,7 @@
 // Recipes and cakes, product prices (PT receipt names, history), receipts (any shop, online orders), shopping list, ChatGPT import.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
@@ -358,14 +358,32 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.get('/prices/lidl-search', { exposeHeadRoute: false }, async (req, reply) => {
     const r = await lidlSearchByName(db, ctx.ai, plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), String(q(req).q ?? ''), ctx.now());
     if (typeof r === 'string') return reply.code(r === 'failed' ? 502 : 200).send({ error: r, items: [] });
-    return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(c.image)}` })) });
+    // the list shows the 384 px version (a 768 px PNG is ~600 KB; owner 2026-12-14: «где изображения?» while 12 loaded); saving keeps 768
+    const small = (u: string) => u.replace('Resize%3D%28768%29', 'Resize%3D%28384%29');
+    return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(small(c.image))}` })) });
   });
   app.get('/prices/lidl-img', async (req, reply) => {
     let u: URL; try { u = new URL(String(q(req).u ?? '')); } catch { return reply.code(400).send(''); }
     if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return reply.code(400).send('');
+    // a disk cache (media/lidl-cache, newest 400 files): a repeated search shows its pictures at once
+    const dir = path.join(ctx.paths.mediaDir, 'lidl-cache');
+    const key = createHash('sha256').update(u.toString()).digest('hex').slice(0, 32);
+    const send = (bytes: Buffer, ext: string) => reply.header('Content-Type', ext === 'jpg' ? 'image/jpeg' : `image/${ext}`).header('Cache-Control', 'private, max-age=604800').header('X-Content-Type-Options', 'nosniff').send(bytes);
+    for (const ext of ['png', 'jpg', 'webp']) {
+      try { return send(fs.readFileSync(path.join(dir, `${key}.${ext}`)), ext); } catch { /* not cached */ }
+    }
     try {
       const img = await ctx.lidl.image(u.toString(), { lidlPlus: true });
-      return reply.header('Content-Type', img.ext === 'jpg' ? 'image/jpeg' : `image/${img.ext}`).header('Cache-Control', 'private, max-age=86400').header('X-Content-Type-Options', 'nosniff').send(img.bytes);
+      try {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(path.join(dir, `${key}.${img.ext}`), img.bytes, { mode: 0o600 });
+        const files = fs.readdirSync(dir);
+        if (files.length > 400) {
+          files.map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.t - b.t).slice(0, files.length - 400)
+            .forEach((x) => fs.rmSync(path.join(dir, x.f), { force: true }));
+        }
+      } catch (e) { log('lidl_img_cache_failed', { err: errCode(e) }); }
+      return send(img.bytes, img.ext);
     } catch { return reply.code(502).send(''); }
   });
   app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return productForm(reply, p, [], 200, {}, q(req).t); });

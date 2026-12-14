@@ -89,3 +89,20 @@ test('head_does_not_run_the_paid_search_and_cyrillic_answer_is_dropped', async (
   (ai as unknown as { groceryPt: () => Promise<{ pt: string }> }).groceryPt = async () => ({ pt: 'щось' });
   assert.equal(await ptTerm(db, ai, 'щось', NOW), '');
 });
+
+test('image_proxy_caches_on_disk_and_list_uses_small_images', async () => {
+  // owner 2026-12-14 «где изображения?»: 12 × 600 KB through the proxy took seconds; the list asks 384 px and repeats come from disk
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  const j = JSON.parse((await w.get('/prices/lidl-search?q=' + encodeURIComponent('кориця'))).body);
+  assert.match(decodeURIComponent(j.items[0].img), /Resize%3D%28384%29/);
+  assert.match(j.items[0].image, /Resize%3D%28768%29/, 'the saved photo stays 768 px');
+  const before = w.lidlLog.urls.length;
+  const a = await w.app.inject({ method: 'GET', url: j.items[0].img, headers: { cookie: w.cookie } });
+  assert.equal(a.statusCode, 200); assert.equal(a.headers['content-type'], 'image/png');
+  const mid = w.lidlLog.urls.length;
+  assert.equal(mid, before + 1);
+  const b = await w.app.inject({ method: 'GET', url: j.items[0].img, headers: { cookie: w.cookie } });
+  assert.equal(b.statusCode, 200);
+  assert.equal(w.lidlLog.urls.length, mid, 'second time from the disk cache');
+});

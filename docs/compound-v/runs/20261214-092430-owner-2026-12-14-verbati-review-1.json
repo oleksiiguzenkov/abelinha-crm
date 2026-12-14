@@ -1,0 +1,66 @@
+{
+  "snapshot": "4b42ab6eaec091c486547199200efe533a112f85",
+  "summary": "Ship with small follow-ups. The change does what the owner asked: the list uses 384 px images, the saved photo stays 768 px, the disk cache keeps exactly 400 files (probe: 399+1 gives 400 with nothing evicted, 400+1 evicts the oldest), the routes are session-only and only Lidl hosts are allowed, and tiles render in a real browser. Gaps: every daily backup now includes the expendable image cache, the 400-file cap and the error placeholder have no regression checks, and HEAD fills the cache.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login; the new route has no public create or lookup (unauthenticated /prices/lidl-img and /media/lidl-cache/* both 303 to login)",
+    "4",
+    "5 skipped: no new config values or secrets",
+    "6 skipped: no session or auth change",
+    "7 skipped: the cache holds public Lidl product images, not personal data (backup inclusion reported as F1)",
+    "8 skipped: no normaliser or identifier change",
+    "9 skipped: single-owner app with no second user or role; unauthenticated access checked under 2"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "The lidl-cache folder (up to 400 images, each up to 5 MB) goes into every daily encrypted backup, kept 30 days and uploaded off-server",
+      "evidence": "src/jobs/maintenance.ts:71-72: createBackup walks all of DATA_DIR/media and packs every file. The new cache lives at media/lidl-cache (src/web/routes/catalog.ts:369), so each backup now carries the whole cache. Worst case is 400 x MAX_IMAGE_BYTES (5 MB, src/integrations/lidlSite.ts:11), about 2 GB per backup; at about 150 KB per 384 px image it is still about 60 MB per day, times 30 kept backups, plus BACKUP_TARGET uploads. Probe: createBackup on a tree with 401 cache files packed them all.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep backup_bytes_with_cache",
+      "file": "src/jobs/maintenance.ts",
+      "line_start": 71,
+      "line_end": 72,
+      "confidence": 0.85,
+      "recommendation": "Make createBackup skip media/lidl-cache, or move the cache outside media (for example DATA_DIR/cache/lidl), and add a test that a backup does not contain the cache."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "The request's 'newest 400' cache cap has no check; the acceptance test proves only that a second request is a cache hit",
+      "evidence": "tests/lidlSearch.test.ts:93-108 never fills the cache past 400 and never checks which files are evicted. The behaviour itself is correct (probe: 399 prefilled +1 gives 400 with the oldest kept; 400 prefilled +1 gives 400 with the oldest removed). The regression check is what is missing, not the behaviour, so this is kept at medium.",
+      "reproduce": "grep -n '400' tests/lidlSearch.test.ts",
+      "file": "tests/lidlSearch.test.ts",
+      "line_start": 93,
+      "line_end": 108,
+      "confidence": 0.9,
+      "recommendation": "Add a test case that prefills 400 files with old mtimes, requests one new image, and asserts 400 files remain, the oldest is gone and the new one is present."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "The tile row's check (the e2e test still passes) asserts neither the shimmer nor the «Lidl» placeholder on error",
+      "evidence": "e2e/photos.spec.ts:142-161 only checks that the item button is visible and that the pick fills the form. Nothing loads a failing image or checks for .lidl-pic.none or the 'Lidl' text (public/app.js, error handler). The owner's complaint was broken image frames, and the failure path that replaces them is untested. In a manual run the happy path rendered the image (.tmp/shots/lidl-search.png).",
+      "reproduce": "grep -n 'lidl-pic\\|naturalWidth' e2e/*.ts   # no matches",
+      "file": "e2e/photos.spec.ts",
+      "line_start": 142,
+      "line_end": 161,
+      "confidence": 0.85,
+      "recommendation": "In the e2e test, route one /prices/lidl-img request to a 502 and assert that the tile shows 'Lidl' and has no <img>. Assert that the other tile's img has the class 'ok' and naturalWidth > 0."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "HEAD /prices/lidl-img fetches from Lidl and writes to the disk cache; the sibling route /prices/lidl-search disables HEAD",
+      "evidence": "src/web/routes/catalog.ts:365 registers the GET route without { exposeHeadRoute: false } (the sibling at :358 has it). Probe: HEAD returned 200, made 1 Lidl fetch and created the cache file. This only fills an expendable cache behind the session and changes no domain state, so it is not rated at the safe-method floor.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts 2>&1 | grep 'method HEAD'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 365,
+      "line_end": 365,
+      "confidence": 0.9,
+      "recommendation": "Pass { exposeHeadRoute: false } to the /prices/lidl-img route, as /prices/lidl-search does."
+    }
+  ]
+}

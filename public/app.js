@@ -557,8 +557,11 @@
       for (const it of data.items) {
         const li = document.createElement('li');
         const b = document.createElement('button'); b.type = 'button'; b.className = 'lidl-it';
-        b.innerHTML = '<img alt="" loading="lazy"><span class="nm" lang="pt"></span><span class="mt"></span>';
-        b.querySelector('img').src = it.img;
+        b.innerHTML = '<span class="lidl-pic"><img alt=""></span><span class="nm" lang="pt"></span><span class="mt"></span>';
+        const im = b.querySelector('img');
+        im.addEventListener('load', () => im.classList.add('ok'));
+        im.addEventListener('error', () => { const pic = im.parentElement; pic.classList.add('none'); pic.textContent = 'Lidl'; });
+        im.src = it.img;
         b.querySelector('.nm').textContent = it.title;
         b.querySelector('.mt').textContent = [it.pack, it.priceCents != null ? eur(it.priceCents) : ''].filter(Boolean).join(' · ');
         b.addEventListener('click', () => pick(it));
