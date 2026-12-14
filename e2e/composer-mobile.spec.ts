@@ -85,3 +85,32 @@ test('reply field full width on a phone; Ukrainian under it goes stale on edit a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#composer').screenshot({ path: '.tmp/composer-uk-390.png' });
 });
+
+// owner 2026-12-14: «при нажатии кнопки генерации ответа нет никакого лоадера»
+// (the service worker would answer around page.route, so it is off for these)
+test.describe(() => {
+test.use({ serviceWorkers: 'block' });
+test('generating a reply shows a loader and the live refresh never cuts it off', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await incoming(page, { channel: 'whatsapp', chat: 'wa-load', title: 'Load Rita', text: 'Queria um bolo' });
+  await page.goto('/chats');
+  await page.locator('a.chatrow', { hasText: 'Load Rita' }).first().click();
+  // the reload that a new message would cause is what must not happen while the draft is on its way
+  await page.evaluate(() => { (window as any).__reloads = 0; });
+  // the AI takes seconds in real life: hold the draft response 8 s
+  await page.route('**/draft', async (r) => { await new Promise((ok) => setTimeout(ok, 8000)); await r.continue(); });
+  // click and look in one go, before the next page arrives
+  const seen = await page.evaluate(async () => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>('#composer .tones .btn')].find((x) => /Згенерувати відповідь/.test(x.textContent || ''))!;
+    b.click();
+    await new Promise((ok) => setTimeout(ok, 50));
+    const st = document.querySelector('#composer .genstatus');
+    return { text: st?.textContent, role: st?.getAttribute('role'), nav: document.documentElement.dataset.navigating, busy: b.classList.contains('is-busy'),
+      others: [...document.querySelectorAll('#composer .tones .btn')].filter((x) => x !== b).every((x) => x.getAttribute('aria-disabled') === 'true') };
+  });
+  expect(seen).toEqual({ text: 'ШІ пише відповідь…', role: 'status', nav: '1', busy: true, others: true });
+  await expect(page.locator('.draftuk')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.genstatus')).toHaveCount(0);
+});
+});

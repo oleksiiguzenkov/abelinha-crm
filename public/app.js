@@ -26,6 +26,8 @@
         if (!r.ok) return;
         const { s } = await r.json();
         if (!s || s === seen) return;
+        // never while a form is on its way (a reload would cancel «Згенерувати відповідь» mid-way)
+        if (document.documentElement.dataset.navigating) return;
         if (!busy()) { location.reload(); return; }
         if (!note) {
           note = document.createElement('a'); note.href = location.pathname + location.search; note.className = 'btn sm primary livenote';
@@ -573,6 +575,26 @@
       }
     });
   }
+
+  // «Згенерувати відповідь» / «Тепліше» / «Коротше» take a few seconds: say so under the buttons (owner 2026-12-14: «нет никакого лоадера»)
+  const composer = $('#composer');
+  if (composer) composer.addEventListener('submit', (e) => {
+    const b = e.submitter;
+    if (!b || !/\/draft$/.test(b.getAttribute('formaction') || '')) return;
+    setTimeout(() => {
+      if (e.defaultPrevented) return;
+      document.documentElement.dataset.navigating = '1';
+      composer.querySelectorAll('.tones .btn').forEach((x) => { if (x !== b) x.setAttribute('aria-disabled', 'true'); });
+      composer.classList.add('generating');
+      if (!composer.querySelector('.genstatus')) {
+        const st = document.createElement('p'); st.className = 'genstatus'; st.setAttribute('role', 'status');
+        st.textContent = b.value === 'warmer' ? 'ШІ робить відповідь теплішою…' : b.value === 'shorter' ? 'ШІ скорочує відповідь…' : 'ШІ пише відповідь…';
+        composer.querySelector('.tones').after(st);
+      }
+    }, 0);
+  });
+  // back from the browser cache (bfcache): the page is live again
+  addEventListener('pageshow', (ev) => { if (!ev.persisted) return; delete document.documentElement.dataset.navigating; $$('.genstatus').forEach((x) => x.remove()); $$('#composer .tones .btn').forEach((x) => { x.removeAttribute('aria-disabled'); x.classList.remove('is-busy'); x.removeAttribute('aria-busy'); }); $('#composer')?.classList.remove('generating'); if ($('#composer')) delete $('#composer').dataset.sending; });
 
   // The draft's Ukrainian under the reply field: stale after an edit, «Оновити переклад» asks the server again.
   const uk = $('[data-uk-for]');

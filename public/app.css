@@ -992,3 +992,8 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   .composer .write .attach, .composer .write .send { order: 1; }
   .composer .write .send { margin-left: auto; }
 }
+/* «ШІ пише відповідь…» while a draft is generated */
+.composer .genstatus { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 14px; background: var(--honey-tint); color: var(--honey-ink); font-weight: 700; font-size: 14px; }
+.composer .genstatus::before { content: ''; flex: none; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
+.composer.generating .tones .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .composer .genstatus::before { animation-duration: 2.4s; } }
