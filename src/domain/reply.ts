@@ -64,7 +64,8 @@ const WD = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturda
 export function shopFacts(db: DB, now: number) {
   const today = localDate(now);
   const s = getSettings(db);
-  const menu = listCakes(db).map((c) => `${c.name_pt || c.name} — ${eur(c.price_cents)}${c.unit === 'kg' ? '/kg' : '/un'}`);
+  const ordered = new Map((db.prepare("SELECT cake_id AS id, COUNT(*) AS n FROM orders WHERE status != 'cancelled' AND cake_id IS NOT NULL GROUP BY cake_id").all() as { id: number; n: number }[]).map((r) => [r.id, r.n]));
+  const menu = listCakes(db).sort((a, b) => (ordered.get(b.id) ?? 0) - (ordered.get(a.id) ?? 0)).map((c) => `${c.name_pt || c.name} — ${eur(c.price_cents)}${c.unit === 'kg' ? '/kg' : '/un'}`);
   const booked = (db.prepare(`SELECT due_date AS d, SUM(CASE WHEN unit = 'kg' THEN COALESCE(weight_g, 0) ELSE 0 END) AS g, COUNT(*) AS n FROM orders
     WHERE status NOT IN ('cancelled','closed') AND due_date BETWEEN ? AND ? GROUP BY due_date ORDER BY due_date`).all(today, addDays(today, 60)) as { d: string; g: number; n: number }[])
     .map((r) => `${r.d} ${WD[weekday(r.d)]}: ${(r.g / 1000).toFixed(1)} kg, ${r.n} orders`);
