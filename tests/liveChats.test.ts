@@ -114,3 +114,19 @@ test('erase_chat_1_keeps_notifications_of_chat_10', async () => {
   const left = (w.db.prepare("SELECT link FROM notifications WHERE dedupe LIKE 'd/%' ORDER BY link").all() as { link: string }[]).map((r) => r.link);
   assert.deepEqual(left, ['/chats/10', '/chats/15']);
 });
+
+test('order_proposal_under_the_messages_and_in_the_live_stamp', async () => {
+  const { runChat } = await import('../src/domain/proposals.ts');
+  const { AGREE } = await import('./chatkit.ts');
+  const w = await web();
+  const chat = talk(w.db, 'whatsapp', AGREE);
+  const before = JSON.parse((await w.get('/chats/stamp')).body).s;
+  const pid = await runChat(w.db, w.ai, chat, { now: NOW });
+  assert.ok(pid, 'the fake AI proposes an order');
+  const after = JSON.parse((await w.get('/chats/stamp')).body).s;
+  assert.notEqual(after, before, 'a new proposal changes the stamp, so the open chat reloads');
+  const page = (await w.get(`/chats/${chat}`)).body;
+  const iMsgs = page.indexOf('<ol class="msgs"'); const iCard = page.indexOf('ШІ знайшов домовленість'); const iForm = page.indexOf('id="composer"');
+  assert.ok(iCard > 0, 'the card is on the page');
+  assert.ok(iMsgs < iCard && iCard < iForm, 'the proposal card sits between the messages and the reply field');
+});

@@ -43,7 +43,9 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
     const m = db.prepare('SELECT COALESCE(MAX(id), 0) AS i, COALESCE(MAX(edited_at), 0) AS e, COALESCE(MAX(deleted_at), 0) AS d FROM messages').get() as { i: number; e: number; d: number };
     const o = db.prepare("SELECT COALESCE(MAX(id), 0) AS i, COUNT(*) FILTER (WHERE status IN ('pending', 'sending')) AS p, COUNT(*) FILTER (WHERE status = 'failed') AS f FROM outbox").get() as { i: number; p: number; f: number };
     const u = db.prepare('SELECT COALESCE(SUM(unread), 0) AS u FROM chats').get() as { u: number };
-    return `${m.i}.${m.e}.${m.d}.${o.i}.${o.p}.${o.f}.${u.u}`;
+    // a new or answered order proposal refreshes the open chat too
+    const pr = db.prepare("SELECT COALESCE(MAX(id), 0) AS i, COUNT(*) FILTER (WHERE status = 'open') AS n FROM proposals").get() as { i: number; n: number };
+    return `${m.i}.${m.e}.${m.d}.${o.i}.${o.p}.${o.f}.${u.u}.${pr.i}.${pr.n}`;
   };
   const liveMark = () => html`<span hidden data-live="${liveStamp()}"></span>`;
   app.get('/chats/stamp', async (_req, reply) => { reply.header('cache-control', 'no-store'); return reply.send({ s: liveStamp() }); });
@@ -134,8 +136,8 @@ ${st?.status !== 'connected' ? banner('warn', `${channelInfo(c.channel).label} �
 ${igBanner}${c.hidden ? banner('ok', 'Чат прихований: він ніколи не йде в ШІ.') : ''}
 <div class="chat"><nav class="chatlist list" aria-label="Інші чати">${recent.map((x) => html`<a class="chatrow row" href="/chats/${x.id}" ${x.id === c.id ? raw('aria-current="page"') : ''}><span class="avatar" data-channel="${x.channel}" aria-hidden="true">${initials(x.title)}</span><span class="grow"><span class="between"><strong>${x.title}</strong><span class="small muted">${when(x.last_message_at)}</span></span><span class="sub">${(x.last_text ?? '').slice(0, 60)}</span></span>${x.unread && x.id !== c.id ? html`<span class="badge" aria-label="${x.unread} непрочитаних">${x.unread}</span>` : ''}</a>`)}</nav>
 <div class="convo">
-${props.map(propCard)}
 ${msgs.length || pending.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}${pending}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
+${props.map(propCard)}
 <form method="post" action="/chats/${c.id}/send" class="composer" id="composer">${errorSummary(errors)}
 ${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: pick, scroll: true, id: 'f-lang', options: [['auto', html`<span class="auto-long">Як у клієнта (авто)</span><span class="auto-short" aria-hidden="true">Авто</span>${pick === 'auto' && lang ? `\u00a0· ${lang.toUpperCase()}` : ''}`, ''] as [string, Raw, string], ...REPLY_CHIPS.map((k) => [k, k.toUpperCase(), LANGS[k]] as [string, string, string])] })}
 <div class="tones">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal', kind: o.draft ? '' : 'primary' })}
