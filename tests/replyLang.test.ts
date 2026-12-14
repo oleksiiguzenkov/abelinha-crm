@@ -88,11 +88,11 @@ test('draft_uk_translation_rule', async () => {
   const w = await web();
   const pt = talk(w.db, 'whatsapp', [['in', 'Olá, um bolo por favor']], { chat: 'pt' });
   const d = await w.post(`/chats/${pt}/draft`, { tone: 'normal', lang: 'auto', variant: '1' });
-  assert.match(d.body, /Точний переклад · UA<\/span><p>Вітаю! Дякую/);
+  assert.match(d.body, /Що отримає клієнт — українською<\/span><p data-uk-text>Вітаю! Дякую/);
   const uk = talk(w.db, 'whatsapp', [['in', 'Добрий день, хочу торт на суботу']], { chat: 'uk' });
   const u = await w.post(`/chats/${uk}/draft`, { tone: 'normal', lang: 'auto', variant: '1' });
   assert.match(u.body, /Вітаю! Дякую за повідомлення/, 'the draft itself is Ukrainian');
-  assert.doesNotMatch(u.body, /Точний переклад · UA/, 'no translation of a Ukrainian draft');
+  assert.doesNotMatch(u.body, /Що отримає клієнт — українською/, 'no translation of a Ukrainian draft');
 });
 
 test('dictation_any_language', async () => {
@@ -125,4 +125,20 @@ test('reply_draft_gets_menu_prices_and_booked_days', async () => {
   assert.equal(typeof f.prepayPct, 'number');
   // nothing about clients: only cakes, prices and kg per day
   assert.doesNotMatch(JSON.stringify(f), /@|\+351/);
+});
+
+test('edited_draft_back_to_ukrainian', async () => {
+  const w = await web();
+  const c = talk(w.db, 'whatsapp', [['in', 'Olá, um bolo por favor']], { chat: 'uk1' });
+  const d = await w.post(`/chats/${c}/draft`, { tone: 'normal', lang: 'auto', variant: '1' });
+  // the Ukrainian sits under the reply field, after the send button
+  assert.ok(d.body.indexOf('class="iconbtn send"') < d.body.indexOf('class="draftuk"'), 'translation under the field');
+  assert.match(d.body, /Що отримає клієнт — українською/);
+  const r = await w.post(`/chats/${c}/uk`, { text: 'Fica 35 €' });
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body).uk, 'Fica 35 €');
+  assert.equal((await w.post(`/chats/${c}/uk`, { text: 'x'.repeat(4001) })).status, 400);
+  w.db.prepare('UPDATE chats SET hidden = 1 WHERE id = ?').run(c);
+  assert.equal((await w.post(`/chats/${c}/uk`, { text: 'Fica 35 €' })).status, 409, 'a hidden chat never goes to AI');
+  assert.equal((await w.post('/chats/999999/uk', { text: 'a' })).status, 404);
 });

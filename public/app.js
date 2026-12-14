@@ -574,6 +574,27 @@
     });
   }
 
+  // The draft's Ukrainian under the reply field: stale after an edit, «Оновити переклад» asks the server again.
+  const uk = $('[data-uk-for]');
+  const ukField = $('#f-text');
+  if (uk && ukField) {
+    let base = uk.dataset.ukFor || '';
+    const note = uk.querySelector('.uk-stale');
+    const sync = () => { const stale = ukField.value.trim() !== base.trim(); uk.classList.toggle('stale', stale); if (note) note.hidden = !stale; };
+    ukField.addEventListener('input', sync);
+    const go = uk.querySelector('[data-action="retranslate"]');
+    if (go) go.addEventListener('click', async () => {
+      go.disabled = true; const was = go.textContent; go.textContent = 'Перекладаю…';
+      try {
+        const r = await fetch(uk.dataset.ukUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ text: ukField.value }) });
+        const j = await r.json();
+        if (r.ok && typeof j.uk === 'string') { uk.querySelector('[data-uk-text]').textContent = j.uk; base = ukField.value; sync(); }
+        else go.textContent = 'Не вдалося — ще раз';
+      } catch { go.textContent = 'Не вдалося — ще раз'; }
+      finally { go.disabled = false; if (go.textContent === 'Перекладаю…') go.textContent = was; }
+    });
+  }
+
   // Push notifications: explicit button only.
   const pb = $('[data-push-enable]');
   const ps = $('[data-push-state]');

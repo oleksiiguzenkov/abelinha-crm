@@ -978,3 +978,17 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .chatitem .hidebtn .iconbtn { position: relative; color: var(--muted); }
 .chatitem .hidebtn .slash { position: absolute; left: 50%; top: 50%; width: 22px; height: 2px; background: currentColor; transform: translate(-50%, -50%) rotate(-45deg); border-radius: 2px; }
 .chatitem .hidebtn .iconbtn:hover { color: var(--cocoa); }
+/* the Ukrainian of what goes to the client sits right under the reply field; marked stale after an edit */
+.composer .draftuk { margin-top: -2px; }
+.composer .draftuk.stale [data-uk-text] { opacity: .55; text-decoration: line-through; text-decoration-thickness: 1px; }
+.composer .draftuk .uk-stale { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--berry-ink); }
+/* the Ukrainian is part of the write row: on its own line right under the field */
+.composer .write { flex-wrap: wrap; }
+.composer .write .draftuk { order: 2; flex: 1 1 100%; }
+@media (max-width: 767px) {
+  /* the reply field gets the whole width, its Ukrainian under it, then clip and send */
+  .composer .write textarea { order: -1; flex: 1 1 100%; }
+  .composer .write .draftuk { order: 0; }
+  .composer .write .attach, .composer .write .send { order: 1; }
+  .composer .write .send { margin-left: auto; }
+}

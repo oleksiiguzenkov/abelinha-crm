@@ -45,3 +45,31 @@ test('after a draft every composer button fits and reads in full', async ({ page
     if (width === 390) await page.locator('#composer').screenshot({ path: '.tmp/composer-draft-390.png' });
   }
 });
+
+// owner 2026-12-14: «как жена поймет, что здесь написано? и почему инпут такой узкий?»
+test('reply field full width on a phone; Ukrainian under it goes stale on edit and updates', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await incoming(page, { channel: 'whatsapp', chat: 'wa-uk', title: 'Uk Rita', text: 'Queria um Napoleão de 1 kg' });
+  await page.goto('/chats');
+  await page.locator('a.chatrow', { hasText: 'Uk Rita' }).first().click();
+  await page.getByRole('button', { name: /Згенерувати відповідь/ }).click();
+  const field = page.locator('#f-text');
+  const form = (await page.locator('#composer').boundingBox())!;
+  const f = (await field.boundingBox())!;
+  expect(f.width, 'the reply field takes the composer width').toBeGreaterThan(form.width - 40);
+  const uk = page.locator('.draftuk');
+  expect((await uk.boundingBox())!.y).toBeGreaterThan(f.y + f.height - 1);
+  // right under the field: above the send button
+  expect((await uk.boundingBox())!.y).toBeLessThan((await page.locator('#composer .send').boundingBox())!.y);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect((await uk.boundingBox())!.y, 'desktop: under the field too').toBeGreaterThan((await field.boundingBox())!.y + (await field.boundingBox())!.height - 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Оновити переклад' })).toBeHidden();
+  await field.fill('Fica 35 €');
+  await expect(page.getByRole('button', { name: 'Оновити переклад' })).toBeVisible();
+  await page.getByRole('button', { name: 'Оновити переклад' }).click();
+  await expect(uk.locator('[data-uk-text]')).toHaveText('Fica 35 €');
+  await expect(page.getByRole('button', { name: 'Оновити переклад' })).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('#composer').screenshot({ path: '.tmp/composer-uk-390.png' });
+});

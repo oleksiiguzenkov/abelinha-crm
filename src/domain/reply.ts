@@ -72,6 +72,14 @@ export function shopFacts(db: DB, now: number) {
   return { today: `${today} ${WD[weekday(today)]}`, menu, booked, prepayPct: s.prepayPct, packaging: s.packaging.map((p) => `${p.label} ${eur(p.priceCents)}`) };
 }
 
+/** The owner edited the draft: what it now says, in Ukrainian (owner 2026-12-14: «как жена поймет, что здесь написано?»). */
+export async function ukOf(db: DB, ai: AiClient, chatId: number, text: string): Promise<string> {
+  guardChat(db, chatId);
+  const t = text.trim().slice(0, 4000);
+  if (!t) return '';
+  return (await ai.translate(t, 'uk')).text;
+}
+
 /** Dictation (spec 2026-12-12 §4): speech in any language (auto-detected) -> transcript -> the reply language. */
 export async function voiceReply(db: DB, ai: AiClient, chatId: number, audio: Buffer, mime: string, lang?: string) {
   guardChat(db, chatId);

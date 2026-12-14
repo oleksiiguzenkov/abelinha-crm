@@ -6,7 +6,7 @@ import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, icon, channelTag, empty, initials, statusChip, menu, chipRadios, type FieldErr } from '../ui.ts';
 import { chatById, chatMessages, setHidden, otherChats, chatAllowsAi, type Chat } from '../../domain/sync.ts';
 import { openProposals, getProposal, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
-import { draftReply, voiceReply, latestClientLang, replyLangChoice, LANGS } from '../../domain/reply.ts';
+import { draftReply, voiceReply, ukOf, latestClientLang, replyLangChoice, LANGS } from '../../domain/reply.ts';
 
 /** «Мова відповіді» chips: only these (owner 2026-12-14: «оставь только PT EN FR»); «авто» still answers in the client's language. */
 const REPLY_CHIPS = ['pt', 'en', 'fr'] as const;
@@ -138,7 +138,6 @@ ${props.map(propCard)}
 ${msgs.length || pending.length ? html`<ol class="msgs" aria-label="Повідомлення">${bubbles}${pending}</ol>` : empty('Повідомлень ще немає', 'Тут зʼявиться переписка з клієнтом.', undefined, 'chats')}
 <form method="post" action="/chats/${c.id}/send" class="composer" id="composer">${errorSummary(errors)}
 ${chipRadios({ name: 'lang', legend: 'Мова відповіді', selected: pick, scroll: true, id: 'f-lang', options: [['auto', html`<span class="auto-long">Як у клієнта (авто)</span><span class="auto-short" aria-hidden="true">Авто</span>${pick === 'auto' && lang ? `\u00a0· ${lang.toUpperCase()}` : ''}`, ''] as [string, Raw, string], ...REPLY_CHIPS.map((k) => [k, k.toUpperCase(), LANGS[k]] as [string, string, string])] })}
-${o.draft ? html`<div class="draftuk" lang="uk">${o.draft.lang !== 'uk' ? html`<span class="label">Точний переклад · UA</span><p>${o.draft.uk}</p>` : html`<span class="label">Чернетка українською — перекладу не треба</span>`}${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}
 <div class="tones">${button(html`${icon('spark', 16)} Згенерувати відповідь`, { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'normal', kind: o.draft ? '' : 'primary' })}
 <button type="button" class="btn mic dictate" data-action="record" aria-label="Надиктувати відповідь будь-якою мовою" aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button>
 ${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'warmer' })}${button('Коротше', { formaction: `/chats/${c.id}/draft`, name: 'tone', value: 'shorter' })}` : ''}</div>
@@ -146,7 +145,9 @@ ${o.draft ? html`${button('Тепліше', { formaction: `/chats/${c.id}/draft`
 <label class="iconbtn attach" for="f-voice" title="Додати аудіо (будь-якою мовою)" data-voice-file>${icon('clip', 20)}<span class="sr-only">Додати аудіо (будь-якою мовою)</span></label>
 <input class="vh" id="f-voice" type="file" name="audio" accept="audio/*" capture required form="voice-form">
 <label class="sr-only" for="f-text">Відповідь${o.draft ? ` (${LANGS[o.draft.lang] ?? o.draft.lang})` : ''}</label><textarea id="f-text" name="text" rows="1" maxlength="4000" placeholder="Напишіть відповідь або попросіть ШІ" data-ph-short="Відповідь або запит до ШІ|Відповідь" ${errors.some((e) => e.field === 'text') ? raw('aria-invalid="true"') : ''}>${o.text ?? o.draft?.text ?? ''}</textarea>
-<button class="iconbtn send" type="submit" aria-label="Надіслати" title="Надіслати" ${canSend ? '' : raw('disabled aria-disabled="true"')}>${icon('send', 20)}</button></div>
+<button class="iconbtn send" type="submit" aria-label="Надіслати" title="Надіслати" ${canSend ? '' : raw('disabled aria-disabled="true"')}>${icon('send', 20)}</button>
+${o.draft ? html`<div class="draftuk" lang="uk" data-uk-for="${o.draft.text}" data-uk-url="/chats/${c.id}/uk">${o.draft.lang !== 'uk' ? html`<span class="label">Що отримає клієнт — українською</span><p data-uk-text>${o.draft.uk}</p>
+<p class="uk-stale small" hidden>Текст змінено — переклад вище вже не точний. <button type="button" class="btn sm" data-action="retranslate">Оновити переклад</button></p>` : html`<span class="label">Чернетка українською — перекладу не треба</span>`}${o.draft.transcript ? html`<p class="muted small">Ви сказали: «${o.draft.transcript}»</p>` : ''}</div>` : ''}</div>
 <span class="rec-status" data-rec-status role="status" hidden></span>
 ${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'form="voice-form"', cls: 'voice-go', sm: true })}
 <input type="hidden" name="variant" value="${Number(q(req).v ?? 0) + 1}"></form>
@@ -182,6 +183,18 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
       if (e instanceof DomainError) { const f = fieldErrors(e, 'text'); return chatPage(req, reply, id, { errors: f.errors, status: f.status, text: b.text, lang: b.lang }); }
       log('reply_draft_failed', { err: errCode(e) });
       return chatPage(req, reply, id, { errors: [{ field: 'text', message: 'ШІ зараз недоступний — напишіть відповідь самі або спробуйте ще раз.' }], status: 503, text: b.text });
+    }
+  });
+  // the edited draft, back in Ukrainian (JSON for the composer script)
+  app.post('/chats/:id/uk', async (req, reply) => {
+    const id = idParam(req); const t = body(req).text;
+    if (typeof t !== 'string' || t.length > 4000) return reply.code(400).header('cache-control', 'no-store').send({ error: 'bad_text' });
+    try {
+      return reply.header('cache-control', 'no-store').send({ uk: await ukOf(db, ctx.ai, id, t) });
+    } catch (e) {
+      if (e instanceof DomainError) return reply.code(e.status ?? 409).header('cache-control', 'no-store').send({ error: e.code });
+      log('uk_failed', { err: errCode(e) });
+      return reply.code(502).header('cache-control', 'no-store').send({ error: 'ai_failed' });
     }
   });
   app.post('/chats/:id/voice', async (req, reply) => {
