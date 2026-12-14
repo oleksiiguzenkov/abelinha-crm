@@ -182,8 +182,8 @@ test('chat composer', async ({ page }) => {
     await expect(page.locator('.msg', { hasText: 'Perfeito' }).last().locator('.tm')).toHaveText(/\d\d:\d\d/);
     // language is a chip group of radios, not a select; one row of AI tone actions
     await expect(page.locator('#composer select')).toHaveCount(0);
-    // «Як у клієнта (авто)» + 8 languages (spec 2026-12-12 §1)
-    await expect(page.locator('#composer input[type=radio][name=lang]')).toHaveCount(9);
+    // «Як у клієнта (авто)» + PT EN FR (owner 2026-12-14: «оставь только PT EN FR»)
+    await expect(page.locator('#composer input[type=radio][name=lang]')).toHaveCount(4);
     // the dictation mic sits beside «Згенерувати відповідь» (spec 2026-12-12 §4)
     await expect(page.locator('#composer .tones .btn:visible')).toHaveCount(2);
     await expect(page.locator('#composer .tones .btn.mic:visible')).toHaveCount(1);
