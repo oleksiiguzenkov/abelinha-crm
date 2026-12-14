@@ -894,6 +894,11 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .day.today > .label { color: var(--honey-ink); }
 .day.today .ocard { background: var(--honey-tint); border-color: var(--honey); box-shadow: inset 4px 0 0 var(--honey); }
 .day.today .ocard .chip.warn { background: #fff; }
+/* a cake already handed over or closed is greyed out, also on «Сьогодні» (owner 2026-12-14: «выданный заказ должен становиться серым») */
+.ocard.gone, .day.today .ocard.gone { background: #F3F1EE; border-color: #E4E0DA; box-shadow: none; color: var(--muted); }
+.ocard.gone strong { color: var(--sand-ink); }
+.ocard.gone .thumb { filter: grayscale(1); opacity: .55; }
+.ocard.gone .chip { background: #E7E3DD; color: var(--sand-ink); }
 .lidl-it.busy { opacity: .6; cursor: progress; }
 
 /* Закупи on a phone (owner 2026-12-14: «Сделай нормальную мобильную верстку»): tick, photo and name on top, the orders list

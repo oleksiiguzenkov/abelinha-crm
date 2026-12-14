@@ -792,3 +792,28 @@ test('today_orders_are_highlighted_on_home', async () => {
   assert.match(b, new RegExp(`<section class="stack day today" id="d-${TODAY}">`));
   assert.match(b, new RegExp(`<section class="stack day" id="d-${addDays(TODAY, 2)}">`));
 });
+
+test('prepayment_card_goes_once_the_cake_is_ready', async () => {
+  // owner 2026-12-14: «заказ уже отдали, а до сих пор висит сообщение про предоплату»
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const { markPrepaid } = await import('../src/domain/orders.ts');
+  const o = createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  markPrepaid(w.db, o.id, 1000, getOrder(w.db, o.id)!.version, { now: NOW, today: TODAY } as never);
+  const page = async () => (await w.get(`/orders/${o.id}`)).body;
+  assert.match(await page(), /Передоплату отримано/);
+  for (const [st, want] of [['in_work', /Передоплату отримано/], ['ready', /До оплати при видачі/], ['issued', null]] as const) {
+    w.db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(st, o.id);
+    const b = await page();
+    if (want) assert.match(b, want, st); else { assert.doesNotMatch(b, /Передоплату отримано|До оплати при видачі/, st); }
+    if (st !== 'in_work') assert.doesNotMatch(b, /Передоплату отримано/, st);
+  }
+});
+
+test('issued_order_is_grey_on_home', async () => {
+  // owner 2026-12-14: «выданный заказ должен становиться серым»
+  const w = await web(); const { cake } = withNapoleonRecipe(w.db);
+  const o = createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: TODAY, dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  assert.doesNotMatch((await w.get('/')).body, new RegExp(`class="ocard row gone" href="/orders/${o.id}"`));
+  w.db.prepare("UPDATE orders SET status = 'issued' WHERE id = ?").run(o.id);
+  assert.match((await w.get('/')).body, new RegExp(`class="ocard row gone" href="/orders/${o.id}"`));
+});

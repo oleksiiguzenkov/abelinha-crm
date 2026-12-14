@@ -147,7 +147,7 @@ export function orderAmount(o: Order): string {
 export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith?: number } = {}): Raw {
   const client = o.client_id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(o.client_id) as { name: string } | undefined)?.name : null;
   const bits = [orderAmount(o), client ?? 'без клієнта'].filter(Boolean).join(' · ');
-  return html`<a class="ocard row" href="/orders/${o.id}">${cakeThumb(o.cake_photo, o.cake_name)}
+  return html`<a class="ocard row${o.status === 'issued' || o.status === 'closed' ? ' gone' : ''}" href="/orders/${o.id}">${cakeThumb(o.cake_photo, o.cake_name)}
 <span class="grow"><strong>${o.cake_name}</strong>${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
 <span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)}, ` : ''}${o.due_time} · ${bits}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}${o.message_flag ? chip('Нове в чаті', 'warn') : ''}${opts.mergeWith ? html`<span class="chip ok" data-merge-with="${opts.mergeWith}">можна обʼєднати</span>` : ''}</span></span>${raw('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg>')}</a>`;

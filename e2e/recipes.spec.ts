@@ -9,5 +9,4 @@ test('edit recipe', async ({ page }) => {
   await page.getByRole('button', { name: 'Зберегти рецепт' }).click();
   await expect(page).toHaveURL(/t=saved/);
   await expect(page.locator('main')).toContainText('крем дипломат');
-  await expect(page.locator('main')).toContainText('Змінено вручну');
 });

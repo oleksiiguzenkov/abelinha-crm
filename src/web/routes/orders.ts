@@ -242,7 +242,9 @@ ${field({ name: 'balance', label: 'Залишок отримано, €', value:
     const pay = o.status === 'new'
       ? html`<div class="paycard" id="pay"><div class="between"><span class="k">Передоплата ${qt.prepayPct ?? s.prepayPct}% очікується</span><span class="money num">${eur(qt.prepayCents)}</span></div>
 <form method="post" action="/orders/${o.id}/prepaid" class="inlineform">${field({ name: 'amount', label: 'Отримано, €', value: (qt.prepayCents / 100).toFixed(2).replace('.', ','), inputmode: 'decimal' })}<input type="hidden" name="version" value="${o.version}">${button('Записати передоплату', { kind: 'primary' })}</form></div>`
-      : o.prepaid_cents ? html`<div class="paycard ok"><div class="between"><span class="k">Передоплату отримано</span><span class="money num">${eur(o.prepaid_cents)}</span></div></div>` : '';
+      // once the cake is ready the prepayment is old news (owner 2026-12-14): «Готово» shows what to take at hand-over, «Видано»/«Закрито» nothing
+      : o.status === 'ready' ? (qt.priceCents - paid > 0 ? html`<div class="paycard"><div class="between"><span class="k">До оплати при видачі</span><span class="money num">${eur(qt.priceCents - paid)}</span></div></div>` : '')
+      : o.prepaid_cents && (o.status === 'prepaid' || o.status === 'in_work') ? html`<div class="paycard ok"><div class="between"><span class="k">Передоплату отримано</span><span class="money num">${eur(o.prepaid_cents)}</span></div></div>` : '';
     const shareExtra = o.status === 'closed' && bake && bake.mode !== 'single' ? bakeSummary(db, bake, s).extraShares.get(o.id) ?? 0 : 0;
     const ownExtra = o.status === 'closed' && !(bake && bake.mode !== 'single') ? o.extra_cost_cents ?? 0 : 0;
     const body = html`${topbar(o.cake_name, { back: '/orders', sub: html`${statusChip(o.status)} ${o.channel ? channelTag(o.channel) : ''}` })}
