@@ -261,8 +261,23 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     return {
       chatExternalId: jid, chatTitle: titles.get(jid) ?? '', isGroup: chatKind === 'group', externalId: String(m.key.id),
       direction: m.key.fromMe ? 'out' : 'in', sender: m.key.fromMe ? 'Ви' : m.pushName ?? '', text, sentAt: Number(m.messageTimestamp) * 1000,
-      mediaKind: kind, media, phone: jid.endsWith('@s.whatsapp.net') ? '+' + jid.split('@')[0] : null,
+      mediaKind: kind, media, phone: await waPhone(jid, m.key),
     };
+  };
+  // a @lid chat (WhatsApp's hidden id) has no number in its id: the key's alternate id or the LID→number map gives it
+  const pnOf = (x: unknown) => (typeof x === 'string' && x.endsWith('@s.whatsapp.net') ? '+' + x.split('@')[0].split(':')[0] : null);
+  const waPhone = async (jid: string, key?: any): Promise<string | null> => {
+    const direct = pnOf(jid) ?? pnOf(key?.remoteJidAlt) ?? pnOf(key?.senderPn);
+    if (direct || !jid.endsWith('@lid')) return direct;
+    try { return pnOf(await sock?.signalRepository?.lidMapping?.getPNForLID(jid)); } catch { return null; }
+  };
+  /** chats stored before: a nameless @lid chat gets its number */
+  const fillLidNumbers = async () => {
+    const rows = ctx.db.prepare("SELECT id, external_id FROM chats WHERE channel = 'whatsapp' AND erased = 0 AND title = '' AND external_id LIKE '%@lid'").all() as { id: number; external_id: string }[];
+    for (const r of rows) {
+      const phone = await waPhone(r.external_id);
+      if (phone) ctx.db.prepare("UPDATE chats SET phone = COALESCE(phone, ?), title = CASE WHEN title = '' THEN ? ELSE title END WHERE id = ?").run(phone, phone, r.id);
+    }
   };
   let backfillFrom = 0;
   const connect = () => {
@@ -270,7 +285,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     sock.ev.on('creds.update', (c: any) => { Object.assign(state.creds, c); save(); });
     sock.ev.on('connection.update', (u: any) => {
       if (u.qr) setLogin(ctx.db, 'whatsapp', 'qr', ctx.now(), { qr: u.qr });
-      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; }
+      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000); }
       if (u.connection === 'close') {
         const code = u.lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); }
