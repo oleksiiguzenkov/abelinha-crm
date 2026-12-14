@@ -587,7 +587,8 @@
     setTimeout(() => {
       if (e.defaultPrevented) return;
       document.documentElement.dataset.navigating = '1';
-      composer.querySelectorAll('.tones .btn').forEach((x) => { if (x !== b) x.setAttribute('aria-disabled', 'true'); });
+      // the form is already on its way: the other tone buttons are off for real, not only greyed (review F2)
+      composer.querySelectorAll('.tones .btn').forEach((x) => { if (x !== b) { x.setAttribute('aria-disabled', 'true'); x.disabled = true; } });
       composer.classList.add('generating');
       if (!composer.querySelector('.genstatus')) {
         const st = document.createElement('p'); st.className = 'genstatus'; st.setAttribute('role', 'status');
@@ -597,7 +598,7 @@
     }, 0);
   });
   // back from the browser cache (bfcache): the page is live again
-  addEventListener('pageshow', (ev) => { if (!ev.persisted) return; delete document.documentElement.dataset.navigating; $$('.genstatus').forEach((x) => x.remove()); $$('#composer .tones .btn').forEach((x) => { x.removeAttribute('aria-disabled'); x.classList.remove('is-busy'); x.removeAttribute('aria-busy'); }); $('#composer')?.classList.remove('generating'); if ($('#composer')) delete $('#composer').dataset.sending; });
+  addEventListener('pageshow', (ev) => { if (!ev.persisted) return; delete document.documentElement.dataset.navigating; $$('.genstatus').forEach((x) => x.remove()); $$('#composer .tones .btn').forEach((x) => { x.removeAttribute('aria-disabled'); x.disabled = false; x.classList.remove('is-busy'); x.removeAttribute('aria-busy'); }); $('#composer')?.classList.remove('generating'); if ($('#composer')) delete $('#composer').dataset.sending; });
 
   // The draft's Ukrainian under the reply field: stale after an edit, «Оновити переклад» asks the server again.
   const uk = $('[data-uk-for]');

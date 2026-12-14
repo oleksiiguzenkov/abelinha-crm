@@ -107,7 +107,7 @@ test('generating a reply shows a loader and the live refresh never cuts it off',
     await new Promise((ok) => setTimeout(ok, 50));
     const st = document.querySelector('#composer .genstatus');
     return { text: st?.textContent, role: st?.getAttribute('role'), nav: document.documentElement.dataset.navigating, busy: b.classList.contains('is-busy'),
-      others: [...document.querySelectorAll('#composer .tones .btn')].filter((x) => x !== b).every((x) => x.getAttribute('aria-disabled') === 'true') };
+      others: [...document.querySelectorAll<HTMLButtonElement>('#composer .tones .btn')].filter((x) => x !== b).every((x) => x.getAttribute('aria-disabled') === 'true' && x.disabled) };
   });
   expect(seen).toEqual({ text: 'ШІ пише відповідь…', role: 'status', nav: '1', busy: true, others: true });
   await expect(page.locator('.draftuk')).toBeVisible({ timeout: 20_000 });
