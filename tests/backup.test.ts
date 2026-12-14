@@ -92,3 +92,18 @@ test('restore_reapplies_erasure', async () => {
     db.close();
   } finally { fs.rmSync(s.dir, { recursive: true, force: true }); }
 });
+
+test('lidl_search_cache_not_in_backup', async () => {
+  // review 092430 F1: media/lidl-cache holds refetchable Lidl pictures, never backed up
+  const s = setup();
+  try {
+    fs.mkdirSync(path.join(s.mediaDir, 'lidl-cache'), { recursive: true });
+    fs.writeFileSync(path.join(s.mediaDir, 'lidl-cache', 'abc.png'), 'PIC');
+    const file = await createBackup(s.db, s.dataDir, key, NOW);
+    const out = path.join(s.dir, 'restored');
+    restoreBackup(file, out, key);
+    assert.equal(fs.existsSync(path.join(out, 'media', 'lidl-cache')), false);
+    const media = (s.db.prepare('SELECT media_path FROM messages').get() as { media_path: string }).media_path;
+    assert.ok(fs.existsSync(path.join(out, 'media', media)), 'chat media still backed up');
+  } finally { s.db.close(); fs.rmSync(s.dir, { recursive: true, force: true }); }
+});

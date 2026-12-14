@@ -164,3 +164,16 @@ test('new product: Ukrainian name + space lists Lidl products; a pick fills the 
   await expect(page.locator('#photo')).toContainText('Фото з Lidl Plus');
   await expect(page.getByText('Kania Canela em Pau').first()).toBeVisible();
 });
+
+test('new product search: a picture Lidl never delivers shows a «Lidl» tile; «12Stk.» fills 12 pieces', async ({ page }) => {
+  // owner 2026-12-14 «где изображения?» (Desktop/1.png): no broken frames; eggs come as «12Stk.»
+  await page.goto('/prices/new');
+  await page.getByLabel('Назва українською').pressSequentially('яйця ');
+  const item = page.getByRole('button', { name: /Ovos L de Galinhas/ });
+  await expect(item).toBeVisible();
+  await expect(item.locator('.lidl-pic.none')).toHaveText('Lidl');
+  await item.click();
+  await expect(page.getByLabel('Одиниця')).toHaveValue('pcs');
+  await expect(page.getByLabel('Упаковка')).toHaveValue('12');
+  await expect(page.getByLabel('Ціна упаковки, €')).toHaveValue('3,19');
+});

@@ -1,0 +1,17 @@
+{
+  "snapshot": "a7c1f87a61e07464061e1b43a9fe4fc1053f4bf5",
+  "summary": "Ship. Every request item is met: backups skip media/lidl-cache and still carry chat media; the 400-file cap holds at 399+1 (nothing removed) and at 400+1 (the oldest removed); HEAD, OPTIONS and unknown verbs on /prices/lidl-img and /prices/lidl-search fetch and cache nothing; the «Lidl» tile and «12Stk.» filling 12 pcs pass in a real browser (e2e/photos.spec.ts, 7/7). No material findings.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login with no public create or lookup on the changed routes; no-session GET/HEAD checked under 2 (303/401)",
+    "4",
+    "5 skipped: no config, secret or startup change in this diff",
+    "6 skipped: login and session code untouched",
+    "7 skipped: no personal data added; the cache holds public catalogue pictures, now kept out of backups (probe 0/acceptance row 1)",
+    "8",
+    "9 skipped: single owner, no roles or other users"
+  ],
+  "findings": []
+}

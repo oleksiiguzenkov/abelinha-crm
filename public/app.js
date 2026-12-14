@@ -514,7 +514,7 @@
     const eur = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
     /** «250g» → g 250, «1kg» → g 1000, «4x200ml» → ml 800, «1.5l» → ml 1500, «10 un» → pcs 10. */
     const packOf = (s) => {
-      const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid)\.?$/i.exec(String(s || '').trim());
+      const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid|stk|pcs|pc)\.?$/i.exec(String(s || '').trim());
       if (!m) return null;
       const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));
       const u = m[3].toLowerCase();

@@ -362,7 +362,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
     const small = (u: string) => u.replace('Resize%3D%28768%29', 'Resize%3D%28384%29');
     return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(small(c.image))}` })) });
   });
-  app.get('/prices/lidl-img', async (req, reply) => {
+  app.get('/prices/lidl-img', { exposeHeadRoute: false }, async (req, reply) => {
     let u: URL; try { u = new URL(String(q(req).u ?? '')); } catch { return reply.code(400).send(''); }
     if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return reply.code(400).send('');
     // a disk cache (media/lidl-cache, newest 400 files): a repeated search shows its pictures at once

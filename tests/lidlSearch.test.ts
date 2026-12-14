@@ -106,3 +106,18 @@ test('image_proxy_caches_on_disk_and_list_uses_small_images', async () => {
   assert.equal(b.statusCode, 200);
   assert.equal(w.lidlLog.urls.length, mid, 'second time from the disk cache');
 });
+
+test('image_cache_keeps_newest_400_and_head_does_not_fetch', async () => {
+  const fs = await import('node:fs'); const path = await import('node:path');
+  const w = await web();
+  const dir = path.join(w.mediaDir, 'lidl-cache'); fs.mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < 400; i++) { const f = path.join(dir, `old${i}.png`); fs.writeFileSync(f, 'x'); fs.utimesSync(f, new Date(NOW - 1e6 + i), new Date(NOW - 1e6 + i)); }
+  const u = '/prices/lidl-img?u=' + encodeURIComponent('https://mam.cdn.schwarz/m/new_m.png');
+  const h = await w.app.inject({ method: 'HEAD', url: u, headers: { cookie: w.cookie } });
+  assert.notEqual(h.statusCode, 200, 'HEAD is not served');
+  assert.equal(fs.readdirSync(dir).length, 400, 'HEAD fetched nothing');
+  assert.equal((await w.app.inject({ method: 'GET', url: u, headers: { cookie: w.cookie } })).statusCode, 200);
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 400);
+  assert.ok(!files.includes('old0.png'), 'the oldest went'); assert.ok(files.includes('old399.png'));
+});

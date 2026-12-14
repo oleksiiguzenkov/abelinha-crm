@@ -69,7 +69,8 @@ export async function createBackup(db: DB, dataDir: string, key: Buffer, now: nu
   const files = [{ name: 'db.sqlite', data: fs.readFileSync(tmp) }];
   fs.rmSync(tmp, { force: true });
   const media = path.join(dataDir, 'media');
-  for (const f of walk(media)) files.push({ name: `media/${f}`, data: fs.readFileSync(path.join(media, f)) });
+  // lidl-cache: the «Новий продукт» search pictures, refetched on demand — never in a backup (review 092430 F1)
+  for (const f of walk(media).filter((x) => !x.startsWith('lidl-cache'))) files.push({ name: `media/${f}`, data: fs.readFileSync(path.join(media, f)) });
   const out = path.join(dir, backupName(localDate(now)));
   fs.writeFileSync(out, encryptBuf(pack(files), key), { mode: 0o600 });
   fs.chmodSync(out, 0o600);
