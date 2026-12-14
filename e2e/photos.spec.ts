@@ -282,3 +282,22 @@ test('«Ціни продуктів»: no match among your products leaves no em
   await expect(page.locator('form[data-bulk]')).toBeVisible();
   await expect(page.locator('.mine-none')).toBeHidden();
 });
+
+test('«Знайти в інтернеті»: a product not in Lidl fills the form from a shop, with its photo (owner 2026-12-14)', async ({ page }) => {
+  await page.goto('/prices/new');
+  await expect(page.locator('[data-web-find]')).toBeVisible();
+  await page.locator('#f-name').fill('білий шоколад callebaut 2,5 кг');
+  await page.getByRole('button', { name: 'Знайти в інтернеті' }).click();
+  await expect(page.locator('[data-web-status]')).toContainText('Перевірте форму');
+  await expect(page.locator('#f-name')).toHaveValue('Білий шоколад Callebaut W2');
+  await expect(page.locator('#f-unit')).toHaveValue('g');
+  await expect(page.locator('#f-pack')).toHaveValue('2500');
+  await expect(page.locator('#f-price')).toHaveValue('51,95');
+  await expect(page.locator('#f-store')).toHaveValue('Partyval');
+  await expect(page.locator('.web-chosen img')).toBeVisible();
+  await expect(page.locator('.web-chosen .meta')).toContainText('Partyval · 2,5 кг · 51,95 €');
+  await page.screenshot({ path: '.tmp/shots/web-find.png' });
+  await page.getByRole('button', { name: 'Зберегти' }).click();
+  await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
+  await expect(page.locator('#photo')).toContainText('Своє фото');
+});

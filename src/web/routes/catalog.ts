@@ -19,7 +19,8 @@ import {
 import { periodRange, shoppingList, setMark, setHome, ALL_TO, ALL_HOME, PERIODS, type ShopList } from '../../domain/shopping.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
-import { sniff, IMAGE_OR_PDF, MIME } from '../security.ts';
+import { sniff, IMAGE_OR_PDF, MIME, AUDIO } from '../security.ts';
+import { productPhoto } from '../../integrations/webShop.ts';
 import { fmtNeed } from '../views/orders.ts';
 import { eur, parseEur, num } from '../../lib/money.ts';
 import { localDate, ukDayShort, isValidDate } from '../../lib/time.ts';
@@ -346,7 +347,10 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
-${p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`}
+${p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
+<div class="webfind" data-web-find hidden><p class="small muted">Немає в Lidl? Надиктуйте або напишіть, що шукати (марка, вага), — знайду в португальських інтернет-магазинах і заповню форму.</p>
+<div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
+<p class="small" data-web-status role="status" aria-live="polite"></p><div data-web-card></div></div>`}
 <div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}</div>
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
@@ -392,6 +396,51 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
     const small = (u: string) => u.replace('Resize%3D%28768%29', 'Resize%3D%28384%29');
     return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(small(c.image))}` })) });
   });
+  // ---------- «Знайти в інтернеті» (owner 2026-12-14: «надиктовал параметры и получил заполненную форму»; model: gpt-6-luna)
+  // the owner's words (typed, or a voice note transcribed) → the AI's web search → one shop product; its photo waits in
+  // media/lidl-cache (out of backups) as web-<uuid>.<ext> until the form is saved
+  const WEB_PICK = /^web-[0-9a-f-]{36}\.(png|jpg|webp)$/;
+  const webPickPath = (f: string) => WEB_PICK.test(f) ? path.join(ctx.paths.mediaDir, 'lidl-cache', f) : null;
+  app.post('/prices/web-find', async (req, reply) => {
+    let query = ''; let transcript = '';
+    if (req.isMultipart()) {
+      const up = await readUpload(req, 10 * 1024 * 1024);
+      if ('error' in up) return reply.code(up.error).send({ error: up.error === 413 ? 'Запис задовгий — до 10 МБ' : 'Не вдалося прочитати запис' });
+      const kind = sniff(up.buf);
+      if (!up.buf.length || !kind || !AUDIO.includes(kind)) return reply.code(415).send({ error: 'Запишіть голос ще раз' });
+      try { transcript = (await ctx.ai.transcribe(up.buf, MIME[kind])).text.trim(); }
+      catch (e) { log('web_find_stt_failed', { err: errCode(e) }); return reply.code(503).send({ error: 'Не вдалося розпізнати голос — спробуйте ще раз або напишіть' }); }
+      query = transcript;
+    } else query = String(body(req).q ?? '');
+    query = query.replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (query.length < 3) return reply.code(400).send({ error: 'Скажіть або напишіть, що шукати', transcript });
+    let r;
+    try { r = await ctx.ai.webProduct(query); }
+    catch (e) { log('web_find_failed', { err: errCode(e) }); return reply.code(503).send({ error: 'Пошук в інтернеті не вдався — спробуйте ще раз', transcript }); }
+    if (!r.found || !r.nameUk.trim()) return reply.send({ found: false, transcript, note: r.note || 'Не знайшов такого товару в португальських магазинах' });
+    const okUrl = (u: string) => { try { const x = new URL(u); return x.protocol === 'https:' ? x.toString() : ''; } catch { return ''; } };
+    const productUrl = okUrl(r.productUrl);
+    let pick = '';
+    try {
+      const img = await productPhoto(productUrl, okUrl(r.imageUrl), { ...(ctx.web ?? {}), more: r.photoPages.map(okUrl).filter(Boolean) });
+      if (img) {
+        const dir = path.join(ctx.paths.mediaDir, 'lidl-cache');
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        pick = `web-${randomUUID()}.${img.ext}`;
+        fs.writeFileSync(path.join(dir, pick), img.bytes, { mode: 0o600 });
+      }
+    } catch (e) { log('web_find_photo_failed', { err: errCode(e) }); }
+    const pack = r.packQty && r.packQty > 0 && r.packQty <= 1_000_000 ? Math.round(r.packQty * 100) / 100 : null;
+    const price = r.priceEur && r.priceEur > 0 && r.priceEur < 10000 ? Math.round(r.priceEur * 100) : null;
+    return reply.send({ found: true, transcript, name: r.nameUk.trim().slice(0, 120), namePt: r.namePt.trim().slice(0, 120), unit: r.unit, pack, priceCents: price,
+      store: r.store.trim().slice(0, 40), url: productUrl, note: r.note.trim().slice(0, 300), pick });
+  });
+  app.get('/prices/web-pick/:file', { exposeHeadRoute: false }, async (req, reply) => {
+    const f = webPickPath(String((req.params as { file: string }).file));
+    if (!f) return reply.code(404).send('');
+    try { const b = fs.readFileSync(f); const ext = path.extname(f).slice(1); return reply.header('Content-Type', ext === 'jpg' ? 'image/jpeg' : `image/${ext}`).header('Cache-Control', 'private, max-age=86400').header('X-Content-Type-Options', 'nosniff').send(b); }
+    catch { return reply.code(404).send(''); }
+  });
   app.get('/prices/lidl-img', { exposeHeadRoute: false }, async (req, reply) => {
     let u: URL; try { u = new URL(String(q(req).u ?? '')); } catch { return reply.code(400).send(''); }
     if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return reply.code(400).send('');
@@ -425,6 +474,14 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
       const id = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
       const pick = plusPick(b);
       if (pick) await adoptPlusCandidate(photoDeps(), id, pick);
+      // «Знайти в інтернеті»: the shop's photo becomes the product's own photo, the shop's title its name there
+      const wp = !pick && b.web_pick ? webPickPath(b.web_pick) : null;
+      if (wp) {
+        try { await saveOwnPhoto(photoDeps(), id, fs.readFileSync(wp)); fs.rmSync(wp, { force: true }); }
+        catch (e) { log('web_pick_photo_failed', { err: errCode(e) }); }
+      }
+      const wpt = String(b.web_pt ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!pick && wpt) db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING').run(id, x.store, wpt);
       return see(reply, `/prices/${id}?t=added`);
     } catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, null, f.errors, f.status, b); }
   });

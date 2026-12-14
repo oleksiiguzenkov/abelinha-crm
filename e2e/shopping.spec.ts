@@ -76,10 +76,15 @@ test('a tick saves in place and the page does not jump (owner 2026-12-14: «ст
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto('/shopping?period=week');
   const row = () => page.locator('.shop > li', { hasText: 'Яйця L' });
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
   await row().scrollIntoViewIfNeeded();
-  await page.evaluate(() => scrollBy(0, 150));
+  // the row 120 px below the top, its tick fully on screen (Playwright would scroll a half-hidden button itself)
+  const rowTop = (await row().boundingBox())!.y;
+  await page.evaluate((d) => scrollBy(0, d), rowTop - 120);
   const y = await page.evaluate(() => scrollY);
   expect(y).toBeGreaterThan(100);
+  const top = async () => (await row().boundingBox())!.y;
+  const top0 = await top();
   const was = (await row().getAttribute('class'))!.includes('done');
   let navigated = false; page.on('framenavigated', () => { navigated = true; });
   const saved = page.waitForResponse((r) => r.url().includes('/shopping/'));
@@ -87,7 +92,7 @@ test('a tick saves in place and the page does not jump (owner 2026-12-14: «ст
   await expect(row()).toHaveClass(was ? /^(?!.*done)/ : /done/);
   await saved;
   expect(navigated).toBe(false);
-  expect(Math.abs(await page.evaluate(() => scrollY) - y)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await top()) - top0)).toBeLessThanOrEqual(2); // the row stays where it was on screen
   await page.reload();
   await expect(row()).toHaveClass(was ? /^(?!.*done)/ : /done/);
   // back as it was; «Є вдома» saves with a reload and comes back to the same place

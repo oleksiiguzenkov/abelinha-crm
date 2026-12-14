@@ -40,6 +40,8 @@ export interface AppDeps {
   /** Lidl Plus shopping-list transport; tests and fakes mode pass the fake server (lidlShoppingFake.ts) */
   lidlPlusFetch?: typeof fetch;
   lidlPlusClock?: Clock;
+  /** web shops for «Знайти в інтернеті» (product page + photo); tests and fakes mode pass fakeWebShop */
+  web?: { fetchFn?: typeof fetch; resolve?: import('../integrations/webShop.ts').Resolve };
 }
 export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean; lidl: LidlSite; lidlPlus: () => LidlShoppingApi }
 

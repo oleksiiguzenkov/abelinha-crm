@@ -689,6 +689,7 @@
     const eur = eurOf;
     const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); } };
     const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'].forEach((n) => { hid(n).value = ''; }); };
+    const clearWeb = () => { ['web_pick', 'web_pt'].forEach((n) => { if (hid(n)) hid(n).value = ''; }); const c = $('[data-web-card]'); if (c) c.innerHTML = ''; };
     const status = (text, cls = '') => lidlStatus(lidlBox, text, cls);
     const showChosen = (it) => {
       lidlBox.innerHTML = '';
@@ -701,6 +702,7 @@
       lidlBox.append(card);
     };
     const pick = (it) => {
+      clearWeb();
       hid('plus_id').value = it.id; hid('plus_q').value = lastQ; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || '';
       const pk = packOf(it.pack);
       if (pk) { set('f-unit', pk.unit); set('f-pack', String(Math.round(pk.qty * 100) / 100).replace('.', ',')); }
@@ -727,6 +729,80 @@
     // opened from the «Ціни продуктів» search with ?name=: search at once
     if (lidlName.value.trim() && !hid('plus_id').value) search(true);
     if (hid('plus_id').value) showChosen({ id: hid('plus_id').value, title: hid('plus_title').value, image: hid('plus_image').value, img: '/prices/lidl-img?u=' + encodeURIComponent(hid('plus_image').value), pack: hid('plus_pack').value, priceCents: null });
+
+    // «Знайти в інтернеті»: what is not in Lidl, by voice or by the typed name → a shop product fills the form (owner 2026-12-14)
+    const web = $('[data-web-find]');
+    if (web) {
+      web.hidden = false;
+      const wst = $('[data-web-status]', web); const wcard = $('[data-web-card]', web);
+      const textBtn = $('[data-web-text]', web); const mic = $('[data-web-mic]', web);
+      let busy = false;
+      const say = (t, cls = '') => { wst.textContent = t; wst.className = 'small ' + cls; };
+      const apply = (d) => {
+        clearPick(); lidlBox.innerHTML = '';
+        lidlName.value = d.name; lastQ = d.name;
+        if (d.unit) set('f-unit', d.unit);
+        if (d.pack != null) set('f-pack', String(d.pack).replace('.', ','));
+        set('f-price', d.priceCents != null ? (d.priceCents / 100).toFixed(2).replace('.', ',') : '');
+        if (d.store) set('f-store', d.store);
+        hid('web_pick').value = d.pick || ''; hid('web_pt').value = d.namePt || '';
+        wcard.innerHTML = '';
+        const card = document.createElement('div'); card.className = 'lidl-chosen web-chosen';
+        card.innerHTML = '<span class="pic"></span><span class="grow"><strong lang="pt"></strong><span class="small muted meta"></span><span class="small note"></span><a class="small src" target="_blank" rel="noopener noreferrer">Сторінка магазину</a></span>';
+        const pic = card.querySelector('.pic');
+        if (d.pick) { const im = document.createElement('img'); im.alt = ''; im.src = '/prices/web-pick/' + d.pick; im.dataset.zoom = d.namePt || d.name; pic.append(im); }
+        else { pic.textContent = 'без фото'; pic.classList.add('none'); }
+        card.querySelector('strong').textContent = d.namePt || d.name;
+        card.querySelector('.meta').textContent = [d.store, d.pack != null ? fmtPack(d.pack, d.unit) : '', d.priceCents != null ? eurOf(d.priceCents) : 'ціну не знайшов'].filter(Boolean).join(' · ');
+        card.querySelector('.note').textContent = d.note || '';
+        const a = card.querySelector('.src'); if (d.url) a.href = d.url; else a.remove();
+        wcard.append(card);
+        say((d.transcript ? `Ви сказали: «${d.transcript}». ` : '') + 'Перевірте форму й натисніть «Зберегти».', 'ok');
+        lidlName.focus();
+      };
+      const fmtPack = (q, u) => u === 'g' && q >= 1000 ? `${String(q / 1000).replace('.', ',')} кг` : u === 'ml' && q >= 1000 ? `${String(q / 1000).replace('.', ',')} л` : `${String(q).replace('.', ',')} ${u === 'g' ? 'г' : u === 'ml' ? 'мл' : 'шт'}`;
+      const find = async (bodyOf) => {
+        if (busy) return; busy = true; textBtn.disabled = true; textBtn.classList.add('is-busy');
+        say('Шукаю в португальських інтернет-магазинах… це може зайняти до хвилини.');
+        try {
+          const r = await fetch('/prices/web-find', { method: 'POST', credentials: 'same-origin', headers: bodyOf instanceof FormData ? { accept: 'application/json' } : { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: bodyOf });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) return say((d.transcript ? `Ви сказали: «${d.transcript}». ` : '') + (d.error || 'Пошук не вдався — спробуйте ще раз'), 'err');
+          if (!d.found) return say((d.transcript ? `Ви сказали: «${d.transcript}». ` : '') + (d.note || 'Не знайшов — уточніть марку чи вагу'), 'err');
+          apply(d);
+        } catch { say('Немає звʼязку — спробуйте ще раз', 'err'); }
+        finally { busy = false; textBtn.disabled = false; textBtn.classList.remove('is-busy'); }
+      };
+      textBtn.addEventListener('click', () => {
+        const q = lidlName.value.replace(/\s+/g, ' ').trim();
+        if (q.length < 3) { say('Напишіть у полі «Назва», що шукати: марку, вид, вагу — або надиктуйте.', 'err'); lidlName.focus(); return; }
+        find(new URLSearchParams({ q }));
+      });
+      if (window.MediaRecorder && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        mic.hidden = false;
+        let rec = null; let chunks = []; let timer = 0; let t0 = 0;
+        const lbl = mic.querySelector('.lbl');
+        const tick = () => say(`Слухаю… 0:${String(Math.round((Date.now() - t0) / 1000)).padStart(2, '0')} — натисніть «Готово», коли закінчите`);
+        mic.addEventListener('click', async () => {
+          if (rec && rec.state === 'recording') { rec.stop(); return; }
+          if (busy) return;
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            rec = new MediaRecorder(stream); chunks = [];
+            rec.ondataavailable = (ev) => chunks.push(ev.data);
+            rec.onstop = () => {
+              stream.getTracks().forEach((x) => x.stop()); clearInterval(timer);
+              mic.setAttribute('aria-pressed', 'false'); lbl.textContent = 'Надиктувати';
+              const fd = new FormData();
+              fd.append('audio', new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), 'voice.' + ((rec.mimeType || '').includes('mp4') ? 'm4a' : 'webm'));
+              find(fd);
+            };
+            rec.start(); t0 = Date.now(); tick(); timer = setInterval(tick, 1000);
+            mic.setAttribute('aria-pressed', 'true'); lbl.textContent = 'Готово';
+          } catch { mic.hidden = true; say('Мікрофон недоступний — напишіть у полі «Назва» й натисніть «Знайти в інтернеті».', 'err'); }
+        });
+      }
+    }
   }
   // «Закупи» «Є вдома»: one panel open at a time; a click elsewhere or Esc closes it, so it never hides the rows below
   const homes = [...document.querySelectorAll('ul.shop details.home')];

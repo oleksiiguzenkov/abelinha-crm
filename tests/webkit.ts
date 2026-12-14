@@ -12,7 +12,8 @@ import { markChannelConnected } from '../src/domain/sync.ts';
 import { setupAccount } from '../src/web/auth.ts';
 import { processOutbox } from '../src/domain/outbox.ts';
 import { LidlSite } from '../src/integrations/lidlSite.ts';
-import { fixtureFetch, type FixtureLog } from '../src/integrations/lidlFixtures.ts';
+import { fixtureFetch, TINY_PNG, type FixtureLog } from '../src/integrations/lidlFixtures.ts';
+import { fakeWebShop } from '../src/integrations/webShop.ts';
 import type { DB } from '../src/db/index.ts';
 import { fakeLidlShopping, type FakeLidlState } from '../src/integrations/lidlShoppingFake.ts';
 import { JevHttp } from '../src/ai/jev.ts';
@@ -51,10 +52,11 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
   const lidl = new LidlSite(db, o.lidlFetch ?? fixtureFetch(lidlLog), { now, sleep: async () => {} });
   const mediaDir = path.join(dir, 'media');
   const lidlPlus = fakeLidlShopping();
+  const webShop = fakeWebShop(TINY_PNG);
   const fj = o.jev ? fakeJev() : null;
   const jev = fj ? new JevHttp(db, fj.state.key, now, fj.fetch) : null;
   const app = await buildApp({ db, cfg, ai, jev, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
-    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} } });
+    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} }, web: webShop });
   await app.ready();
   const w: Web = {
     db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, jev: fj?.state ?? null,

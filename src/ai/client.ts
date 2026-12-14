@@ -34,6 +34,12 @@ export const TranslateInOut = z.object({ lang: z.string(), ukOrRu: z.boolean(), 
 export type TranslateInT = z.infer<typeof TranslateInOut>;
 /** A grocery name typed in Ukrainian or Russian → the Portuguese shelf term for a supermarket search. */
 export const GroceryPtOut = z.object({ pt: z.string() });
+/** A product found on the web (owner 2026-12-14: «надиктовал параметры — получил заполненную форму»): found = false when nothing sure. */
+export const WebProductOut = z.object({
+  found: z.boolean(), nameUk: z.string(), namePt: z.string(), unit: z.enum(['g', 'ml', 'pcs']), packQty: z.number().nullable(),
+  priceEur: z.number().nullable(), store: z.string(), productUrl: z.string(), imageUrl: z.string(), photoPages: z.array(z.string()), note: z.string(),
+});
+export type WebProductT = z.infer<typeof WebProductOut>;
 
 export const ReceiptOut = z.object({
   store: z.string(),
@@ -72,6 +78,8 @@ export interface AiClient {
   receipt(file: Buffer, mime: string, products: { id: number; name: string }[]): Promise<ReceiptT>;
   recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT>;
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
+  /** The owner's description (typed or dictated) → one product from a Portuguese online shop, with the web search tool. */
+  webProduct(query: string): Promise<WebProductT>;
 }
 
 
@@ -137,6 +145,12 @@ export class FakeAi implements AiClient {
     const t = text.trim().toLowerCase();
     const dict: Record<string, string> = { 'кориця': 'canela', 'корица': 'canela', 'дріжджі': 'fermento', 'дрожжи': 'fermento', 'масло': 'manteiga', 'цукор': 'açúcar', 'сахар': 'açúcar', 'борошно': 'farinha', 'мука': 'farinha', 'яйця': 'ovos', 'яйца': 'ovos', 'желатин': 'gelatina' };
     return { pt: dict[t] ?? t };
+  }
+  async webProduct(query: string): Promise<WebProductT> {
+    this.use('websearch', query);
+    if (!/callebaut|шоколад/i.test(query)) return { found: false, nameUk: '', namePt: '', unit: 'g', packQty: null, priceEur: null, store: '', productUrl: '', imageUrl: '', photoPages: [], note: 'Не знайдено' };
+    return { found: true, nameUk: 'Білий шоколад Callebaut W2', namePt: 'Chocolate Branco Callebaut W2 2,5kg', unit: 'g', packQty: 2500, priceEur: 51.95, store: 'Partyval',
+      productUrl: 'https://shop.example.pt/w2', imageUrl: 'https://shop.example.pt/w2.png', photoPages: ['https://brand.example.com/w2'], note: 'Партія 2,5 кг, у наявності' };
   }
   async translateIn(text: string): Promise<TranslateInT> {
     this.use('translate', text);

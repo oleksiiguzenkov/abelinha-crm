@@ -31,6 +31,7 @@ async function main() {
   let lidlPlusFetch: typeof fetch | undefined;
   let lidlPlusClock: import('./integrations/lidlSite.ts').Clock | undefined;
   let lidlPlusState: import('./integrations/lidlShoppingFake.ts').FakeLidlState | undefined;
+  let web: { fetchFn?: typeof fetch; resolve?: import('./integrations/webShop.ts').Resolve } | undefined;
   if (cfg.fakes) {
     // Lidl Plus is never contacted in fakes mode: an in-process fake shopping-list server answers
     const { fakeLidlShopping } = await import('./integrations/lidlShoppingFake.ts');
@@ -52,11 +53,14 @@ async function main() {
     const { fixtureFetch } = await import('./integrations/lidlFixtures.ts');
     const { photoPass } = await import('./domain/productPhotos.ts');
     const site = new LidlSite(db, fixtureFetch());
+    const { fakeWebShop } = await import('./integrations/webShop.ts');
+    const { TINY_PNG } = await import('./integrations/lidlFixtures.ts');
+    web = fakeWebShop(TINY_PNG);
     lidl = site;
     let busy = false;
     setInterval(() => { if (busy) return; busy = true; void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now }).finally(() => { busy = false; }); }, 3000).unref();
   }
-  const app = await buildApp({ db, cfg, ai, jev, paths: p, now, onQueued, lidl, lidlPlusFetch, lidlPlusClock });
+  const app = await buildApp({ db, cfg, ai, jev, paths: p, now, onQueued, lidl, lidlPlusFetch, lidlPlusClock, web });
   if (cfg.fakes) {
     const { registerTestHooks } = await import('./demo.ts');
     registerTestHooks(app, db, ai, now, p.mediaDir, lidlPlusState, jev);

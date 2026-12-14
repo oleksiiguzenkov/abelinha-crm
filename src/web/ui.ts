@@ -17,6 +17,7 @@ const ICONS: Record<string, string> = {
   spark: P('M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z') + P('M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z'),
   plus: P('M12 5v14M5 12h14'),
   chev: P('m9 6 6 6-6 6'),
+  search: '<circle cx="11" cy="11" r="6.5"></circle>' + P('m16 16 4.5 4.5'),
   back: P('m15 6-6 6 6 6'),
   scale: P('M5 20h14l-2-11H7Z') + '<circle cx="12" cy="6" r="2.2"></circle>',
   card: '<rect x="3" y="6" width="18" height="13" rx="2.5"></rect>' + P('M3 10h18M7 15h3'),

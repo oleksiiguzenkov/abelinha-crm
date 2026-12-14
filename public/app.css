@@ -907,7 +907,7 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   ul.shop { padding: 2px 12px; }
   ul.shop > li, ul.shop > li.row:has(> .thumb.md) { display: grid; grid-template-columns: 44px 56px minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 14px 0; }
   ul.shop > li + li:not(.done) { background: linear-gradient(var(--line-soft), var(--line-soft)) 50% 0 / calc(100% - 28px) 1px no-repeat; }
-  ul.shop > li.done { padding-left: 4px; padding-right: 8px; margin: 0 -4px; }
+  ul.shop > li.done, ul.shop > li.row.done:has(> .thumb.md) { padding-left: 6px; padding-right: 6px; margin: 0 -6px; }
   ul.shop > li > form.inline { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
   ul.shop > li > .thumb { grid-column: 2; grid-row: 1 / span 3; width: 56px; height: 56px; border-radius: 14px; }
   ul.shop .thumb.ini { display: grid; font-size: 14px; }
@@ -921,3 +921,17 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   ul.shop details.home[open] { flex: 1 0 100%; }
   ul.shop details.home[open] > form { width: 100%; box-sizing: border-box; }
 }
+
+/* «Новий продукт» → «Знайти в інтернеті» (owner 2026-12-14): voice or typed search in Portuguese shops */
+.webfind { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--line); border-radius: 16px; background: var(--cream); }
+.webfind > p { margin: 0; }
+.webfind .btn.mic[aria-pressed="true"] { background: var(--berry-tint); border-color: var(--berry); color: var(--berry-ink); }
+.webfind [data-web-status]:empty { display: none; }
+.webfind [data-web-status].err { color: var(--berry-ink); font-weight: 700; }
+.webfind [data-web-status].ok { color: var(--sage); font-weight: 700; }
+.web-chosen { align-items: flex-start; }
+.web-chosen .pic { flex: none; width: 88px; height: 88px; border-radius: 14px; overflow: hidden; background: #fff; border: 1px solid var(--line-soft); display: grid; place-items: center; }
+.web-chosen .pic img { width: 100%; height: 100%; object-fit: contain; border-radius: 0; }
+.web-chosen .pic.none { font-size: 12px; color: var(--muted); }
+.web-chosen .grow { gap: 2px; }
+.web-chosen .src { color: var(--honey-ink); font-weight: 700; min-height: 32px; display: inline-flex; align-items: center; }
