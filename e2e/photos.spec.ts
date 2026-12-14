@@ -272,3 +272,13 @@ test('«Ціни продуктів» search: filters as you type, a space lists
   await expect(page.getByLabel('Назва українською')).toHaveValue('Желатин');
   await expect(page.getByRole('button', { name: /Gelatina em Folhas/ })).toBeVisible();
 });
+
+test('«Ціни продуктів»: no match among your products leaves no empty frame (owner 2026-12-14: «что это за пустой блок?»)', async ({ page }) => {
+  await page.goto('/prices');
+  await page.locator('#pq').fill('qzxw');
+  await expect(page.locator('form[data-bulk]')).toBeHidden();
+  await expect(page.locator('.mine-none')).toHaveText('Серед ваших продуктів «qzxw» немає');
+  await page.locator('#pq').fill('');
+  await expect(page.locator('form[data-bulk]')).toBeVisible();
+  await expect(page.locator('.mine-none')).toBeHidden();
+});

@@ -639,9 +639,15 @@
   if (listQ && listBox) {
     const norm = (t) => String(t || '').toLocaleLowerCase('uk').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
     const rows = $$('.list > .pickrow');
+    // nothing of yours matches: the empty list frame and the «Вибрати всі» bar go, one line says so (owner 2026-12-14: «что это за пустой блок?»)
+    const listForm = rows[0] && rows[0].closest('form');
+    const none = document.createElement('p'); none.className = 'small muted mine-none'; none.hidden = true;
+    if (listForm) listForm.before(none);
     const filter = () => {
       const q = norm(listQ.value);
-      rows.forEach((r) => { r.hidden = !!q && !norm(r.textContent).includes(q); });
+      let shown = 0;
+      rows.forEach((r) => { r.hidden = !!q && !norm(r.textContent).includes(q); if (!r.hidden) shown++; });
+      if (listForm) { listForm.hidden = shown === 0; none.hidden = shown > 0; none.textContent = `Серед ваших продуктів «${listQ.value.trim()}» немає`; }
     };
     listQ.addEventListener('input', filter);
     let ctl = null; let lastQ = '';
