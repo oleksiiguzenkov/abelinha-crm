@@ -956,5 +956,8 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   .composer .seg span .auto-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .composer .seg span .auto-short { display: inline; }
   .composer .tones { overflow: visible; }
-  .composer .tones .btn:first-child { flex: 1 1 auto; }
+  .composer .tones .btn:first-child { flex: 1 1 auto; min-width: 0; }
+  /* any phone width (iPhone Pro Max is 430): the mic is a round icon, never a label that pushes out of the card */
+  .composer .tones .btn.dictate { width: 48px; min-width: 48px; padding: 0; flex: none; }
+  .composer .tones .btn.dictate .lbl { display: none; }
 }
