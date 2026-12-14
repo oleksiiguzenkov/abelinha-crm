@@ -44,8 +44,11 @@ async function main() {
     ingest: (channel, m, backfill) => { ingest(db, channel, m, { now: now(), backfill, mediaDir: p.mediaDir }); },
     lost: (channel, err) => markChannelLost(db, channel, now(), err),
     connected: (channel) => markChannelConnected(db, channel, now()),
-    retitle: (channel, externalId, title) => {
-      db.prepare("UPDATE chats SET title = ? WHERE channel = ? AND external_id = ? AND erased = 0 AND (title = '' OR title = phone)").run(title.slice(0, 200), channel, externalId);
+    retitle: (channel, externalId, title, authoritative) => {
+      // the contact's name in the owner's phone (or a group's subject) wins over a number or the name a client gave themselves;
+      // a self-chosen name only replaces a blank or a number
+      const t = title.slice(0, 200);
+      db.prepare(`UPDATE chats SET title = ? WHERE channel = ? AND external_id = ? AND erased = 0 AND title <> ?${authoritative ? '' : " AND (title = '' OR title = phone)"}`).run(t, channel, externalId, t);
     },
     forget: (channel, externalId) => {
       const c = db.prepare('SELECT id FROM chats WHERE channel = ? AND external_id = ? AND erased = 0').get(channel, externalId) as { id: number } | undefined;

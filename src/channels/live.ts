@@ -19,8 +19,8 @@ export interface LiveCtx {
   connected: (channel: string) => { backfillFrom: number };
   /** erase a stored chat that should never have been ingested (a Telegram channel or bot) */
   forget: (channel: string, externalId: string) => void;
-  /** give a chat its real name (contact or group subject) when it has none yet, or only its number */
-  retitle: (channel: string, externalId: string, title: string) => void;
+  /** give a chat its real name: the contact's name in the owner's phone, or a group's subject */
+  retitle: (channel: string, externalId: string, title: string, authoritative: boolean) => void;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -285,7 +285,10 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     sock.ev.on('creds.update', (c: any) => { Object.assign(state.creds, c); save(); });
     sock.ev.on('connection.update', (u: any) => {
       if (u.qr) setLogin(ctx.db, 'whatsapp', 'qr', ctx.now(), { qr: u.qr });
-      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000); }
+      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000);
+        // names as in the owner's phone (owner 2026-12-14: «зачем ты показываешь номера телефонов вместо имен?»): WhatsApp sends
+        // the address book only at linking, so it is asked for again on every connect; names are applied to chats, the book is not kept
+        setTimeout(() => { sock?.resyncAppState?.(['critical_unblock_low'], true).catch((e: Error) => log('wa_contacts_resync_failed', { err: errCode(e) })); }, 3000); }
       if (u.connection === 'close') {
         const code = u.lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); }
@@ -308,11 +311,14 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     // names: the phone's contacts and group subjects; a chat stored without a name gets it as soon as it is known
     const named = (list: any[]) => {
       for (const c of list ?? []) {
-        const name = String(c?.name ?? c?.subject ?? c?.notify ?? c?.verifiedName ?? '').trim();
-        if (!name) continue;
+        // a contact's name in the phone or a group's subject is authoritative; a self-chosen name only fills a gap
+        const own = String(c?.name ?? c?.subject ?? '').trim();
+        const self = String(c?.notify ?? c?.verifiedName ?? '').trim();
+        if (!own && !self) continue;
         for (const id of [c?.id, c?.lid, c?.jid, c?.phoneNumber].filter((x) => typeof x === 'string' && x.includes('@'))) {
           if (waChatKind(id) === 'skip') continue;
-          titles.set(id, name); ctx.retitle('whatsapp', id, name);
+          if (own) { titles.set(id, own); ctx.retitle('whatsapp', id, own, true); }
+          else if (!titles.has(id)) { titles.set(id, self); ctx.retitle('whatsapp', id, self, false); }
         }
       }
     };
