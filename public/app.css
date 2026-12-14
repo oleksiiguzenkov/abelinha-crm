@@ -635,7 +635,10 @@ a.card, a.row, a.ocard, a.chatrow, a.tile { text-decoration: none; color: inheri
 .grid-cards { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (min-width: 768px) { .grid-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; } }
 @media (max-width: 767px) { .grid-cards.conn { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 768px) { .grid-cards.conn { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* the three channel cards fill the whole row */ /* Підключення: one channel card per row on a phone (the status chip never overflows) */
+@media (min-width: 768px) { .grid-cards.conn { grid-template-columns: repeat(3, minmax(0, 1fr)); } } /* the three channel cards fill the whole row */
+.grid-cards.conn form.inline { display: block; }
+.grid-cards.conn .btn { width: 100%; } /* one button shape in every channel card */
+.grid-cards.conn .qr { align-self: center; } /* Підключення: one channel card per row on a phone (the status chip never overflows) */
 .grid-cards > a.card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .grid-cards > a.card:hover { border-color: #D9C8AE; box-shadow: 0 6px 18px rgba(46,30,26,.06); }
 .thumb.cover { width: 100%; height: 132px; border-radius: 0; }
