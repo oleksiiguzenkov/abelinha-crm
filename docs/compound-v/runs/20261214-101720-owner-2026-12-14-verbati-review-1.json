@@ -1,0 +1,54 @@
+{
+  "snapshot": "50fd47a2536086cb84ee14d474da420073241b67",
+  "summary": "Ship, with two small follow-ups. All four request items have acceptance rows and the tests exist; lidlSearch and web unit tests pass. The recipe quick-create keeps the pick, an existing product with no photo gets the photo, and an empty name without a pick still returns 400. /client-log needs a session and a same-origin request, and the safe methods are 405. The 60-per-minute cap holds at its boundaries. Request item 3 asked /client-log to log known kinds only and no free text, but the server accepts any kind that matches a prefix pattern and any ASCII word in code/status. There is also one colour that is not in DESIGN.md. The e2e and iPhone WebKit suites were not run here (as instructed), so they rest on their receipts.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind login, so there are no invented identities to rotate; the /client-log limiter is one global window (catalog.ts:268) that does not depend on IP or X-Forwarded-For",
+    "4",
+    "5 skipped: no config, secret or start-up code changed",
+    "6 skipped: no session or login code changed",
+    "7 skipped: no personal-data storage added; /client-log keeps lengths and event kinds only (see F1 for free text)",
+    "8 skipped: no identifier normaliser added; ukNameFor tried with 0/1/2-char, Latin and trailing-space plus_q under probe 1",
+    "9 skipped: single-owner app, so there is no second user or role"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "/client-log accepts any kind matching a prefix pattern and free ASCII text in code/status, not 'known kinds only, no free text'",
+      "evidence": "src/web/routes/catalog.ts:274 checks kind against /^(lidl|pick|js)_[a-z_]{1,20}$/, not a list of the kinds app.js really sends (lidl_input/keyup/compositionend/change/search/result/fail, pick_input/keyup/compositionend, js_error). Line 275 keeps up to 40 [\\w:.-] characters of code and status. Probe: POST kind=pick_my_secret_recipe&code=kremovyi_tort_for_Olena&status=hello world logged {\"kind\":\"pick_my_secret_recipe\",\"code\":\"kremovyi_tort_for_Olena\",\"status\":\"helloworld\"}. The test client_log_is_capped_and_kind_checked only rejects a kind containing spaces. Impact is limited: the caller needs the owner's session and the same origin.",
+      "reproduce": "cd /tmp/claude-1000/s/034061615795/scratchpad/rev-21 && bash scripts/n22.sh node --test --import tsx .review-probes/probe.test.ts; grep 'P0 freetext' .review-probes/probe.out",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 274,
+      "line_end": 276,
+      "confidence": 0.9,
+      "recommendation": "Replace the regex with a Set of the kinds app.js sends. Check code against a short allow-list of inputType values and HTTP status digits, and status against ok|composing|<error codes>. Drop anything else. Add a test assertion that kind=pick_anything and code=free_text are not logged."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "The recipe panel's create call sends the Lidl pick but not the searched word, so an emptied name falls back to the cache or the Lidl title",
+      "evidence": "public/app.js plusBody (about line 417) sends plus_id/title/image/pack but no plus_q. The «Новий продукт» form sends plus_q, and src/domain/lidlSearch.ts ukNameFor prefers it (review 094453 F3). If the owner clears «Назва нового продукту» in the panel after an unreadable-pack pick, /products/quick names the product from the grocery_pt cache or the Portuguese title, not the typed word. This is inferred from the code; it was not run in a browser.",
+      "reproduce": "grep -n 'const plusBody' /tmp/claude-1000/s/034061615795/scratchpad/rev-21/public/app.js",
+      "file": "public/app.js",
+      "line_start": 417,
+      "line_end": 417,
+      "confidence": 0.6,
+      "recommendation": "In fromLidl, pass the typed name into plusBody as plus_q (plusBody(it, name))."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "The today block's hover colour #FAE6B0 is not a DESIGN.md token",
+      "evidence": "public/app.css:880 '.day.today .ocard:hover { background: #FAE6B0; }'. DESIGN.md lists honey #E9A825, honey-light #F2C55C and honey-tint #FCEFC9; #FAE6B0 appears nowhere else in the repo.",
+      "reproduce": "grep -n FAE6B0 /tmp/claude-1000/s/034061615795/scratchpad/rev-21/public/app.css /tmp/claude-1000/s/034061615795/scratchpad/rev-21/DESIGN.md",
+      "file": "public/app.css",
+      "line_start": 880,
+      "line_end": 880,
+      "confidence": 0.9,
+      "recommendation": "Use a token, for example var(--honey-light) mixed in or a filter, or add the shade to DESIGN.md."
+    }
+  ]
+}

@@ -37,7 +37,7 @@
   "lane_state": {},
   "lanes": {},
   "live_cmd": "bash scripts/n22.sh npx playwright test --reporter=line",
-  "outcome": null,
+  "outcome": "incomplete",
   "plan": null,
   "receipts": {
     "live": {
@@ -187,7 +187,9 @@
   "setup_cmd": null,
   "spec": null,
   "stage": "verify",
-  "stop_refusals": [],
+  "stop_refusals": [
+    "49ef319e0a066dd83e7ecb43f1901e6a9be061a2:verify"
+  ],
   "test_cmd": "bash scripts/n22.sh npm test",
   "test_files": {
     "e2e/analytics.spec.ts": "e949d2533c94796d4ae5b58827471f9d44f8cb048509be31c5ed264b36c65269",

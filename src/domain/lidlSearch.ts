@@ -40,3 +40,15 @@ export async function lidlSearchByName(db: DB, ai: AiClient, plus: ((q: string) 
     return { pt, items: await plus(pt) };
   } catch (e) { log('lidl_name_search_failed', { err: errCode(e) }); return 'failed'; }
 }
+
+/** A Ukrainian name for a picked Lidl product when the name field was left empty (owner 2026-12-14 Desktop/6.png:
+ *  «название уже найденного товара нужно вводить руками?»): the searched word whose Portuguese term is in the title, else the title. */
+export function ukNameFor(db: DB, title: string, searched?: string): string {
+  const q = cleanName(String(searched ?? '')).slice(0, 60);
+  if (q.length >= 2 && CYR.test(q)) return q.charAt(0).toLocaleUpperCase('uk') + q.slice(1); // the word the owner searched (review 094453 F3)
+  const t = ` ${title.toLowerCase()} `;
+  const cache = kvGet<Record<string, string>>(db, 'grocery_pt', {});
+  const hit = Object.entries(cache).filter(([, pt]) => pt && t.includes(` ${pt} `)).sort((a, b) => b[1].length - a[1].length)[0];
+  const n = hit ? hit[0] : title;
+  return n.charAt(0).toLocaleUpperCase('uk') + n.slice(1);
+}

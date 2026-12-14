@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: /iphone\.spec\.ts/, // WebKit iPhone run: playwright.iphone.config.ts
   outputDir: '.tmp/test-results',
   workers: 1,
   fullyParallel: false,

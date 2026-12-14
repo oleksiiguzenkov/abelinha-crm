@@ -177,3 +177,75 @@ test('new product search: a picture Lidl never delivers shows a «Lidl» tile; �
   await expect(page.getByLabel('Упаковка')).toHaveValue('12');
   await expect(page.getByLabel('Ціна упаковки, €')).toHaveValue('3,19');
 });
+
+test('recipe: a typed name + space lists Lidl products; a pick creates the product with photo, pack and price', async ({ page }) => {
+  // owner 2026-12-14: «какого хуя в рецепте нет такого?»
+  await page.goto('/more/connections');
+  const card = page.locator('#lidl');
+  if (await card.getByLabel('Refresh token Lidl Plus').isVisible()) {
+    await card.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
+    await card.getByRole('button', { name: /Зберегти/ }).first().click();
+  }
+  await page.goto('/recipes');
+  await page.goto(`${await page.locator('a.card').first().getAttribute('href')}/edit`);
+  await page.getByRole('button', { name: 'Додати інгредієнт' }).click();
+  const row = page.locator('ol.ings > li.ing').last();
+  await row.locator('input[role=combobox]').pressSequentially('дріжджі ');
+  const opt = page.getByRole('option', { name: /Fermento/ }).first();
+  await expect(opt).toBeVisible();
+  await expect(page.locator('.pk-head')).toContainText('У Lidl: «fermento»');
+  await page.screenshot({ path: '.tmp/shots/recipe-lidl.png' });
+  await opt.click();
+  await expect(row.locator('input[role=combobox]')).toHaveValue('Дріжджі');
+  await expect(row.locator('.pk-face')).toHaveJSProperty('tagName', 'IMG');
+  await expect(row.locator('input[name=qty]')).toBeFocused();
+});
+
+test('new product: editing the name after a pick keeps the pick; an empty name takes the searched word', async ({ page }) => {
+  // owner 2026-12-14 Desktop/6.png: «название уже найденного товара нужно вводить руками?»
+  await page.goto('/prices/new');
+  const name = page.getByLabel('Назва українською');
+  await name.pressSequentially('Кориця ');
+  await page.getByRole('button', { name: /Kania Canela em Pau/ }).click();
+  await name.fill('');
+  await page.locator('form button[type=submit]').last().click();
+  await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
+  await expect(page.locator('main')).toContainText('Кориця');
+  await expect(page.locator('#photo')).toContainText('Фото з Lidl Plus');
+});
+
+test('recipe: a Lidl product whose pack cannot be read opens the panel carrying the pick; closing the panel drops it', async ({ page }) => {
+  // review 094453 F1/F2
+  await page.goto('/recipes');
+  await page.goto(`${await page.locator('a.card').nth(1).getAttribute('href')}/edit`);
+  await page.getByRole('button', { name: 'Додати інгредієнт' }).click();
+  const row = page.locator('ol.ings > li.ing').last();
+  const cb = row.locator('input[role=combobox]');
+  await cb.pressSequentially('желатин ');
+  await page.getByRole('option', { name: /Gelatina em Folhas/ }).click();
+  const panel = page.locator('#f-new');
+  await expect(panel).toHaveAttribute('open', '');
+  await expect(page.getByLabel('Назва нового продукту')).toHaveValue('Желатин');
+  await expect(page.locator('#f-new_price')).toHaveValue('2,29');
+  await panel.getByRole('radio', { name: 'грами' }).check();
+  await page.locator('#f-new_pack').fill('250');
+  await page.getByRole('button', { name: 'Створити продукт' }).click();
+  await expect(cb).toHaveValue('Желатин');
+  await expect(row.locator('.pk-face')).toHaveJSProperty('tagName', 'IMG');
+  // another pick left in the panel, then the panel closed by hand: the next product made there is plain
+  await page.getByRole('button', { name: 'Додати інгредієнт' }).click();
+  const row2 = page.locator('ol.ings > li.ing').last();
+  await row2.locator('input[role=combobox]').pressSequentially('желатин ');
+  await row2.locator('li.pk-lidl', { hasText: 'Gelatina em Folhas' }).click();
+  await expect(panel).toHaveAttribute('open', '');
+  await panel.locator('summary').click();
+  await expect(panel).not.toHaveAttribute('open', '');
+  await panel.locator('summary').click();
+  await page.getByLabel('Назва нового продукту').fill('Сіль кухонна');
+  await panel.getByRole('radio', { name: 'грами' }).check();
+  await page.locator('#f-new_pack').fill('1000');
+  await page.locator('#f-new_price').fill('');
+  await page.getByRole('button', { name: 'Створити продукт' }).click();
+  await expect(row2.locator('input[role=combobox]')).toHaveValue('Сіль кухонна');
+  await expect(row2.locator('.pk-face')).not.toHaveJSProperty('tagName', 'IMG');
+});

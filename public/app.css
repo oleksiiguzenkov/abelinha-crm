@@ -757,6 +757,14 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .pk-list .pk-n strong { font-size: 15px; overflow-wrap: anywhere; }
 .pk-list .pk-n span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .pk-list .pk-new { font-weight: 800; color: var(--honey-ink); }
+.pk-list .pk-head { padding: 10px 8px 4px; font-size: 13px; font-weight: 800; color: var(--muted); border-top: 1px solid var(--line-soft); margin-top: 4px; }
+.pk-list .pk-pic { flex: none; display: grid; place-items: center; overflow: hidden; background: var(--sand); }
+.pk-list .pk-pic img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.pk-list .pk-pic:has(img.ok) { background: #fff; }
+.pk-list .pk-pic img.ok { opacity: 1; }
+.pk-list .pk-pic.none { font-size: 10px; font-weight: 800; color: var(--sand-ink); }
+.pk-list .pk-lidl { min-height: 56px; }
+.pk-list .pk-lidl .thumb { width: 48px; height: 48px; }
 .pk-list .pk-new .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--honey-tint); flex: none; }
 .pk-none { padding: 10px 8px; color: var(--muted); font-size: 14px; }
 /* «Немає в списку? Новий продукт» panel inside the recipe form */
@@ -865,3 +873,9 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .lidl-chosen img { width: 64px; height: 64px; object-fit: cover; border-radius: 12px; flex: none; }
 .lidl-chosen .grow { display: flex; flex-direction: column; min-width: 0; }
 @media (max-width: 480px) { .lidl-list { grid-template-columns: 1fr 1fr; } }
+
+/* «Сьогодні»: what goes out today is honey-coloured (owner 2026-12-14) */
+.day.today > .label { color: var(--honey-ink); }
+.day.today .ocard { background: var(--honey-tint); border-color: var(--honey); box-shadow: inset 4px 0 0 var(--honey); }
+.day.today .ocard:hover { background: #FAE6B0; }
+.day.today .ocard .chip.warn { background: #fff; }

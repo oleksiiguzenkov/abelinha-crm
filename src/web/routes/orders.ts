@@ -74,7 +74,8 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
       const list = week.filter((o) => o.due_date === d);
       if (!list.length) return '';
       const label = d === today ? 'Сьогодні' : d === addDays(today, 1) ? `Завтра · ${ukDayLong(d).toLowerCase()}` : ukDayLong(d);
-      return html`<section class="stack day" id="d-${d}"><h3 class="label">${label}</h3>${list.map((o) => orderRow(db, o, { mergeWith: marks.get(o.id) }))}</section>`;
+      // today's cakes stand out (owner 2026-12-14: «то что отдается сегодня должно выделяться цветом»)
+      return html`<section class="stack day${d === today ? ' today' : ''}" id="d-${d}"><h3 class="label">${label}</h3>${list.map((o) => orderRow(db, o, { mergeWith: marks.get(o.id) }))}</section>`;
     };
     const body = html`${topbar(ukDayLong(today), { logo: true, sub: hello, right: button(html`${icon('bell', 18)}<span class="sr-only">Сповіщення</span>`, { href: '/notifications', kind: 'ghost', sm: true }) })}
 <h1 class="sr-only">Сьогодні — найближчі замовлення</h1>

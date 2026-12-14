@@ -121,3 +121,85 @@ test('image_cache_keeps_newest_400_and_head_does_not_fetch', async () => {
   assert.equal(files.length, 400);
   assert.ok(!files.includes('old0.png'), 'the oldest went'); assert.ok(files.includes('old399.png'));
 });
+
+test('picked_product_with_empty_name_gets_the_searched_word', async () => {
+  // owner 2026-12-14 Desktop/6.png: «название уже найденного товара нужно вводить руками?»
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  await w.get('/prices/lidl-search?q=' + encodeURIComponent('кориця '));
+  const plus = { plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png?im=Resize%3D%28768%29', plus_pack: '30g' };
+  const r = await w.post('/prices', { name: '', unit: 'g', pack: '30', price: '0,78', store: 'Lidl', ...plus });
+  assert.equal(r.status, 303, r.body.slice(0, 300));
+  const id = Number(/\/prices\/(\d+)/.exec(r.location as string)![1]);
+  assert.equal(getProduct(w.db, id)!.name, 'Кориця');
+  // no cached word: the Lidl title itself, never an error
+  const r2 = await w.post('/prices', { name: ' ', unit: 'ml', pack: '1000', price: '', store: 'Lidl', ...plus, plus_id: 'X_PT', plus_title: 'Milbona Leite Meio Gordo' });
+  assert.equal(r2.status, 303);
+  assert.equal(getProduct(w.db, Number(/\/prices\/(\d+)/.exec(r2.location as string)![1]))!.name, 'Milbona Leite Meio Gordo');
+  // without a pick an empty name is still an error
+  assert.equal((await w.post('/prices', { name: '', unit: 'g', pack: '30', price: '', store: 'Lidl' })).status, 400);
+});
+
+test('recipe_quick_product_from_lidl_brings_photo', async () => {
+  // owner 2026-12-14: «какого хуя в рецепте нет такого?»
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  const r = await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '0,78', plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png?im=Resize%3D%28768%29', plus_pack: '30g' });
+  assert.equal(r.status, 201, r.body);
+  const j = JSON.parse(r.body);
+  assert.match(j.photo, /^\/media\/products\//);
+  assert.equal(j.pt, 'Kania Canela em Pau');
+  assert.equal(getProduct(w.db, j.id)!.price_cents, 78);
+});
+
+test('empty_name_prefers_the_searched_word', async () => {
+  // review 094453 F3: «молоко» picking «Leite com Chocolate» is «Молоко», not another cached word in the title
+  const w = await web();
+  const r = await w.post('/prices', { name: '', unit: 'ml', pack: '1000', price: '', store: 'Lidl', plus_q: 'молоко',
+    plus_id: 'Y_PT', plus_title: 'Leite com Chocolate', plus_image: 'https://mam.cdn.schwarz/m/1_m.png', plus_pack: '1l' });
+  assert.equal(r.status, 303, r.body.slice(0, 200));
+  assert.equal(getProduct(w.db, Number(/\/prices\/(\d+)/.exec(r.location)![1]))!.name, 'Молоко');
+});
+
+test('client_log_keeps_kinds_only', async () => {
+  const w = await web();
+  const lines: string[] = [];
+  const { setLogSink } = await import('../src/lib/log.ts');
+  setLogSink((l) => lines.push(l));
+  try {
+    const r = await w.post('/client-log', { kind: 'lidl_input', code: 'insertText', count: '5', ua: 'ios', text: 'яйця секрет' });
+    assert.equal(r.status, 204);
+  } finally { setLogSink((l) => process.stdout.write(l + '\n')); }
+  const l = lines.find((x) => x.includes('client_event'))!;
+  assert.match(l, /lidl_input/); assert.match(l, /insertText/); assert.doesNotMatch(l, /яйця|секрет/);
+  assert.equal((await w.post('/client-log', { kind: 'x' }, { origin: 'https://evil.example' })).status, 403);
+});
+
+test('quick_pick_fills_an_existing_product_without_photo', async () => {
+  // review 100650 F2: «Кориця» already there without a photo; the Lidl pick gives it one instead of being dropped
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  const plus = { plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png?im=Resize%3D%28768%29', plus_pack: '30g' };
+  const first = JSON.parse((await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '' })).body);
+  assert.equal(first.photo, '');
+  const r = await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '0,78', ...plus });
+  assert.equal(r.status, 200);
+  const j = JSON.parse(r.body);
+  assert.equal(j.id, first.id); assert.equal(j.existed, true);
+  assert.match(j.photo, /^\/media\/products\//);
+});
+
+test('client_log_is_capped_and_kind_checked', async () => {
+  // review 100650 F3
+  const w = await web();
+  const lines: string[] = [];
+  const { setLogSink } = await import('../src/lib/log.ts');
+  setLogSink((l) => lines.push(l));
+  try {
+    await w.post('/client-log', { kind: 'free text here', code: 'x' });
+    for (let i = 0; i < 70; i++) await w.post('/client-log', { kind: 'lidl_input', code: 'insert Text!', count: '1' });
+  } finally { setLogSink((l) => process.stdout.write(l + '\n')); }
+  const ev = lines.filter((x) => x.includes('client_event'));
+  assert.equal(ev.length, 60);
+  assert.ok(ev.every((x) => !x.includes('free text') && x.includes('"code":"insertText"')));
+});

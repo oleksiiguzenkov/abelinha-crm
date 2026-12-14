@@ -8,7 +8,7 @@ import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
-import { lidlSearchByName } from '../../domain/lidlSearch.ts';
+import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
 import { isLidlPlusHost, type LidlCandidate } from '../../integrations/lidlSite.ts';
 import { localPhoto, plusSearcher, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
@@ -263,10 +263,29 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
   });
 
   // ---------- Inline new product (recipe picker, JS): same validation and write path as «Новий продукт», JSON answer
+  // what a phone's browser did in the Lidl search (owner 2026-12-14: «На айфоне… поиском после пробела не работает»):
+  // event kinds, input types and lengths only — never the typed text
+  let clientLogWindow = { at: 0, n: 0 };
+  app.post('/client-log', async (req, reply) => {
+    const b = body(req);
+    // at most 60 lines a minute, known kinds only, no free text (review 100650 F3)
+    const t = ctx.now();
+    if (t - clientLogWindow.at > 60_000) clientLogWindow = { at: t, n: 0 };
+    if (!/^(lidl|pick|js)_[a-z_]{1,20}$/.test(String(b.kind ?? '')) || ++clientLogWindow.n > 60) return reply.code(204).send();
+    const s = (k: string) => String(b[k] ?? '').replace(/[^\w:.-]/g, '').slice(0, 40);
+    log('client_event', { kind: s('kind'), code: s('code'), status: s('status'), count: Number(b.count) || 0, method: s('ua') });
+    return reply.code(204).send();
+  });
   app.post('/products/quick', async (req, reply) => {
     try {
-      const r = quickProduct(body(req), '');
-      const p = r.product;
+      const b = body(req);
+      { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q); }
+      const r = quickProduct(b, '');
+      // a product picked from the recipe's Lidl list brings its Lidl Plus photo (owner 2026-12-14)
+      // an existing product of that name with no photo yet takes the pick too (review 100650 F2)
+      const pick = r.existed && r.product.photo_url ? null : plusPick(b);
+      if (pick) await adoptPlusCandidate(photoDeps(), r.product.id, pick);
+      const p = pick ? getProduct(db, r.product.id)! : r.product;
       return reply.code(r.existed ? 200 : 201).send({ id: p.id, name: p.name, unit: p.base_unit, unitLabel: UNIT_LABEL[p.base_unit], pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '', existed: r.existed });
     } catch (e) {
       if (!(e instanceof DomainError)) throw e;
@@ -317,7 +336,7 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack">${errorSummary(errors)}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
-${p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`}
+${p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`}
 <div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}</div>
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
@@ -389,6 +408,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
   app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); return productForm(reply, p, [], 200, {}, q(req).t); });
   app.post('/prices', async (req, reply) => {
     const b = body(req);
+    { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q); }
     try {
       const x = productInput(b, { create: true, defaultStore: 'Інше' });
       const id = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());

@@ -9,6 +9,7 @@ import { runChat } from '../src/domain/proposals.ts';
 import { createOrder, getOrder } from '../src/domain/orders.ts';
 import { createDraft } from '../src/domain/receipts.ts';
 import { createProduct } from '../src/domain/catalog.ts';
+import { addDays } from '../src/lib/time.ts';
 import { getBake, bakeLines } from '../src/domain/bakes.ts';
 
 test('every_screen_renders', async () => {
@@ -779,4 +780,15 @@ test('noscript_preview_weight_error', async () => {
   const e = await w.post(`/orders/${id}`, { ...base, weight: 'abc', version: String(getOrder(w.db, id)!.version) });
   assert.equal(e.status, 400); assert.match(e.body, /Перевірте вагу/);
   assert.equal(getOrder(w.db, id)!.weight_g, 1500);
+});
+
+test('today_orders_are_highlighted_on_home', async () => {
+  // owner 2026-12-14 Desktop/1.png: «то что отдается сегодня должно выделяться цветом»
+  const w = await web();
+  const cake = cakeId(w.db, 'kyivskiy');
+  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: TODAY, dueTime: '10:00', clientName: 'Сьогодні' }, { now: NOW, today: TODAY });
+  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: addDays(TODAY, 2), dueTime: '10:00', clientName: 'Потім' }, { now: NOW, today: TODAY });
+  const b = (await w.get('/')).body;
+  assert.match(b, new RegExp(`<section class="stack day today" id="d-${TODAY}">`));
+  assert.match(b, new RegExp(`<section class="stack day" id="d-${addDays(TODAY, 2)}">`));
 });

@@ -135,7 +135,7 @@ export class FakeAi implements AiClient {
   async groceryPt(text: string): Promise<{ pt: string }> {
     this.use('translate', text);
     const t = text.trim().toLowerCase();
-    const dict: Record<string, string> = { 'кориця': 'canela', 'корица': 'canela', 'дріжджі': 'fermento', 'дрожжи': 'fermento', 'масло': 'manteiga', 'цукор': 'açúcar', 'сахар': 'açúcar', 'борошно': 'farinha', 'мука': 'farinha', 'яйця': 'ovos', 'яйца': 'ovos' };
+    const dict: Record<string, string> = { 'кориця': 'canela', 'корица': 'canela', 'дріжджі': 'fermento', 'дрожжи': 'fermento', 'масло': 'manteiga', 'цукор': 'açúcar', 'сахар': 'açúcar', 'борошно': 'farinha', 'мука': 'farinha', 'яйця': 'ovos', 'яйца': 'ovos', 'желатин': 'gelatina' };
     return { pt: dict[t] ?? t };
   }
   async translateIn(text: string): Promise<TranslateInT> {

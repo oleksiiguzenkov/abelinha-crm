@@ -32,6 +32,8 @@ export function freshFakeState(): FakeLidlState {
     favoriteStore: 'PT1234', token: 'ok', api: 'ok', dropWrites: false, validAccess: new Set(), issued: 0, requests: [],
     catalog: [
       { id: '8835544065899_PT', title: 'Canela em Pau', brand: 'Kania', subtitles: ['100g = 2.60', '30g'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 0.78 },
+      { id: '8835544000001_PT', title: 'Fermento de Padeiro', brand: 'Belbake', subtitles: ['100g = 4.20', '3x11g'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 1.39 },
+      { id: '8835544000002_PT', title: 'Gelatina em Folhas', brand: 'Dr. Oetker', subtitles: ['1 un = 2.29'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 2.29 },
       // a picture the CDN never delivers (the real «Ovos M» PNG is 15 MB) and the app's German pack text «12Stk.»
       { id: '9000000000002_PT', title: 'Ovos L de Galinhas Criadas no Solo', brand: '', subtitles: ['1 un = 0.27', '12Stk.'], imageUrl: 'https://static-product-catalog.lidlplus.com/images/missing.png', productLine: 'Food', price: 3.19 },
       { id: '9000000000001_PT', title: 'Ambientador Canela', brand: 'Air W5', subtitles: ['1 un'], imageUrl: 'https://mam.cdn.schwarz/m/1_m.png', productLine: 'NonFood', price: 1.99 },

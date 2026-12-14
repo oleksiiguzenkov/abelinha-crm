@@ -222,6 +222,28 @@
     const np = el.closest('[data-newprod]'); if (np) { const b = np.querySelector('[data-new-product]'); if (b) b.click(); }
   });
 
+  /** «250g» → g 250, «1kg» → g 1000, «4x200ml» → ml 800, «1.5l» → ml 1500, «10 un» → pcs 10. */
+  const packOf = (s) => {
+    const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid|stk|pcs|pc)\.?$/i.exec(String(s || '').trim());
+    if (!m) return null;
+    const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));
+    const u = m[3].toLowerCase();
+    if (u === 'kg') return { unit: 'g', qty: n * 1000 };
+    if (u === 'g' || u === 'gr') return { unit: 'g', qty: n };
+    if (u === 'l' || u === 'lt') return { unit: 'ml', qty: n * 1000 };
+    if (u === 'cl') return { unit: 'ml', qty: n * 10 };
+    if (u === 'ml') return { unit: 'ml', qty: n };
+    return { unit: 'pcs', qty: n };
+  };
+  /** A few event kinds for the server log (no typed text): how a phone's keyboard drove the Lidl search. */
+  let logged = 0;
+  const clientLog = (f) => {
+    if (logged++ > 15) return;
+    try { fetch('/client-log', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, String(v)])), ua: /iPhone|iPad/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'desktop' }) }).catch(() => {}); } catch { /* never in the way */ }
+  };
+  addEventListener('error', (e) => { if ($('[data-lidl-search]') || $('[data-ings]')) clientLog({ kind: 'js_error', code: String(e.message || '').replace(/[^\w .:-]/g, '').slice(0, 60) }); });
+  const eurOf = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
+
   // Recipe ingredients: unlimited rows (add / remove without a reload) and a searchable product picker with photos.
   // Without JS the same buttons are form submits the server answers (rows kept, nothing saved), and each row is a plain select.
   const ings = $('[data-ings]');
@@ -275,6 +297,20 @@
       };
       showChosen();
       let active = -1; let shown = [];
+      // Lidl Plus catalog by the typed Ukrainian/Russian name (owner 2026-12-14: «какого хуя в рецепте нет такого?»):
+      // a trailing space or a 1.2 s pause searches; picking one creates the product with its photo, pack and price
+      let lidl = { q: '', state: '', items: [], pt: '' }; let lidlTimer = 0; let lidlCtl = null;
+      const lidlSearch = async (q) => {
+        if (q.length < 2 || (lidl.q === q && lidl.state !== 'err')) return;
+        if (lidlCtl) lidlCtl.abort(); lidlCtl = new AbortController();
+        lidl = { q, state: 'busy', items: [], pt: '' }; if (!list.hidden) render();
+        try {
+          const r = await fetch('/prices/lidl-search?q=' + encodeURIComponent(q), { signal: lidlCtl.signal, headers: { Accept: 'application/json' } });
+          const d = await r.json();
+          lidl = d.error ? { q, state: d.error === 'not_connected' ? 'off' : 'err', items: [], pt: '' } : { q, state: 'ok', items: d.items, pt: d.pt };
+        } catch (e) { if (e.name === 'AbortError') return; lidl = { q, state: 'err', items: [], pt: '' }; }
+        if (document.activeElement === inp && inp.value.replace(/\s+/g, ' ').trim() === q) render();
+      };
       const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); active = -1; };
       const setActive = (k) => {
         const items = $$('[role=option]', list); if (!items.length) return;
@@ -304,16 +340,47 @@
           const t = document.createElement('span'); t.textContent = `Новий продукт «${typed}»`;
           li.append(ic, t); list.append(li);
         }
+        if (typed.length >= 2 && lidl.q === typed && lidl.state) {
+          const h = document.createElement('li'); h.setAttribute('role', 'presentation'); h.className = 'pk-head';
+          h.textContent = { busy: 'Шукаю в Lidl…', off: 'Lidl Plus не підключено', err: 'Пошук у Lidl не вдався', ok: lidl.items.length ? `У Lidl: «${lidl.pt}»` : `У Lidl за «${lidl.pt}» нічого` }[lidl.state];
+          list.append(h);
+          lidl.items.forEach((it, k) => {
+            const li = document.createElement('li'); li.setAttribute('role', 'option'); li.id = `${lbId}-l${k}`; li.dataset.plus = String(k); li.className = 'pk-lidl'; li.setAttribute('aria-selected', 'false');
+            const pic = document.createElement('span'); pic.className = 'thumb pk-pic';
+            const im = document.createElement('img'); im.alt = '';
+            im.addEventListener('load', () => im.classList.add('ok'));
+            im.addEventListener('error', () => { pic.classList.add('none'); pic.textContent = 'Lidl'; });
+            im.src = it.img; pic.append(im);
+            const n = document.createElement('span'); n.className = 'pk-n';
+            const b = document.createElement('strong'); b.lang = 'pt'; b.textContent = it.title; n.append(b);
+            const sub = document.createElement('span'); sub.textContent = [it.pack, it.priceCents != null ? eurOf(it.priceCents) : ''].filter(Boolean).join(' · '); n.append(sub);
+            li.append(pic, n); list.append(li);
+          });
+        }
         list.hidden = false; inp.setAttribute('aria-expanded', 'true'); active = -1; inp.removeAttribute('aria-activedescendant');
       };
       const choose = (li) => {
         if (!li) return;
-        if (li.dataset.new !== undefined) { close(); openNew(row, li.dataset.new); return; }
+        if (li.dataset.new !== undefined) { close(); plusFields = null; openNew(row, li.dataset.new); return; }
+        if (li.dataset.plus !== undefined) { const it = lidl.items[Number(li.dataset.plus)]; const nm = inp.value.replace(/\s+/g, ' ').trim(); close(); if (it) fromLidl(row, nm.charAt(0).toLocaleUpperCase('uk') + nm.slice(1), it); return; }
         sel.value = li.dataset.value; showChosen(); close();
         sel.dispatchEvent(new Event('change', { bubbles: true }));
         if (qty) qty.focus();
       };
-      inp.addEventListener('input', render);
+      // the same keyboard paths as «Новий продукт» (review 100650 F1): input, a composition ending, a key, a change
+      let seenR = 0; let lastVal = inp.value;
+      const onType = (e) => {
+        if (seenR < 4) { seenR += 1; clientLog({ kind: 'pick_' + e.type, code: e.inputType || '', status: e.isComposing ? 'composing' : '', count: inp.value.length }); }
+        if (e.type !== 'input' && inp.value === lastVal) return; // a navigation key or a blur that changed nothing
+        lastVal = inp.value;
+        if (e.type !== 'input' && e.type !== 'change' && !list.hidden) render();
+        clearTimeout(lidlTimer);
+        const q = inp.value.replace(/\s+/g, ' ').trim();
+        if (!e.isComposing && (/\s$/.test(inp.value) || e.data === ' ')) lidlSearch(q);
+        else lidlTimer = setTimeout(() => lidlSearch(inp.value.replace(/\s+/g, ' ').trim()), 1200);
+      };
+      inp.addEventListener('input', (e) => { render(); onType(e); });
+      ['compositionend', 'keyup'].forEach((t) => inp.addEventListener(t, onType));
       inp.addEventListener('click', () => { if (list.hidden) render(); });
       inp.addEventListener('keydown', (e) => {
         const items = () => $$('[role=option]', list);
@@ -345,6 +412,34 @@
       const u = $('input[name=new_unit]:checked', newPanel) || $('input[name=new_unit]', newPanel); if (u) u.focus();
       newPanel.scrollIntoView({ block: 'nearest' });
     };
+    let plusFields = null; // a Lidl product waiting in the new-product panel (its pack could not be read)
+    if (newPanel) newPanel.addEventListener('toggle', () => { if (!newPanel.open) plusFields = null; }); // review 094453 F1
+    const plusBody = (it) => ({ plus_id: it.id, plus_title: it.title, plus_image: it.image, plus_pack: it.pack || '' });
+    const fromLidl = async (row, name, it) => {
+      const pk = packOf(it.pack);
+      const price = it.priceCents != null ? (it.priceCents / 100).toFixed(2).replace('.', ',') : '';
+      if (!pk || !name) {
+        openNew(row, name || it.title); plusFields = plusBody(it);
+        const pr = $('[name=new_price]', newPanel); if (pr && price) pr.value = price;
+        return;
+      }
+      say(`Створюю «${name}»…`);
+      try {
+        const body = new URLSearchParams({ name, unit: pk.unit, pack: String(Math.round(pk.qty * 100) / 100).replace('.', ','), price, ...plusBody(it) });
+        const r = await fetch('/products/quick', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { openNew(row, name); plusFields = plusBody(it); if (errBox && j.errors && j.errors[0]) { errBox.textContent = j.errors[0].message; errBox.hidden = false; } return; }
+        picked(row, j);
+      } catch { say('Немає звʼязку — спробуйте ще раз'); }
+    };
+    const picked = (row0, j) => {
+      addOption(j);
+      const row = row0 && row0.isConnected ? row0 : $$('[data-ing]', ings).find((x) => !$('select', x).value) || addRow(false);
+      const sel = $('select[data-picker]', row); sel.value = String(j.id); if (sel._picker) sel._picker.showChosen();
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      say(j.existed ? `Продукт «${j.name}» уже є — його обрано` : `Продукт «${j.name}» додано`);
+      const q = $('input[name=qty]', row); if (q) q.focus();
+    };
     const addOption = (p) => {
       const mk = () => { const o = document.createElement('option'); o.value = String(p.id); o.textContent = `${p.name} (${p.unitLabel})`; Object.assign(o.dataset, { name: p.name, unit: p.unit, pt: p.pt || '', photo: p.photo || '' }); return o; };
       $$('select[data-picker]', form).forEach((s) => { if (![...s.options].some((o) => o.value === String(p.id))) s.append(mk()); });
@@ -355,7 +450,7 @@
     if (createBtn) createBtn.addEventListener('click', async (e) => {
       e.preventDefault();
       const f = (n) => { const el = $(`[name=${n}]${n === 'new_unit' ? ':checked' : ''}`, newPanel); return el ? el.value : ''; };
-      const body = new URLSearchParams({ name: f('new_name'), unit: f('new_unit'), pack: f('new_pack'), price: f('new_price') });
+      const body = new URLSearchParams({ name: f('new_name'), unit: f('new_unit'), pack: f('new_pack'), price: f('new_price'), ...(plusFields || {}) });
       $$('[aria-invalid]', newPanel).forEach((x) => x.removeAttribute('aria-invalid'));
       if (errBox) errBox.hidden = true;
       createBtn.disabled = true;
@@ -368,13 +463,10 @@
           const el = $(`[name=new_${er.field}]`, newPanel); if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); }
           return;
         }
-        addOption(j);
-        let row = pending && pending.isConnected ? pending : $$('[data-ing]', ings).find((x) => !$('select', x).value) || addRow(false);
-        const sel = $('select[data-picker]', row); sel.value = String(j.id); if (sel._picker) sel._picker.showChosen();
         ['new_name', 'new_pack', 'new_price'].forEach((n) => { const el = $(`[name=${n}]`, newPanel); if (el) el.value = ''; });
-        newPanel.open = false; pending = null;
-        say(j.existed ? `Продукт «${j.name}» уже є — його обрано` : `Продукт «${j.name}» додано`);
-        const q = $('input[name=qty]', row); if (q) q.focus();
+        newPanel.open = false; plusFields = null;
+        const row = pending; pending = null;
+        picked(row, j);
       } catch { if (errBox) { errBox.textContent = 'Немає звʼязку — спробуйте ще раз'; errBox.hidden = false; } }
       finally { createBtn.disabled = false; }
     });
@@ -512,21 +604,8 @@
     const hid = (n) => form.querySelector(`input[type=hidden][name="${n}"]`);
     let ctl = null, timer = 0, lastQ = '';
     const eur = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
-    /** «250g» → g 250, «1kg» → g 1000, «4x200ml» → ml 800, «1.5l» → ml 1500, «10 un» → pcs 10. */
-    const packOf = (s) => {
-      const m = /^(?:(\d+)\s*x\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|gr|ml|cl|l|lt|un|und|uds|unid|stk|pcs|pc)\.?$/i.exec(String(s || '').trim());
-      if (!m) return null;
-      const n = Number(m[1] || 1) * Number(m[2].replace(',', '.'));
-      const u = m[3].toLowerCase();
-      if (u === 'kg') return { unit: 'g', qty: n * 1000 };
-      if (u === 'g' || u === 'gr') return { unit: 'g', qty: n };
-      if (u === 'l' || u === 'lt') return { unit: 'ml', qty: n * 1000 };
-      if (u === 'cl') return { unit: 'ml', qty: n * 10 };
-      if (u === 'ml') return { unit: 'ml', qty: n };
-      return { unit: 'pcs', qty: n };
-    };
     const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); } };
-    const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack'].forEach((n) => { hid(n).value = ''; }); };
+    const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'].forEach((n) => { hid(n).value = ''; }); };
     const status = (text, cls = '') => { lidlBox.innerHTML = ''; const p = document.createElement('p'); p.className = 'small muted lidl-st ' + cls; p.textContent = text; lidlBox.append(p); };
     const showChosen = (it) => {
       lidlBox.innerHTML = '';
@@ -539,12 +618,12 @@
       lidlBox.append(card);
     };
     const pick = (it) => {
-      hid('plus_id').value = it.id; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || '';
+      hid('plus_id').value = it.id; hid('plus_q').value = lastQ; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || '';
       const pk = packOf(it.pack);
       if (pk) { set('f-unit', pk.unit); set('f-pack', String(Math.round(pk.qty * 100) / 100).replace('.', ',')); }
       if (it.priceCents != null) set('f-price', (it.priceCents / 100).toFixed(2).replace('.', ','));
       set('f-store', 'Lidl');
-      lidlName.value = lidlName.value.trim();
+      lidlName.value = lidlName.value.trim() || lastQ;
       showChosen(it);
     };
     const render = (data) => {
@@ -576,21 +655,27 @@
       lastQ = q;
       if (ctl) ctl.abort();
       ctl = new AbortController();
-      status('Шукаю в Lidl…');
+      status('Шукаю в Lidl…'); clientLog({ kind: 'lidl_search', count: q.length });
       try {
         const r = await fetch('/prices/lidl-search?q=' + encodeURIComponent(q), { signal: ctl.signal, headers: { Accept: 'application/json' } });
         const data = await r.json();
+        clientLog({ kind: 'lidl_result', status: data.error || 'ok', count: (data.items || []).length, code: String(r.status) });
         if (data.error === 'not_connected') return status('Lidl Plus не підключено — пошук товарів недоступний.');
         if (data.error) return status('Пошук у Lidl не вдався — спробуйте ще раз.', 'err');
         render(data);
-      } catch (e) { if (e.name !== 'AbortError') status('Пошук у Lidl не вдався — спробуйте ще раз.', 'err'); }
+      } catch (e) { if (e.name !== 'AbortError') { clientLog({ kind: 'lidl_fail', code: e.name }); status('Пошук у Lidl не вдався — спробуйте ще раз.', 'err'); } }
     };
-    lidlName.addEventListener('input', (e) => {
+    // every way a phone keyboard can change the field (input, a composition ending, a key, a dictated word) leads here
+    let seen = 0;
+    const onEdit = (e) => {
+      if (seen < 6) { seen += 1; clientLog({ kind: 'lidl_' + e.type, code: e.inputType || '', status: e.isComposing ? 'composing' : '', count: lidlName.value.length }); }
       clearTimeout(timer);
-      if (hid('plus_id').value) { clearPick(); lastQ = ''; }
+      if (hid('plus_id').value) return; // a product is chosen: the name is free text now («Інший» brings the search back)
+      if (e.isComposing) { timer = setTimeout(() => search(false), 1200); return; }
       if (/\s$/.test(lidlName.value) || e.data === ' ') search(false);
       else timer = setTimeout(() => search(false), 1200);
-    });
+    };
+    ['input', 'compositionend', 'keyup', 'change'].forEach((t) => lidlName.addEventListener(t, onEdit));
     if (hid('plus_id').value) showChosen({ id: hid('plus_id').value, title: hid('plus_title').value, image: hid('plus_image').value, img: '/prices/lidl-img?u=' + encodeURIComponent(hid('plus_image').value), pack: hid('plus_pack').value, priceCents: null });
   }
 })();
