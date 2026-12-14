@@ -197,9 +197,21 @@ test('client_log_is_capped_and_kind_checked', async () => {
   setLogSink((l) => lines.push(l));
   try {
     await w.post('/client-log', { kind: 'free text here', code: 'x' });
-    for (let i = 0; i < 70; i++) await w.post('/client-log', { kind: 'lidl_input', code: 'insert Text!', count: '1' });
+    await w.post('/client-log', { kind: 'lidl_input', code: 'insert Text!', count: '1' }); // not an input type: «other»
+    for (let i = 0; i < 70; i++) await w.post('/client-log', { kind: 'lidl_input', code: 'insertText', count: '1' });
   } finally { setLogSink((l) => process.stdout.write(l + '\n')); }
   const ev = lines.filter((x) => x.includes('client_event'));
   assert.equal(ev.length, 60);
-  assert.ok(ev.every((x) => !x.includes('free text') && x.includes('"code":"insertText"')));
+  assert.ok(ev[0].includes('"code":"other"'), ev[0]);
+  assert.ok(ev.slice(1).every((x) => !x.includes('free text') && x.includes('"code":"insertText"')));
+});
+
+test('quick_pick_in_another_unit_gets_the_lidl_title_in_its_name', async () => {
+  // review 110318 F3: «Кориця» in pieces exists; a pick sold by weight is a separate, distinguishable product
+  const w = await web();
+  secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  await w.post('/products/quick', { name: 'Кориця', unit: 'pcs', pack: '1', price: '' });
+  const r = await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '0,78', plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png', plus_pack: '30g' });
+  assert.equal(r.status, 201, r.body);
+  assert.equal(JSON.parse(r.body).name, 'Кориця (Kania Canela em Pau)');
 });

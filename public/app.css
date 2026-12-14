@@ -877,5 +877,5 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 /* «Сьогодні»: what goes out today is honey-coloured (owner 2026-12-14) */
 .day.today > .label { color: var(--honey-ink); }
 .day.today .ocard { background: var(--honey-tint); border-color: var(--honey); box-shadow: inset 4px 0 0 var(--honey); }
-.day.today .ocard:hover { background: #FAE6B0; }
 .day.today .ocard .chip.warn { background: #fff; }
+.lidl-it.busy { opacity: .6; cursor: progress; }

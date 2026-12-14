@@ -81,6 +81,15 @@ export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fet
     }
     if (method === 'GET' && url.startsWith(`${CATALOG_BASE}/`)) {
       if (!/^[a-z]{2}$/i.test(headers['accept-language'] ?? '')) return json(400, { errors: { 'Accept-Language': ['two letters'] } });
+      // one product by id (probed 2026-12-14: /PT/store/{store}/products/{id}?date=)
+      const pm = /\/products\/([^/?]+)/.exec(url);
+      if (pm) {
+        const c = state.catalog.find((x) => x.id === decodeURIComponent(pm[1]));
+        if (!c) return json(404, {});
+        const subs = (c.subtitles as string[] | undefined) ?? [];
+        return json(200, { id: c.id, brand: c.brand, title: c.title, imageUrls: [String(c.imageUrl).replace(/Resize%3d\(\d+\)/i, 'Resize%3d(384)')],
+          price: { price: c.price, priceWithoutDeposit: c.price, deposit: null, symbol: '€', annotations: subs, annotationsWithoutDeposit: subs }, productLine: c.productLine });
+      }
       const q = (new URL(url).searchParams.get('q') ?? '').toLowerCase();
       return json(200, { results: state.catalog.filter((c) => String(c.title).toLowerCase().includes(q.split(' ')[0])) });
     }

@@ -265,21 +265,28 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
   // ---------- Inline new product (recipe picker, JS): same validation and write path as «Новий продукт», JSON answer
   // what a phone's browser did in the Lidl search (owner 2026-12-14: «На айфоне… поиском после пробела не работает»):
   // event kinds, input types and lengths only — never the typed text
+  // exactly these kinds and states reach the log (review 101720 F1)
+  const CLIENT_KINDS = new Set(['lidl_input', 'lidl_compositionend', 'lidl_keyup', 'lidl_change', 'lidl_search', 'lidl_result', 'lidl_fail', 'pick_input', 'pick_compositionend', 'pick_keyup', 'list_input', 'list_compositionend', 'list_keyup', 'js_error']);
+  const CLIENT_STATUS = new Set(['', 'composing', 'ok', 'not_connected', 'failed', 'empty']);
   let clientLogWindow = { at: 0, n: 0 };
   app.post('/client-log', async (req, reply) => {
     const b = body(req);
     // at most 60 lines a minute, known kinds only, no free text (review 100650 F3)
     const t = ctx.now();
     if (t - clientLogWindow.at > 60_000) clientLogWindow = { at: t, n: 0 };
-    if (!/^(lidl|pick|js)_[a-z_]{1,20}$/.test(String(b.kind ?? '')) || ++clientLogWindow.n > 60) return reply.code(204).send();
-    const s = (k: string) => String(b[k] ?? '').replace(/[^\w:.-]/g, '').slice(0, 40);
-    log('client_event', { kind: s('kind'), code: s('code'), status: s('status'), count: Number(b.count) || 0, method: s('ua') });
+    if (!CLIENT_KINDS.has(String(b.kind ?? '')) || ++clientLogWindow.n > 60) return reply.code(204).send();
+    const pick = (v: unknown, ok: Set<string>) => (ok.has(String(v ?? '')) ? String(v) : '');
+    const code = /^(insert|delete|history|format)[A-Za-z]{0,30}$/.test(String(b.code ?? '')) || /^\d{3}$/.test(String(b.code ?? '')) ? String(b.code) : (b.code ? 'other' : '');
+    log('client_event', { kind: String(b.kind), code, status: pick(b.status, CLIENT_STATUS), count: Math.min(Number(b.count) || 0, 999), method: pick(b.ua, new Set(['ios', 'android', 'desktop'])) });
     return reply.code(204).send();
   });
   app.post('/products/quick', async (req, reply) => {
     try {
       const b = body(req);
-      { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q); }
+      { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q);
+        // the same name in another unit is a different product: the Lidl title tells them apart (review 110318 F3)
+        const key = oneLine(String(b.name ?? '')).toLocaleLowerCase('uk');
+        if (pk && listProducts(db).some((p) => oneLine(p.name).toLocaleLowerCase('uk') === key && p.base_unit !== b.unit)) b.name = `${oneLine(String(b.name))} (${pk.title})`.slice(0, 120); }
       const r = quickProduct(b, '');
       // a product picked from the recipe's Lidl list brings its Lidl Plus photo (owner 2026-12-14)
       // an existing product of that name with no photo yet takes the pick too (review 100650 F2)
@@ -320,9 +327,10 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
     const lidlExpired = lidl ? (JSON.parse(lidl.value) as { status?: string }).status === 'expired' : false;
     const body2 = html`${topbar('Ціни продуктів', { back: '/more', right: html`<div class="hstack">${button('Завантажити чек', { href: '/receipts/new', kind: 'primary', sm: true })}${button('Додати продукт', { href: '/prices/new', sm: true })}</div>` })}
 ${lidlExpired ? banner('alert', 'Lidl Plus: увійдіть знову, щоб ціни оновлювались.', { href: '/more/connections#lidl', label: 'Підключити' }) : ''}
-<form method="get" action="/prices" class="hstack" role="search"><label class="sr-only" for="pq">Пошук</label><input id="pq" name="q" value="${qs.q ?? ''}" placeholder="Назва українською або з чека">${store ? html`<input type="hidden" name="store" value="${store}">` : ''}${button('Знайти', { sm: true })}</form>
+<form method="get" action="/prices" class="hstack" role="search"><label class="sr-only" for="pq">Пошук</label><input id="pq" name="q" value="${qs.q ?? ''}" placeholder="Назва українською або з чека — пробіл шукає в Lidl" autocomplete="off" data-lidl-list>${store ? html`<input type="hidden" name="store" value="${store}">` : ''}${button('Знайти', { sm: true })}</form>
 <div class="seg wrap" role="group" aria-label="Магазин"><a href="/prices" class="${!store && !stale ? 'on' : ''}">Усі</a>${groups.map((g) => html`<a href="/prices?store=${encodeURIComponent(g)}" class="${store === g ? 'on' : ''}">${g}</a>`)}<a href="/prices?stale=1" class="${stale ? 'on' : ''}">Давно не оновлювались</a></div>
 ${keptBanner(qs.kept)}
+<div class="lidl-find" data-lidl-list-find aria-live="polite"></div>
 ${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name, 'md')}
 <span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
 <span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a></div>`; })}</div>
@@ -363,7 +371,8 @@ ${button('Взяти фото цього товару', { sm: true, kind: 'prima
 ${fileDrop({ id: 'pf', name: 'photo', accept: 'image/jpeg,image/png,image/webp', title: 'Своє фото', text: 'JPG, PNG або WebP до 8 МБ. Своє фото завжди важливіше за lidl.pt.', choose: 'Обрати фото', errors, ic: 'camera' })}
 ${button('Завантажити фото', { sm: true })}</form></div>`);
   };
-  app.get('/prices/new', async (_req, reply) => productForm(reply, null, []));
+  // ?name= comes from the «Ціни продуктів» Lidl search when a pick's pack could not be read: the form opens with the name and searches at once
+  app.get('/prices/new', async (req, reply) => productForm(reply, null, [], 200, q(req).name ? { name: String(q(req).name).replace(/\s+/g, ' ').trim().slice(0, 120) } : {}));
   /** A product picked in the «Новий продукт» Lidl search (hidden fields): only a Lidl Plus CDN image, short texts. */
   const plusPick = (b: Record<string, string>): LidlCandidate | null => {
     const id = String(b.plus_id ?? '').trim(); const title = String(b.plus_title ?? '').trim(); const image = String(b.plus_image ?? '').trim();

@@ -249,3 +249,26 @@ test('recipe: a Lidl product whose pack cannot be read opens the panel carrying 
   await expect(row2.locator('input[role=combobox]')).toHaveValue('Сіль кухонна');
   await expect(row2.locator('.pk-face')).not.toHaveJSProperty('tagName', 'IMG');
 });
+
+test('«Ціни продуктів» search: filters as you type, a space lists Lidl products, a pick creates and opens the product', async ({ page }) => {
+  // owner 2026-12-14 Desktop/3.png: «нигде блядь оно не работает!» — typed into the list's own search field
+  await page.goto('/prices');
+  const q = page.getByRole('searchbox').or(page.locator('#pq'));
+  const all = await page.locator('.list > .pickrow:visible').count();
+  await page.locator('#pq').pressSequentially('кориця ');
+  await expect(page.locator('[data-lidl-list-find]')).toContainText('У Lidl: «canela»');
+  expect(await page.locator('.list > .pickrow:visible').count()).toBeLessThan(all);
+  await expect(page.locator('.list > .pickrow:visible').first()).toContainText(/Кориця/i);
+  await page.screenshot({ path: '.tmp/shots/prices-lidl.png' });
+  await page.locator('[data-lidl-list-find] .lidl-it', { hasText: 'Kania Canela em Pau' }).click();
+  await expect(page).toHaveURL(/\/prices\/\d+\?t=(added|saved)/);
+  await expect(page.locator('#photo')).toContainText('Фото з Lidl Plus');
+  void q;
+  // a pack the app cannot read: the new-product form opens with the name and the Lidl list already there
+  await page.goto('/prices');
+  await page.locator('#pq').pressSequentially('желатин ');
+  await page.locator('[data-lidl-list-find] .lidl-it', { hasText: 'Gelatina em Folhas' }).click();
+  await expect(page).toHaveURL(/\/prices\/new\?name=/);
+  await expect(page.getByLabel('Назва українською')).toHaveValue('Желатин');
+  await expect(page.getByRole('button', { name: /Gelatina em Folhas/ })).toBeVisible();
+});

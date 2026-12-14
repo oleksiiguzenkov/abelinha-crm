@@ -47,6 +47,33 @@ export function parseListState(v: unknown): LidlListState {
   return { items, itemIds: items.map((i) => i.id) };
 }
 
+/**
+ * A shopping-list item shown as the app's own product card (photo, pack, price), shaped like the items the app itself
+ * adds from its search (read from the owner's list 2026-12-14: «MIMOSA Leite com Chocolate 4x200ml, Qty. 5»).
+ * Null when the product has no usable id, title or Lidl CDN image — the caller then sends a plain text item.
+ */
+export function catalogListItem(p: Record<string, unknown> | null, id: string, quantity: number, stamp: string): LidlItem | null {
+  if (!p || typeof p.id !== 'string' || !/^[\w.-]{1,64}$/.test(p.id) || typeof p.title !== 'string' || !p.title.trim()) return null;
+  const first = Array.isArray(p.imageUrls) ? p.imageUrls.find((u) => typeof u === 'string') : undefined;
+  let img: URL; try { img = new URL(String(first)); } catch { return null; }
+  if (img.protocol !== 'https:' || !isLidlPlusHost(img.hostname)) return null;
+  img.searchParams.delete('im');
+  const base = img.toString();
+  const size = (n: number) => ({ url: `${base}${base.includes('?') ? '&' : '?'}im=Resize%3d(${n})` });
+  const pr = obj(p.price) ?? {};
+  const notes = (Array.isArray(pr.annotations) ? pr.annotations : []).filter((a): a is string => typeof a === 'string');
+  const price = typeof pr.price === 'number' ? pr.price : null;
+  return {
+    id, productSource: 'SHOPPINGLIST_SEARCH', type: 'ProductCatalog', productId: p.id,
+    title: p.title.trim().slice(0, 120), brand: typeof p.brand === 'string' ? p.brand.slice(0, 60) : '',
+    packaging: notes.find((a) => !a.includes('=')) ?? '',
+    ...(price !== null ? { price: { price, deposit: 0, priceWithoutDeposit: typeof pr.priceWithoutDeposit === 'number' ? pr.priceWithoutDeposit : price, currency: 'EUR',
+      ...(notes.some((a) => a.includes('=')) ? { basePrice: notes.find((a) => a.includes('='))!, basePriceWithoutDeposit: notes.find((a) => a.includes('='))! } : {}) } } : {}),
+    images: { thumbnail: size(144), medium: size(384), big: size(1125), original: { url: base }, aiGenerated: false },
+    country: COUNTRY, quantity, isChecked: false, lastUpdate: stamp,
+  };
+}
+
 /** Catalog results → photo candidates: groceries, an https image, 768 px (sharp in the big view) instead of the 144 px thumbnail. */
 export function parseCatalog(v: unknown): LidlCandidate[] {
   const out: LidlCandidate[] = [];
@@ -127,6 +154,13 @@ export class LidlShoppingApi {
    * The store's assortment search, as in the app (hakimarun/lidl-plus-api LIDL_PLUS_API.md L633; probed 2026-12-13:
    * Accept-Language must be two letters). Food lines only, at most 6; each as a photo candidate with its Lidl Plus id.
    */
+  /** One catalog product by its id (probed 2026-12-14): what a «ProductCatalog» list item needs. Null when Lidl has no such product. */
+  async catalogProduct(storeId: string, id: string, date: string): Promise<Record<string, unknown> | null> {
+    try {
+      return obj(await this.call('GET', `${CATALOG_BASE}/${COUNTRY}/store/${encodeURIComponent(storeId)}/products/${encodeURIComponent(id)}?date=${date}`, { 'Accept-Language': 'pt' }));
+    } catch (e) { if (e instanceof LidlShoppingError && e.kind === 'not_found') return null; throw e; }
+  }
+
   async catalogSearch(storeId: string, q: string, date: string): Promise<LidlCandidate[]> {
     const r = obj(await this.call('GET', `${CATALOG_BASE}/${COUNTRY}/store/${encodeURIComponent(storeId)}/search?q=${encodeURIComponent(q)}&date=${date}`, { 'Accept-Language': 'pt' }));
     return parseCatalog(r?.results);

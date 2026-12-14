@@ -396,3 +396,42 @@ test('ticked_crm_item_stays', async () => {
   assert.deepEqual(s.list().items.find((i) => i.id === id), before);
   for (const q of s.fake.state.requests) assert.deepEqual((q.body as { list?: { deletedItems?: unknown[] } })?.list?.deletedItems ?? [], []);
 });
+
+test('product_with_lidl_plus_id_goes_as_a_product_card', async () => {
+  // owner 2026-12-14 (a screenshot of the app's list): «Почему в Лидл плюс не долетает изображение?»
+  const s = scene();
+  // first send: text items (no Lidl Plus id yet)
+  await s.send();
+  const textId = s.list().items.find((i) => String(i.title).startsWith('MANTEIGA'))!.id;
+  // the butter gets its Lidl Plus id: the next send replaces the text item with the app's product card
+  s.db.prepare('UPDATE products SET lidl_plus_id = ? WHERE id = ?').run('8835544065899_PT', s.butter);
+  const r = await s.send(NOW + 60_000);
+  assert.equal(r.error, undefined, JSON.stringify(r));
+  const items = s.list().items;
+  assert.ok(!items.some((i) => i.id === textId), 'the old text item is gone');
+  const c = items.find((i) => i.type === 'ProductCatalog')!;
+  assert.ok(c, JSON.stringify(items));
+  assert.equal(c.productId, '8835544065899_PT');
+  assert.equal(c.title, 'Canela em Pau'); assert.equal(c.brand, 'Kania');
+  assert.equal(c.quantity, 2); assert.equal(c.packaging, '30g');
+  assert.equal((c.price as { price: number }).price, 0.78);
+  const img = c.images as Record<string, { url: string }>;
+  assert.match(img.medium.url, /^https:\/\/mam\.cdn\.schwarz\/.*im=Resize%3d\(384\)$/);
+  assert.equal(s.mapping().find((m) => m.product_id === s.butter)!.item_id, c.id);
+  // a third send changes nothing; a new need changes only the quantity of the card
+  const w0 = s.writes().length;
+  assert.equal((await s.send(NOW + 120_000)).error, undefined);
+  assert.equal(s.writes().length, w0);
+  s.order(1000, '2026-12-13');
+  assert.equal((await s.send(NOW + 180_000)).error, undefined);
+  const c2 = s.list().items.find((i) => i.id === c.id)!;
+  assert.equal(c2.type, 'ProductCatalog'); assert.equal(c2.title, 'Canela em Pau'); assert.ok(Number(c2.quantity) > 2);
+});
+
+test('unknown_lidl_plus_id_falls_back_to_text', async () => {
+  const s = scene();
+  s.db.prepare('UPDATE products SET lidl_plus_id = ? WHERE id = ?').run('0000000000000_PT', s.butter);
+  const r = await s.send();
+  assert.equal(r.error, undefined);
+  assert.ok(s.list().items.some((i) => i.type === 'FreeText' && String(i.title).startsWith('MANTEIGA')));
+});

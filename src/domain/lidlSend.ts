@@ -6,8 +6,9 @@ import type { DB } from '../db/index.ts';
 import { shoppingList, type ShopList } from './shopping.ts';
 import { kvGet, kvSet, secretGet } from './kv.ts';
 import { notify } from './notify.ts';
-import { LidlShoppingError, lidlStamp, type LidlItem, type LidlList, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
+import { LidlShoppingError, lidlStamp, catalogListItem, type LidlItem, type LidlList, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
 import { log, errCode } from '../lib/log.ts';
+import { localDate } from '../lib/time.ts';
 
 export const TITLE_MAX = 100;
 export const SEND_LOCK_MS = 60_000;
@@ -17,7 +18,7 @@ export interface LidlConfig { listId: string | null; listTitle: string | null; s
 export interface LidlListsCache { lists: LidlList[]; favoriteStore: string | null; at: number }
 export type SendError = 'no_token' | 'expired' | 'network' | 'api' | 'not_found' | 'not_saved' | 'no_lists' | 'no_store' | 'busy' | 'nothing';
 export interface SendResult { at: number; added: number; updated: number; unchanged: number; checked: number; removed?: number; listTitle: string | null; error?: SendError }
-export interface WantItem { productId: number; title: string; quantity: number }
+export interface WantItem { productId: number; title: string; quantity: number; plusId?: string | null }
 
 export function lidlConfig(db: DB): LidlConfig { return kvGet<LidlConfig>(db, 'lidl_shopping', { listId: null, listTitle: null, storeId: null }); }
 export function saveLidlConfig(db: DB, c: LidlConfig, now: number): void { kvSet(db, 'lidl_shopping', c, now); }
@@ -92,14 +93,46 @@ export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi
       storeId = normalizeStoreId(await api.favoriteStore());
       if (!storeId) return finish('no_store');
     }
-    const current = await api.sync(listId, storeId, [], []);
-    const onServer = new Map(current.items.map((i) => [i.id, i]));
+    // a product with its Lidl Plus id goes as the app's own product card with photo, pack and price
+    // (owner 2026-12-14: «Почему в Лидл плюс не долетает изображение?»); without one, as text
+    const plusOf = db.prepare('SELECT lidl_plus_id FROM products WHERE id = ?');
+    for (const w of want) w.plusId = (plusOf.get(w.productId) as { lidl_plus_id: string | null } | undefined)?.lidl_plus_id ?? null;
+    const date = localDate(now);
+    const details = new Map<string, Record<string, unknown> | null>();
+    const card = async (w: WantItem, id: string, stamp: string): Promise<LidlItem | null> => {
+      if (!w.plusId) return null;
+      try {
+        if (!details.has(w.plusId)) details.set(w.plusId, await api.catalogProduct(storeId!, w.plusId, date));
+        return catalogListItem(details.get(w.plusId)!, id, w.quantity, stamp);
+      } catch (e) { if (e instanceof LidlShoppingError && e.kind === 'auth') throw e; log('lidl_card_failed', { err: errCode(e) }); details.set(w.plusId, null); return null; }
+    };
+    let current = await api.sync(listId, storeId, [], []);
+    let onServer = new Map(current.items.map((i) => [i.id, i]));
     type Row = { product_id: number; item_id: string; title: string; quantity: number; pending: number };
     const mapped = new Map((db.prepare('SELECT product_id, item_id, title, quantity, pending FROM lidl_list_items WHERE list_id = ?').all(listId) as Row[]).map((r) => [r.product_id, r]));
     const up = db.prepare('INSERT INTO lidl_list_items(list_id, product_id, item_id, quantity, title, sent_at, pending) VALUES (?,?,?,?,?,?,?) ON CONFLICT(list_id, product_id) DO UPDATE SET item_id = excluded.item_id, quantity = excluded.quantity, title = excluded.title, sent_at = excluded.sent_at, pending = excluded.pending');
     const confirm = db.prepare('UPDATE lidl_list_items SET pending = 0 WHERE list_id = ? AND product_id = ?');
     const stamp = lidlStamp(now);
-    type Rec = { productId: number; itemId: string; quantity: number; title: string; isNew: boolean };
+    // a text item the CRM sent earlier for a product that now has its Lidl Plus id becomes the product card. The text item
+    // is deleted first and only a confirmed deletion frees the product for its card, so a lost write never orphans it
+    // (review 110318 F1); one the owner ticked or edited herself (title or quantity) stays as she left it (F2)
+    const swap: { productId: number; itemId: string }[] = [];
+    for (const w of want) {
+      const row = mapped.get(w.productId); const srv = row ? onServer.get(row.item_id) : undefined;
+      if (!row || !srv || row.pending || !w.plusId || srv.type === 'ProductCatalog' || srv.isChecked) continue;
+      if (srv.title !== row.title || srv.quantity !== row.quantity) continue;
+      if (await card(w, 'probe', stamp)) swap.push({ productId: w.productId, itemId: srv.id });
+    }
+    if (swap.length) {
+      const drop = new Set(swap.map((x) => x.itemId));
+      const order0 = current.itemIds.filter((id) => !drop.has(id));
+      await api.sync(listId, storeId, [], order0, swap.map((x) => ({ itemId: x.itemId, lastUpdate: stamp })));
+      current = await api.sync(listId, storeId, [], order0);
+      onServer = new Map(current.items.map((i) => [i.id, i]));
+      const forget0 = db.prepare('DELETE FROM lidl_list_items WHERE list_id = ? AND product_id = ?');
+      db.transaction(() => { for (const x of swap) if (!onServer.has(x.itemId)) { forget0.run(listId, x.productId); mapped.delete(x.productId); } })();
+    }
+    type Rec = { productId: number; itemId: string; quantity: number; title: string; isNew: boolean; plusId?: string };
     const changes: LidlItem[] = []; const newIds: string[] = []; const record: Rec[] = [];
     for (const w of want) {
       const row = mapped.get(w.productId);
@@ -109,15 +142,17 @@ export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi
         if (srv.isChecked) { counts.checked++; continue; }
         // compared with what the CRM last sent, not with the app: the owner's own edits stay until the need changes (F2)
         if (row.title === w.title && row.quantity === w.quantity) { counts.unchanged++; continue; }
-        changes.push({ ...srv, title: w.title, quantity: w.quantity, lastUpdate: stamp });
-        record.push({ productId: w.productId, itemId: srv.id, quantity: w.quantity, title: w.title, isNew: false });
+        const isCard = srv.type === 'ProductCatalog' && typeof srv.productId === 'string';
+        changes.push(isCard ? { ...srv, quantity: w.quantity, lastUpdate: stamp } : { ...srv, title: w.title, quantity: w.quantity, lastUpdate: stamp });
+        record.push({ productId: w.productId, itemId: srv.id, quantity: w.quantity, title: w.title, isNew: false, ...(isCard ? { plusId: String(srv.productId) } : {}) });
         counts.updated++;
       } else {
         // never sent, or deleted in the app and still needed: a new item; a pending write that never landed reuses its id
         const id = row?.pending ? row.item_id : randomUUID();
-        changes.push({ id, type: 'FreeText', title: w.title, quantity: w.quantity, isChecked: false, lastUpdate: stamp });
+        const c = await card(w, id, stamp);
+        changes.push(c ?? { id, type: 'FreeText', title: w.title, quantity: w.quantity, isChecked: false, lastUpdate: stamp });
         newIds.push(id);
-        record.push({ productId: w.productId, itemId: id, quantity: w.quantity, title: w.title, isNew: true });
+        record.push({ productId: w.productId, itemId: id, quantity: w.quantity, title: w.title, isNew: true, ...(c ? { plusId: w.plusId! } : {}) });
         counts.added++;
       }
     }
@@ -141,7 +176,8 @@ export async function sendToLidl(db: DB, secretKey: Buffer, api: LidlShoppingApi
     await api.sync(listId, storeId, changes, order, stale.map((s) => ({ itemId: s.itemId, lastUpdate: stamp })));
     // the write's answer echoes what was sent even when dropped: read the list back (coordinator.py:351-379)
     const back = new Map((await api.sync(listId, storeId, [], order)).items.map((i) => [i.id, i]));
-    const kept = (r: Rec) => { const g = back.get(r.itemId); return !!g && g.title === r.title && g.quantity === r.quantity; };
+    // a product card keeps Lidl's own title: it is recognised by its product id
+    const kept = (r: Rec) => { const g = back.get(r.itemId); return !!g && g.quantity === r.quantity && (r.plusId ? g.productId === r.plusId : g.title === r.title); };
     const ok = record.filter(kept);
     const removed = stale.filter((s) => !back.has(s.itemId));
     counts.removed = removed.length;
