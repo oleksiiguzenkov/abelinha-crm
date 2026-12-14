@@ -1,4 +1,5 @@
-// Ukrainian translations of incoming client messages (spec 2026-12-12 §3): once per message, stored, shown as
+// Ukrainian translations of chat messages (spec 2026-12-12 §3), the owner's own replies too (owner 2026-12-14:
+// «второе сообщение тоже должно быть с переводом»): once per message, stored, shown as
 // «Переклад: …». Only chats that may go to AI (not hidden, not erased, flagged or tied to a client); Ukrainian and
 // Russian are never sent (a local script check first, then the model's own answer).
 import type { DB } from '../db/index.ts';
@@ -11,7 +12,7 @@ export const TRANSLATE_PER_PASS = 20;
 
 export async function translateIncoming(db: DB, ai: AiClient, o: { limit?: number } = {}): Promise<number> {
   const rows = db.prepare(`SELECT m.id, m.text FROM messages m JOIN chats c ON c.id = m.chat_id
-    WHERE m.direction = 'in' AND m.lang IS NULL AND m.deleted_at IS NULL AND TRIM(m.text) != ''
+    WHERE m.lang IS NULL AND m.deleted_at IS NULL AND TRIM(m.text) != ''
       AND c.hidden = 0 AND c.erased = 0 AND (c.prefilter_hit = 1 OR c.client_id IS NOT NULL)
     ORDER BY m.sent_at DESC, m.id DESC LIMIT ?`).all((o.limit ?? TRANSLATE_PER_PASS) * 3) as { id: number; text: string }[];
   const set = db.prepare('UPDATE messages SET lang = ?, translation_uk = ? WHERE id = ?');

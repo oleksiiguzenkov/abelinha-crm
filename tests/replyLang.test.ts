@@ -21,13 +21,15 @@ test('incoming_translation_once', async () => {
   const rows = tr(w.db, chatId);
   assert.deepEqual(rows.map((r) => r.t), ['[uk] Olá! Queria um bolo para sábado', null, null, '[uk] <b>Hi</b> there']);
   assert.deepEqual(rows.map((r) => r.lang), ['pt', 'uk', 'ru', 'en']);
-  assert.equal(calls(w.ai, 'translate'), 2, 'Ukrainian and Russian are never sent');
+  assert.equal(calls(w.ai, 'translate'), 3, 'Ukrainian and Russian are never sent; the owner\'s Portuguese reply is');
+  // the owner's own reply gets its Ukrainian too (owner 2026-12-14)
+  assert.equal((w.db.prepare("SELECT translation_uk t FROM messages WHERE chat_id = ? AND direction = 'out'").get(chatId) as { t: string }).t, '[uk] Combinado!');
   await translateIncoming(w.db, w.ai);
-  assert.equal(calls(w.ai, 'translate'), 2, 'stored: not translated again');
+  assert.equal(calls(w.ai, 'translate'), 3, 'stored: not translated again');
   const page = await w.get(`/chats/${chatId}`);
   assert.match(page.body, /<p class="tr" lang="uk">Переклад: \[uk\] Olá! Queria um bolo para sábado<\/p>/);
   assert.match(page.body, /Переклад: \[uk\] &lt;b&gt;Hi&lt;\/b&gt; there/, 'escaped');
-  assert.equal((page.body.match(/class="tr"/g) ?? []).length, 2);
+  assert.equal((page.body.match(/class="tr"/g) ?? []).length, 3);
   // an edit clears and re-makes the translation
   const ext = (w.db.prepare("SELECT external_id e FROM messages WHERE chat_id = ? AND text LIKE 'Olá!%'").get(chatId) as { e: string }).e;
   ingest(w.db, 'whatsapp', { chatExternalId: 'chat-ana', chatTitle: 'Ana Silva', externalId: ext, direction: 'in', text: 'Olá! Queria dois bolos', sentAt: NOW, editedAt: NOW }, { now: NOW });
