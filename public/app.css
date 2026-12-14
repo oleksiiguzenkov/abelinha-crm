@@ -997,3 +997,6 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .composer .genstatus::before { content: ''; flex: none; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
 .composer.generating .tones .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .composer .genstatus::before { animation-duration: 2.4s; } }
+/* with a draft (and its Ukrainian) the composer is taller than a phone screen: it stops sticking and scrolls with
+   the chat, so the client's message stays readable above it (owner 2026-12-14: «блок не скроллится») */
+.composer:has(.draftuk), .composer.generating { position: static; }

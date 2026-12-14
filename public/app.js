@@ -143,7 +143,10 @@
 
   // Scroll a chat to the newest message.
   const msgs = $('.msgs');
-  if (msgs && msgs.lastElementChild) msgs.lastElementChild.scrollIntoView({ block: 'end' });
+  // with a draft: the client's latest message at the top, the draft right under it
+  const lastIn = msgs && [...msgs.querySelectorAll('.msg.in')].pop();
+  if (lastIn && $('#composer .draftuk')) lastIn.scrollIntoView({ block: 'start' });
+  else if (msgs && msgs.lastElementChild) msgs.lastElementChild.scrollIntoView({ block: 'end' });
 
   // Voice: the composer's reply language goes with the voice form; a chosen audio file is sent at once.
   const vf = $('form[data-voice]');

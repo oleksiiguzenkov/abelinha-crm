@@ -114,3 +114,26 @@ test('generating a reply shows a loader and the live refresh never cuts it off',
   await expect(page.locator('.genstatus')).toHaveCount(0);
 });
 });
+
+// owner 2026-12-14: «после генерации этот блок не скроллится и я не вижу, на какое сообщение мы отвечаем»
+test('after a draft the client message is on screen and the page scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 430, height: 800 });
+  const long = 'Oi Eugenia, sim vou querer então 2 fatias deste bolo para experimentar. Pego na segunda com você? Quais são os sabores de bolo que fará no tamanho de meio quilo? De qualquer forma vou querer encomendar o Napoleão para o Natal, para pegar no dia 24 pela manhã.';
+  await incoming(page, { channel: 'whatsapp', chat: 'wa-scroll', title: 'Scroll Rita', text: long });
+  await page.goto('/chats');
+  await page.locator('a.chatrow', { hasText: 'Scroll Rita' }).first().click();
+  await page.getByRole('button', { name: /Згенерувати відповідь/ }).click();
+  await expect(page.locator('.draftuk')).toBeVisible();
+  // the client's message is visible, not hidden under the composer
+  const msg = page.locator('.msg.in', { hasText: 'Pego na segunda' }).last();
+  const m = (await msg.boundingBox())!; const c = (await page.locator('#composer').boundingBox())!;
+  expect(m.y).toBeGreaterThanOrEqual(-1);
+  expect(m.y, 'the message starts above the composer').toBeLessThan(c.y);
+  expect(await page.locator('#composer').evaluate((e) => getComputedStyle(e).position)).toBe('static');
+  // and the page scrolls down to the send button
+  await page.locator('#composer .send').scrollIntoViewIfNeeded();
+  await expect(page.locator('#composer .send')).toBeInViewport();
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.locator('.msg.in', { hasText: 'Pego na segunda' }).last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '.tmp/composer-scroll-430.png' });
+});
