@@ -76,7 +76,6 @@ test('jev and language screens', async ({ page }) => {
     for (const [name, url] of [['chat-jev', chatUrl], ['order-convo', orderUrl], ['connections-jev', '/more/connections#jev']] as const) {
       await page.goto(url);
       await page.evaluate(() => document.fonts.ready);
-      if (name === 'chat-jev') { await page.locator('#ai-details summary').click(); }
       const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 ? ''
         : [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('.tones, .seg, .sr-only')).slice(0, 4).map((e) => `${e.tagName}.${e.className}#${e.closest("[id]")?.id}`).join(' | '));
       expect(wide, `${tag} ${name}: no sideways scroll`).toBe('');

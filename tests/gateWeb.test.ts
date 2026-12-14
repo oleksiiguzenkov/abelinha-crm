@@ -19,7 +19,9 @@ test('proposal_card_confidence', async () => {
   assert.equal(getProposal(w.db, pid!)!.confidence, 0.874);
   const page = await w.get(`/chats/${chatId}`);
   assert.match(page.body, /<span class="conf">впевненість 87%<\/span>/);
-  assert.match(page.body, /data-jev-last>Jev [^<]*: домовились <strong class="num">87%<\/strong>, зміна чи оплата <strong class="num">10%<\/strong> — передано OpenAI/);
+  // owner 2026-12-14 («ШІ в цьому чаті — кому это нужно?»): no gate details on the chat page; the recheck is in the ⋯ menu
+  assert.doesNotMatch(page.body, /ШІ в цьому чаті|data-jev-last/);
+  assert.match(page.body, new RegExp(`action="/chats/${chatId}/recheck"[^]*?Знайти замовлення в чаті`));
 });
 
 test('jev_threshold_setting', async () => {

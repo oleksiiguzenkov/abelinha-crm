@@ -18,8 +18,6 @@ test('demo shows gate and translations', async ({ page }) => {
   await page.locator('a.chatrow', { hasText: 'Lúcia Demo' }).click();
   await expect(page.locator('.msg.in .tr').first()).toContainText('Переклад:');
   await expect(page.locator('.ai .conf')).toContainText(/впевненість \d+%/);
-  await page.locator('#ai-details summary').click();
-  await expect(page.locator('[data-jev-last]')).toContainText('передано OpenAI');
   await expect(page.getByRole('radio', { name: /Як у клієнта \(авто\)/ })).toBeChecked();
 });
 
@@ -29,9 +27,10 @@ test('recheck', async ({ page }) => {
   await page.goto('/chats');
   await page.locator('a.chatrow', { hasText: 'Rita Recheck' }).click();
   await expect(page.locator('.ai')).toHaveCount(0);
-  await page.locator('#ai-details summary').click();
-  await expect(page.locator('[data-jev-last]')).toContainText('OpenAI не питали');
-  await page.getByRole('button', { name: 'Перевірити ще раз' }).click();
+  // owner 2026-12-14: no «ШІ в цьому чаті» block; the recheck lives in the chat's ⋯ menu
+  await expect(page.locator('#ai-details')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Дії з чатом' }).click();
+  await page.getByRole('button', { name: 'Знайти замовлення в чаті' }).click();
   await expect(page).toHaveURL(/t=rechecked_found/);
   await expect(page.locator('.ai').first()).toContainText('ШІ знайшов домовленість');
 });

@@ -123,17 +123,10 @@ ${m.order_id ? postButton(`/chats/${c.id}/messages/${m.id}/unlink`, html`${icon(
       .map((r) => html`<li class="msg out pending" data-channel="${c.channel}"><p class="tx">${r.text}</p><span class="tm">${r.status === 'failed' ? html`<span class="err">не надіслано</span>` : 'надсилається…'}</span></li>`);
     const chatMenu = menu('chat-menu', 'Дії з чатом', html`
 ${c.client_id ? html`<a class="btn" href="/clients/${c.client_id}">${icon('user', 20)} Картка клієнта</a>` : ''}
+${c.hidden ? '' : postButton(`/chats/${c.id}/recheck`, html`${icon('spark', 20)} Знайти замовлення в чаті`)}
 ${postButton(`/chats/${c.id}/read`, html`${icon('check', 20)} Позначити прочитаним`)}
 ${postButton(`/chats/${c.id}/hide`, html`${icon('eye', 20)} ${c.hidden ? 'Показати чат' : 'Приховати чат'}`, { fields: { hidden: c.hidden ? 0 : 1 } })}<hr aria-hidden="true">
 ${postButton(`/chats/${c.id}/erase`, html`${icon('trash', 20)} Стерти чат`, { kind: 'danger', confirm: 'Стерти всі повідомлення й медіа цього чату? Відновити не можна.' })}`);
-    const jl = (() => { try { return c.jev_last ? JSON.parse(c.jev_last) as JevLast : null; } catch { return null; } })();
-    const pct = (n: number) => `${Math.round(n * 100)}%`;
-    const freeCount = windowMessages(db, id).length;
-    const aiDetails = !c.hidden ? html`<details class="card pad aidetails" id="ai-details"><summary>${icon('spark', 16)} ШІ в цьому чаті</summary><div class="stack">
-<p class="small" style="margin:0">Нових повідомлень без замовлення: <strong class="num">${freeCount}</strong></p>
-${jl ? html`<p class="small" style="margin:0" data-jev-last>Jev ${ukDayShort(localDate(jl.at))} ${localTime(jl.at)}: домовились <strong class="num">${pct(jl.agreed)}</strong>, зміна чи оплата <strong class="num">${pct(jl.changeOrPaid)}</strong> — ${jl.routed ? 'передано OpenAI' : `нижче порогу ${pct(s.jevThreshold)}, OpenAI не питали`}</p>` : html`<p class="small muted" style="margin:0">Jev ще не оцінював цей чат.</p>`}
-${postButton(`/chats/${c.id}/recheck`, html`${icon('spark', 18)} Перевірити ще раз`, { sm: true })}
-<span class="small muted">Ще раз перевіряє переписку повною моделлю OpenAI, навіть якщо Jev сказав «ні».</span></div></details>` : '';
     const body = html`${liveMark()}<header class="topbar chathead"><a class="back" href="/chats" aria-label="Назад до чатів">${icon('back')}</a><span class="avatar" data-channel="${c.channel}" aria-hidden="true">${initials(c.title)}</span>
 <div class="who"><h1>${c.title}</h1><div class="date">${channelTag(c.channel)}${o.draft || lang ? html`<span class="muted">· ${LANGS[lang] ?? lang}</span>` : ''}</div></div>
 ${button(html`${icon('plus', 18)}<span class="lbl">Замовлення</span>`, { href: `/orders/new?chat=${c.id}`, sm: true, cls: 'neworder', attrs: 'aria-label="Нове замовлення з цього чату"' })}${chatMenu}</header>
@@ -161,7 +154,6 @@ ${button(html`${icon('mic', 16)} Перекласти аудіо`, { attrs: 'for
 </div><aside class="stack">
 ${c.client_id ? html`<a class="row card asidecard" href="/clients/${c.client_id}">${icon('user', 20)}<span class="grow"><strong>Картка клієнта</strong><span class="sub">Нотатки, замовлення, експорт</span></span>${icon('chev', 18)}</a>` : ''}
 ${section('Замовлення з цього чату', orders.length ? html`<div class="stack">${orders.map((x) => orderRow(db, x, { showDate: true }))}</div>` : html`<p class="small muted">${chatAllowsAi(c) ? 'Ще немає. Коли в чаті домовитесь, ШІ сам запропонує замовлення — ви лише підтвердите.' : 'ШІ для цього чату вимкнено — створіть замовлення кнопкою «Замовлення» вгорі.'}</p>`)}
-${aiDetails}
 ${others.length ? section('Інші канали клієнта', html`<div class="list">${others.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>`) : ''}
 </aside></div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
