@@ -13,11 +13,14 @@ export function saveSubscription(db: DB, s: PushSub, now: number): void {
 
 export async function sendPending(db: DB, send: PushSender): Promise<number> {
   const subs = db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions').all() as PushSub[];
-  const pending = db.prepare('SELECT * FROM notifications WHERE pushed = 0 ORDER BY id LIMIT 20').all() as { id: number; title: string; body: string; link: string }[];
+  const pending = db.prepare('SELECT * FROM notifications WHERE pushed = 0 ORDER BY id LIMIT 20').all() as { id: number; kind: string; title: string; body: string; link: string; read_at: number | null }[];
   let sent = 0;
   for (const n of pending) {
     const unread = (db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE read_at IS NULL').get() as { c: number }).c;
-    const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, badge: unread });
+    // a message the owner has already seen in the open chat is not pushed
+    if (n.kind === 'message' && n.read_at) { db.prepare('UPDATE notifications SET pushed = 1 WHERE id = ?').run(n.id); continue; }
+    // one banner per chat: a newer message replaces the older one on the phone
+    const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, badge: unread, ...(n.kind === 'message' ? { tag: n.link } : {}) });
     for (const s of subs) {
       try {
         const code = await send(s, payload);

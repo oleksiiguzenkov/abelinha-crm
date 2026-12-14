@@ -968,3 +968,10 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 .connfacts dd { margin: 0; font-weight: 700; text-align: right; }
 .grid-cards.conn .conn-off { margin-top: auto; padding-top: 4px; }
 .grid-cards.conn .conn-off .btn.danger { background: transparent; border-color: var(--line); }
+/* Чати: «Приховати» on each row of the list */
+.chatitem { display: flex; align-items: center; }
+.chatitem .chatrow { flex: 1; min-width: 0; border: 0; }
+.chatitem .hidebtn { flex: none; padding-right: 6px; }
+.chatitem .hidebtn .iconbtn { position: relative; color: var(--muted); }
+.chatitem .hidebtn .slash { position: absolute; left: 50%; top: 50%; width: 22px; height: 2px; background: currentColor; transform: translate(-50%, -50%) rotate(-45deg); border-radius: 2px; }
+.chatitem .hidebtn .iconbtn:hover { color: var(--cocoa); }

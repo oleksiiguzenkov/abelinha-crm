@@ -47,3 +47,52 @@ test('connected_channel_card_shows_facts', async () => {
   assert.match(tg, /href="\/chats\?channel=telegram">Відкрити чати/);
   assert.match(tg, /class="conn-off"[^]*Відключити/);
 });
+
+test('hide_chat_from_the_list_and_back', async () => {
+  const w = await web();
+  const chat = talk(w.db, 'telegram', [['in', 'Канал новин']], { chat: 'tg-news', title: 'Новини' });
+  let list = (await w.get('/chats?channel=telegram')).body;
+  assert.match(list, new RegExp(`action="/chats/${chat}/hide"[^]*?name="hidden" value="1"[^]*?name="back" value="/chats\\?channel=telegram"`));
+  const r = await w.post(`/chats/${chat}/hide`, { hidden: '1', back: '/chats?channel=telegram' });
+  assert.equal(r.location, '/chats?channel=telegram&t=hidden');
+  assert.equal((w.db.prepare('SELECT hidden FROM chats WHERE id = ?').get(chat) as { hidden: number }).hidden, 1);
+  list = (await w.get('/chats?channel=telegram')).body;
+  assert.doesNotMatch(list, /Новини/);
+  const hiddenList = (await w.get('/chats?hidden=1')).body;
+  assert.match(hiddenList, /Новини/); assert.match(hiddenList, /aria-label="Показати чат «Новини»"/);
+  await w.post(`/chats/${chat}/hide`, { hidden: '0', back: '/chats?hidden=1' });
+  assert.equal((w.db.prepare('SELECT hidden FROM chats WHERE id = ?').get(chat) as { hidden: number }).hidden, 0);
+  // an outside address is never a redirect target
+  const evil = await w.post(`/chats/${chat}/hide`, { hidden: '1', back: 'https://evil.example/chats' });
+  assert.equal(evil.location, '/chats?t=hidden');
+  const evil2 = await w.post(`/chats/${chat}/hide`, { hidden: '1', back: '//evil.example' });
+  assert.equal(evil2.location, '/chats?t=hidden');
+});
+
+test('new_incoming_message_pushes_who_and_what', async () => {
+  const { ingest } = await import('../src/domain/sync.ts');
+  const { sendPending } = await import('../src/jobs/push.ts');
+  const w = await web();
+  const now = Date.now();
+  const msg = (id: string, text: string, o: Partial<{ sentAt: number; direction: 'in' | 'out'; mediaKind: string; chat: string; title: string }> = {}) =>
+    ({ chatExternalId: o.chat ?? 'p1', chatTitle: o.title ?? 'Rita Silva', externalId: id, direction: o.direction ?? 'in', text, sentAt: o.sentAt ?? now, ...(o.mediaKind ? { mediaKind: o.mediaKind } : {}) }) as never;
+  ingest(w.db, 'whatsapp', msg('m1', 'Olá! Queria um bolo para sábado'), { now });
+  ingest(w.db, 'whatsapp', msg('m2', '', { mediaKind: 'photo' }), { now });
+  ingest(w.db, 'whatsapp', msg('m3', 'a minha resposta', { direction: 'out' }), { now });
+  ingest(w.db, 'whatsapp', msg('m4', 'antiga', { sentAt: now - 3600_000 }), { now });
+  ingest(w.db, 'whatsapp', msg('m5', 'backfill'), { now, backfill: true });
+  ingest(w.db, 'telegram', msg('h1', 'канал', { chat: 'hid', title: 'Hidden' }), { now });
+  w.db.prepare("UPDATE chats SET hidden = 1 WHERE external_id = 'hid'").run();
+  ingest(w.db, 'telegram', msg('h2', 'ще канал', { chat: 'hid', title: 'Hidden' }), { now });
+  const rows = w.db.prepare("SELECT title, body, link FROM notifications WHERE kind = 'message' ORDER BY id").all() as { title: string; body: string; link: string }[];
+  assert.deepEqual(rows.map((r) => [r.title, r.body]), [['Rita Silva · WhatsApp', 'Olá! Queria um bolo para sábado'], ['Rita Silva · WhatsApp', '📷 Фото'], ['Hidden · Telegram', 'канал']]);
+  // opening the chat marks its pushes seen; a seen one is never sent
+  const chat = rows[0].link;
+  await w.get(chat);
+  const sent: string[] = [];
+  w.db.prepare("INSERT INTO push_subscriptions(endpoint, p256dh, auth, created_at) VALUES ('https://push.example/x','k','a',0)").run();
+  await sendPending(w.db, async (_s, p) => { sent.push(p); return 201; });
+  assert.equal(sent.length, 1, 'only the not-yet-seen push goes out');
+  assert.deepEqual(JSON.parse(sent[0]).tag, JSON.parse(sent[0]).link);
+  assert.match(JSON.parse(sent[0]).body, /канал/);
+});

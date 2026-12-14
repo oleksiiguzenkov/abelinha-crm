@@ -57,13 +57,18 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
       (SELECT COUNT(*) FROM proposals p WHERE p.chat_id = c.id AND p.status = 'open') AS props
       FROM chats c WHERE c.erased = 0 AND c.hidden = ? ${ch ? 'AND c.channel = ?' : ''} ${term ? 'AND c.title LIKE ?' : ''} ORDER BY c.last_message_at DESC LIMIT 200`)
       .all(hidden ? 1 : 0, ...(ch ? [ch] : []), ...(term ? [`%${term}%`] : [])) as (Chat & { last_text: string | null; open_orders: number; props: number })[];
+    // «Приховати» right in the list (owner 2026-12-14: «в телеграме много есть не имеющего отношения к клиентам»): back to the same list
+    const listQs = [ch ? `channel=${ch}` : '', hidden ? 'hidden=1' : '', term ? `q=${encodeURIComponent(term)}` : ''].filter(Boolean).join('&');
+    const listUrl = `/chats${listQs ? `?${listQs}` : ''}`;
     const body = html`${liveMark()}${topbar('Чати', { right: button('Клієнти', { href: '/clients', sm: true }) })}
 <form method="get" action="/chats" class="hstack" role="search"><label class="sr-only" for="cq">Пошук</label><input id="cq" name="q" value="${term}" placeholder="Пошук за імʼям">${ch ? html`<input type="hidden" name="channel" value="${ch}">` : ''}${button('Знайти', { sm: true })}</form>
 <div class="seg wrap" role="group" aria-label="Канал"><a href="/chats" class="${!ch && !hidden ? 'on' : ''}">Усі</a>${channels().map((c) => html`<a href="/chats?channel=${c.id}" class="${ch === c.id ? 'on' : ''}" data-channel="${c.id}"><span class="chan" aria-hidden="true"><i style="background:${c.color}"></i></span>${c.label}</a>`)}<a href="/chats?hidden=1" class="${hidden ? 'on' : ''}">Приховані</a></div>
-${rows.length ? html`<div class="list">${rows.map((c) => html`<a class="chatrow row" href="/chats/${c.id}"><span class="avatar" data-channel="${c.channel}">${initials(c.title)}</span>
+${rows.length ? html`<div class="list">${rows.map((c) => html`<div class="chatitem"><a class="chatrow row" href="/chats/${c.id}"><span class="avatar" data-channel="${c.channel}">${initials(c.title)}</span>
 <span class="grow"><span class="between"><strong>${c.title}</strong><span class="small muted">${when(c.last_message_at)}</span></span>
 <span class="sub">${(c.last_text ?? '').slice(0, 90)}</span><span class="hstack">${channelTag(c.channel)}${c.props ? chip('ШІ: пропозиція', 'warn') : ''}${c.open_orders ? chip(`${c.open_orders} зам.`, 'ok') : ''}</span></span>
-${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочитаних">${c.unread}</span>` : ''}</a>`)}</div>` : empty(hidden ? 'Прихованих чатів немає' : 'Чатів поки немає', hidden ? 'Приховані чати ніколи не йдуть у ШІ.' : 'Підключіть Telegram, WhatsApp або Instagram у «Ще → Підключення».', hidden ? undefined : button('Підключення', { href: '/more/connections', kind: 'primary' }))}`;
+${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочитаних">${c.unread}</span>` : ''}</a>
+<form method="post" action="/chats/${c.id}/hide" class="hidebtn"><input type="hidden" name="hidden" value="${hidden ? 0 : 1}"><input type="hidden" name="back" value="${listUrl}">
+<button type="submit" class="iconbtn ghost" aria-label="${hidden ? 'Показати' : 'Приховати'} чат «${c.title}»" title="${hidden ? 'Показати чат' : 'Приховати чат — він зникне зі списку й ніколи не піде в ШІ'}">${icon('eye', 20)}${hidden ? '' : html`<i class="slash" aria-hidden="true"></i>`}</button></form></div>`)}</div>` : empty(hidden ? 'Прихованих чатів немає' : 'Чатів поки немає', hidden ? 'Приховані чати ніколи не йдуть у ШІ.' : 'Підключіть Telegram, WhatsApp або Instagram у «Ще → Підключення».', hidden ? undefined : button('Підключення', { href: '/more/connections', kind: 'primary' }))}`;
     return sendHtml(reply, shell(db, { title: 'Чати', active: 'chats', body, toast: qs.t }));
   });
 
@@ -162,14 +167,21 @@ ${others.length ? section('Інші канали клієнта', html`<div clas
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.title, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), o.status ?? (errors.length ? 400 : 200));
   };
 
-  app.get('/chats/:id', async (req, reply) => chatPage(req, reply, idParam(req)));
+  app.get('/chats/:id', async (req, reply) => {
+    // the chat is open: its message pushes are seen
+    db.prepare("UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND kind = 'message' AND link = ?").run(ctx.now(), `/chats/${idParam(req)}`);
+    return chatPage(req, reply, idParam(req));
+  });
   app.post('/chats/:id/read', async (req, reply) => {
     db.prepare('UPDATE chats SET unread = 0 WHERE id = ?').run(idParam(req));
     return see(reply, `/chats/${idParam(req)}`);
   });
   app.post('/chats/:id/hide', async (req, reply) => {
-    const id = idParam(req); const hide = body(req).hidden === '1';
+    const id = idParam(req); const b = body(req); const hide = b.hidden === '1';
     setHidden(db, id, hide);
+    // from the list: back to that list (only a /chats list URL is accepted)
+    const back = typeof b.back === 'string' && /^\/chats(\?[\w=&%.-]*)?$/.test(b.back) ? b.back : null;
+    if (back) return see(reply, `${back}${back.includes('?') ? '&' : '?'}t=${hide ? 'hidden' : 'shown'}`);
     return see(reply, hide ? '/chats?t=hidden' : `/chats/${id}?t=shown`);
   });
   app.post('/chats/:id/draft', async (req, reply) => {

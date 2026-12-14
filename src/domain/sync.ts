@@ -28,6 +28,8 @@ export function backfillCutoff(now: number): number {
   return zonedToUtc(minusOneMonth(localDate(now)), localTime(now));
 }
 
+const MEDIA_WORD: Record<string, string> = { photo: '📷 Фото', voice: '🎤 Голосове', video: '🎬 Відео', document: '📎 Файл', sticker: 'Стікер' };
+
 export interface IngestOpts { now: number; backfill?: boolean; mediaDir?: string }
 export type IngestResult = 'inserted' | 'duplicate' | 'updated' | 'skipped_erased' | 'skipped_old';
 
@@ -81,6 +83,13 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
         last_inbound_at = CASE WHEN ? = 'in' THEN MAX(COALESCE(last_inbound_at, 0), ?) ELSE last_inbound_at END,
         unread = unread + CASE WHEN ? = 'in' AND ? = 0 THEN 1 ELSE 0 END, prefilter_hit = MAX(prefilter_hit, ?) WHERE id = ?`)
       .run(m.chatTitle, m.chatTitle.slice(0, 200), m.sentAt, m.direction, m.sentAt, m.direction, o.backfill ? 1 : 0, hit, chat.id);
+    // a push with what was written (owner 2026-12-14): live incoming only, never a hidden chat or a catch-up of old messages
+    if (m.direction === 'in' && !o.backfill && !chat.hidden && m.sentAt >= o.now - 15 * 60_000) {
+      const who = (m.chatTitle.trim() || chat.title || 'Новий чат').slice(0, 60);
+      const what = m.text.trim() || MEDIA_WORD[m.mediaKind ?? ''] || 'Нове повідомлення';
+      notify(db, { dedupe: `msg:${msgId}`, kind: 'message', title: `${who} · ${channelInfo(channel)?.label ?? channel}`,
+        body: what.length > 160 ? `${what.slice(0, 159)}…` : what, link: `/chats/${chat.id}`, channel }, o.now);
+    }
     return 'inserted';
   })();
 }

@@ -75,7 +75,7 @@ self.addEventListener('fetch', (e) => {
 });
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Abelinha CRM' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Abelinha CRM', { body: d.body || '', icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png', data: { link: d.link || '/' } }));
+  e.waitUntil(self.registration.showNotification(d.title || 'Abelinha CRM', { body: d.body || '', icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png', data: { link: d.link || '/' }, ...(d.tag ? { tag: d.tag, renotify: true } : {}) }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
