@@ -70,6 +70,18 @@ test('reply field full width on a phone; Ukrainian under it goes stale on edit a
   await page.getByRole('button', { name: 'Оновити переклад' }).click();
   await expect(uk.locator('[data-uk-text]')).toHaveText('Fica 35 €');
   await expect(page.getByRole('button', { name: 'Оновити переклад' })).toBeHidden();
+  // typing on while the translation is on its way: it is for the older text, so it stays marked stale (review F1)
+  await page.route('**/uk', async (r) => { await new Promise((ok) => setTimeout(ok, 600)); await r.continue(); });
+  await field.fill('Fica 40 €');
+  await page.getByRole('button', { name: 'Оновити переклад' }).click();
+  await field.fill('Fica 45 €');
+  await expect(uk.locator('[data-uk-text]')).toHaveText('Fica 40 €');
+  await expect(uk).toHaveClass(/stale/);
+  await expect(page.getByRole('button', { name: 'Оновити переклад' })).toBeVisible();
+  await page.unroute('**/uk');
+  await page.getByRole('button', { name: 'Оновити переклад' }).click();
+  await expect(uk.locator('[data-uk-text]')).toHaveText('Fica 45 €');
+  await expect(uk).not.toHaveClass(/stale/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#composer').screenshot({ path: '.tmp/composer-uk-390.png' });
 });

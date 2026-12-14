@@ -586,9 +586,11 @@
     if (go) go.addEventListener('click', async () => {
       go.disabled = true; const was = go.textContent; go.textContent = 'Перекладаю…';
       try {
-        const r = await fetch(uk.dataset.ukUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ text: ukField.value }) });
+        // the translation belongs to the text as sent: typing on meanwhile leaves it marked stale (review F1)
+        const sent = ukField.value;
+        const r = await fetch(uk.dataset.ukUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ text: sent }) });
         const j = await r.json();
-        if (r.ok && typeof j.uk === 'string') { uk.querySelector('[data-uk-text]').textContent = j.uk; base = ukField.value; sync(); }
+        if (r.ok && typeof j.uk === 'string') { uk.querySelector('[data-uk-text]').textContent = j.uk; base = sent; sync(); }
         else go.textContent = 'Не вдалося — ще раз';
       } catch { go.textContent = 'Не вдалося — ще раз'; }
       finally { go.disabled = false; if (go.textContent === 'Перекладаю…') go.textContent = was; }
