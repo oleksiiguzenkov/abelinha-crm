@@ -573,6 +573,8 @@ label.iconbtn { cursor: pointer; }
 .tile .v { font-size: 15px; font-weight: 800; overflow-wrap: anywhere; }
 .tile a { text-decoration: none; }
 .paycard { background: var(--honey-tint); border: 1px solid #F2D58A; border-radius: var(--r-card); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+/* a 13 px label beside a 24 px sum: centred in the strip, a shared baseline leaves the label low (owner 2026-12-15) */
+.paycard .between { align-items: center; }
 .paycard .k { font-size: 13px; font-weight: 800; color: var(--honey-ink); }
 .paycard .money { font: 600 24px/1.1 var(--serif); }
 .paycard.ok { background: var(--sage-tint); border-color: #C9E0CC; } .paycard.ok .k { color: var(--sage); }
