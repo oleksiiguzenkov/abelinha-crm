@@ -1001,3 +1001,27 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
    the chat, so the client's message stays readable above it (owner 2026-12-14: «блок не скроллится») */
 /* while generating it stays stuck, so «ШІ пише відповідь…» is on screen wherever the chat is scrolled (review F1) */
 .composer:has(.draftuk):not(.generating) { position: static; }
+
+/* the app on the iPhone's Home Screen: login under the safe areas, the install steps, pull to refresh */
+.login { padding-top: calc(48px + env(safe-area-inset-top, 0px)); padding-bottom: calc(48px + var(--safe-b)); }
+.isteps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.isteps svg { vertical-align: -3px; }
+.isteps + p { margin: 8px 0 0; }
+.card.install { padding: 10px 16px 6px; border-color: var(--honey-light); }
+.install .between { align-items: center; }
+/* the `font` shorthand also resets the inherited tabular-nums: with it Chromium sets Lora's word space twice as wide */
+.install h2 { font: 600 19px/1.25 var(--serif); }
+.install .iconbtn { margin: -2px -10px -2px 0; }
+.install > p { margin: 0; }
+.install details[open] { padding-bottom: 12px; }
+:is(.install details, #install-iphone) > summary { font-weight: 700; }
+.ptr { position: fixed; z-index: 60; left: 50%; top: calc(env(safe-area-inset-top, 0px) - 48px); transform: translate(-50%, var(--y, 0px)); display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); min-height: 40px; padding: 8px 16px 8px 10px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 14px; font-weight: 700; visibility: hidden; pointer-events: none; }
+.ptr[data-state] { visibility: visible; }
+.ptr svg { flex: none; fill: none; stroke: var(--line); stroke-width: 3; transform: rotate(-90deg); }
+.ptr .arc { stroke: var(--honey); stroke-linecap: round; stroke-dasharray: var(--p, 0) 1; }
+.ptr[data-state="ready"] .arc { stroke: var(--sage); }
+.ptr[data-state="busy"] .arc { stroke-dasharray: .3 1; }
+.ptr[data-state="note"] { padding-left: 16px; } .ptr[data-state="note"] svg { display: none; }
+@media (prefers-reduced-motion: no-preference) { .ptr[data-state="busy"] svg { animation: ptrspin .8s linear infinite; } .ptr:is([data-state="busy"], [data-state="note"]) { transition: transform .2s var(--ease); } }
+@keyframes ptrspin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .ptr { transform: translate(-50%, 60px); } }

@@ -3,6 +3,7 @@ import type { DB } from '../../db/index.ts';
 import { html, type Raw } from '../../lib/html.ts';
 import { page, banner, button, type FieldErr } from '../ui.ts';
 import { channelInfo } from '../../channels/registry.ts';
+import { unreadChats } from '../../domain/unread.ts';
 import { DomainError } from '../../domain/catalog.ts';
 import { asset } from '../assets.ts';
 
@@ -20,9 +21,8 @@ export const TOASTS: Record<string, string> = {
 export interface Shell { title: string; active: string; body: Raw | Raw[]; toast?: string; error?: boolean; fab?: boolean; banners?: Raw[] }
 
 export function counts(db: DB) {
-  const chats = (db.prepare('SELECT COUNT(*) AS n FROM chats WHERE unread > 0 AND hidden = 0 AND erased = 0').get() as { n: number }).n;
   const notes = (db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL').get() as { n: number }).n;
-  return { chats, notes };
+  return { chats: unreadChats(db), notes };
 }
 
 export function shell(db: DB, s: Shell): string {

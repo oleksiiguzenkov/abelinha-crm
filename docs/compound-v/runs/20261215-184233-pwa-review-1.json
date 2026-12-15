@@ -1,0 +1,42 @@
+{
+  "snapshot": "67e790e38dd56270d128a3ff7b5f091f42675633",
+  "summary": "Ship, with two non-blocking badge edge cases. All four missing PWA parts (splash, icon number, pull to refresh, install card) are there and work in the emulated installed app; the unit suite, pwa/cache/offline e2e and the WebKit iPhone run all pass. Real iOS splash, icon badge and installation could not be proved here.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7 skipped: the change stores no personal data; only checked that erasing a chat lowers the count and that private answers are no-store",
+    "8",
+    "9 skipped: single-owner app with no roles or second user; unauthenticated access and revoked sessions were checked under 2 and 6"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A revoked phone keeps receiving pushes, which now also put the unread number back on its icon",
+      "evidence": "src/web/auth.ts:105-111 (revokeDevice) ends the sessions but leaves push_subscriptions; src/jobs/push.ts:16 sends to every stored subscription; public/sw.js push handler sets the badge unconditionally. Observed: the phone's session is refused after the revoke, yet sendPending still sends to its endpoint with badge:1. A15 / spec call 2 want the badge cleared when the session has ended. Sending notifications to a revoked device predates this change; the icon number is new. An ordinary logout is not affected in Chromium: Clear-Site-Data removes the worker registration there (checked); iOS was not tested. That the number appears on the phone is inferred from the sent payload and sw.js, not seen on a device.",
+      "reproduce": "cd CHECKOUT && bash scripts/n22.sh node --import tsx --test .review-probes/revoked.test.ts   # after the revoke: 'SENT TO https://web.push.apple.com/phone ... badge:1'",
+      "file": "src/web/auth.ts",
+      "line_start": 105,
+      "line_end": 111,
+      "confidence": 0.8,
+      "recommendation": "Store the device hash with each push subscription and delete that device's subscriptions in revokeDevice (and on logout)."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "After the session expires, submitting a form shows the 401 page, which leaves the old icon number",
+      "evidence": "src/web/app.ts:100 answers an expired POST with errorPage (src/web/views/common.ts:42-49), which loads no app.js, so nothing clears the badge. Observed: badge calls stayed [3] on «Потрібно увійти» and became 0 only after tapping «Увійти». The page also lacks viewport-fit=cover. A15 says a page whose session has ended clears the badge; its test covers only logout and return to the app.",
+      "reproduce": "In a signed-in installed-app context with recordBadge (e2e/pwa-kit.ts): open /more/settings, ctx.clearCookies(), click «Зберегти налаштування»; the recorder gets no 0 until /login opens",
+      "file": "src/web/views/common.ts",
+      "line_start": 42,
+      "line_end": 49,
+      "confidence": 0.9,
+      "recommendation": "Use pwaHead() and load app.js on errorPage, and mark it data-posted when it answers a POST so that a pull cannot resend the form."
+    }
+  ]
+}

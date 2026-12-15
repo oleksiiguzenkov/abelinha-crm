@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, q, idParam, sendHtml, see, wantsJson, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, type FieldErr } from '../ui.ts';
+import { topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, installHint, type FieldErr } from '../ui.ts';
 import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals } from '../views/orders.ts';
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
@@ -80,6 +80,7 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
     const body = html`${topbar(ukDayLong(today), { logo: true, sub: hello, right: button(html`${icon('bell', 18)}<span class="sr-only">Сповіщення</span>`, { href: '/notifications', kind: 'ghost', sm: true }) })}
 <h1 class="sr-only">Сьогодні — найближчі замовлення</h1>
 ${load.over ? banner('warn', `Тиждень перевантажено: ${kg(load.grams)} при нормі ${s.weeklyNormKg} кг.`) : ''}
+${installHint()}
 <div class="cols">
 <div class="stack">
 ${props.length ? section('Пропозиції ШІ', html`<div class="stack">${props.map(propCard)}</div>`) : ''}

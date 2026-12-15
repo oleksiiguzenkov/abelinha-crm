@@ -1,6 +1,7 @@
 // Web Push delivery (DR4, DR5, A65). Subscriptions are created only from a user tap in the page.
 import type { DB } from '../db/index.ts';
 import { log } from '../lib/log.ts';
+import { unreadChats } from '../domain/unread.ts';
 
 export interface PushSub { endpoint: string; p256dh: string; auth: string }
 export type PushSender = (sub: PushSub, payload: string) => Promise<number>;
@@ -16,15 +17,15 @@ export async function sendPending(db: DB, send: PushSender): Promise<number> {
   const pending = db.prepare('SELECT * FROM notifications WHERE pushed = 0 ORDER BY id LIMIT 20').all() as { id: number; kind: string; title: string; body: string; link: string; read_at: number | null }[];
   let sent = 0;
   for (const n of pending) {
-    const unread = (db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE read_at IS NULL').get() as { c: number }).c;
     // a message push whose chat was hidden or erased before it went out is dropped
     if (n.kind === 'message') {
       const id = Number(/^\/chats\/(\d+)$/.exec(n.link)?.[1] ?? 0);
       const c = db.prepare('SELECT hidden, erased FROM chats WHERE id = ?').get(id) as { hidden: number; erased: number } | undefined;
       if (!c || c.hidden || c.erased) { db.prepare('UPDATE notifications SET pushed = 1 WHERE id = ?').run(n.id); continue; }
     }
+    // badge: the number on «Чати», which sw.js puts on the app's icon
     // one banner per chat: a newer message replaces the older one on the phone
-    const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, badge: unread, ...(n.kind === 'message' ? { tag: n.link } : {}) });
+    const payload = JSON.stringify({ title: n.title, body: n.body, link: n.link, badge: unreadChats(db), ...(n.kind === 'message' ? { tag: n.link } : {}) });
     for (const s of subs) {
       try {
         const code = await send(s, payload);

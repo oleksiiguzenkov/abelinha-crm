@@ -5,6 +5,7 @@ import { eur } from '../lib/money.ts';
 import { cakePhoto } from '../domain/catalog.ts';
 import { STATUS_LABEL, type Status } from '../domain/orderStates.ts';
 import { asset } from './assets.ts';
+import { pwaHead } from './pwa.ts';
 
 const P = (d: string) => `<path d="${d}"></path>`;
 const ICONS: Record<string, string> = {
@@ -58,10 +59,8 @@ export interface PageOpts {
 }
 export function page(o: PageOpts): string {
   return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title>
-<meta name="theme-color" content="#FBF6EC"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Abelinha">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="icon" href="/static/icons/icon-192.png">
+${pwaHead()}
 <link rel="preload" href="/static/fonts/manrope-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${asset('app.css')}"><script src="${asset('app.js')}" defer></script></head>
 <body class="${o.bodyClass ?? ''}"><a class="skip" href="#main">До змісту</a><div class="app">
@@ -116,6 +115,20 @@ export function fileDrop(o: { id: string; name: string; accept: string; title: s
 <div class="drop-actions">${o.camera ? html`<label class="btn primary block" for="${o.id}" data-capture="environment">${icon('camera', 18)} ${o.camera}</label>` : ''}
 <label class="btn block ${o.camera ? '' : 'primary'}" for="${o.id}" data-capture="">${icon('upload', 18)} ${o.choose}</label></div>
 ${err ? html`<span class="err" id="e-${o.field ?? o.name}">${err.message}</span>` : ''}</div>`;
+}
+
+/** How to put the CRM on an iPhone's Home Screen, in the words of Apple's Ukrainian interface. One text for the card on «Сьогодні» and for «Налаштування». */
+export function installSteps(): Raw {
+  return html`<ol class="isteps"><li>У Safari торкніть ${icon('upload', 18)} «Поширити». Якщо цієї кнопки не видно, спершу торкніть «Меню сторінки» поруч з адресою.</li>
+<li>Прокрутіть список і торкніть «На Початковий екран».</li>
+<li>Якщо є перемикач «Відкрити як вебпрограму», увімкніть його. Торкніть «Додати».</li></ol>
+<p class="small muted">Далі відкривайте CRM з іконки «Abelinha». Можливо, доведеться ще раз увійти. Сповіщення й число непрочитаних чатів на іконці вмикаються вже там: «Ще» → «Налаштування» → «Увімкнути сповіщення».</p>`;
+}
+/** The one-time card, two lines and folded steps: hidden until app.js finds an iPhone browser without the installed app; closing it hides it on this device for good. */
+export function installHint(): Raw {
+  return html`<section class="card pad install" data-install-hint aria-labelledby="install-h" hidden><div class="between"><h2 class="serif" id="install-h">Встановіть CRM на iPhone</h2>
+<button type="button" class="iconbtn ghost" data-action="install-close" aria-label="Закрити підказку">${icon('x', 20)}</button></div>
+<p class="small muted">Відкриватиметься з іконки на весь екран.</p><details><summary>Як встановити</summary>${installSteps()}</details></section>`;
 }
 
 /** One-of-many choice as a row of chips (radios hidden behind styled labels). */

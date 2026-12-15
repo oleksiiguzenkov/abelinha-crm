@@ -6,7 +6,8 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, q, sendHtml, see, wantsJson, PUBLIC_DIR, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors, errorPage } from '../views/common.ts';
-import { topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, channelTag, empty, type FieldErr } from '../ui.ts';
+import { topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, channelTag, empty, installSteps, type FieldErr } from '../ui.ts';
+import { pwaHead } from '../pwa.ts';
 import { lidlConfig, saveLidlConfig, lidlListsCache, normalizeStoreId } from '../../domain/lidlSend.ts';
 import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
 import { dropAccessToken } from '../../integrations/lidlPlus.ts';
@@ -46,9 +47,10 @@ export function tgError(code: string): string {
   return `Telegram не пустив (${code}). Спробуйте ще раз.`;
 }
 function loginPage(o: { title: string; body: Raw; error?: string; status?: number }): string {
-  return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title><meta name="theme-color" content="#FBF6EC">
-<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/static/icons/icon-180.png"><link rel="stylesheet" href="${asset('app.css')}"><script src="${asset('app.js')}" defer></script></head>
+  return '<!doctype html>' + html`<html lang="uk"><head><meta charset="utf-8">
+<title>${o.error ? 'Помилка: ' : ''}${o.title} · Abelinha CRM</title>
+${pwaHead()}
+<link rel="stylesheet" href="${asset('app.css')}"><script src="${asset('app.js')}" defer></script></head>
 <body><main id="main" class="login"><img class="login-logo" src="/static/logo-160.png" alt="Abelinha Feliz" width="140" height="105">
 <div class="sheet">${o.error ? html`<div class="errsum" role="alert" tabindex="-1" data-autofocus><h2>Помилка</h2><p style="margin:4px 0 0">${o.error}</p></div>` : ''}${o.body}</div></main></body></html>`.s;
 }
@@ -167,7 +169,8 @@ ${section('Нагадування', html`<div class="card pad stack"><div class=
 <label class="check"><input type="checkbox" name="remindToday" value="1" ${s.remindToday ? raw('checked') : ''}> «Сьогодні видача» зранку</label>
 <label class="check"><input type="checkbox" name="remindPrepay" value="1" ${s.remindPrepay ? raw('checked') : ''}> «Передоплата не надійшла» через добу</label>
 <label class="check"><input type="checkbox" name="remindAnniversary" value="1" ${s.remindAnniversary ? raw('checked') : ''}> «Рік тому замовляли» за 7 днів</label>
-<button class="btn" type="button" data-push-enable data-key="${ctx.cfg.vapidPublic}">${icon('bell', 18)} Увімкнути сповіщення</button><span class="small muted" data-push-state></span></div>`)}
+<button class="btn" type="button" data-push-enable data-key="${ctx.cfg.vapidPublic}">${icon('bell', 18)} Увімкнути сповіщення</button><span class="small muted" data-push-state></span>
+<details id="install-iphone"><summary>Як встановити на iPhone</summary>${installSteps()}</details></div>`)}
 ${section('Навантаження й ціни', html`<div class="card pad stack"><div class="grid2">${f('weeklyNormKg', 'Норма на тиждень, кг', String(s.weeklyNormKg).replace('.', ','))}${f('staleDays', '«Давно не оновлювались», днів', s.staleDays)}</div>
 ${f('priceRiseThresholdPct', 'Підказка підняти ціну, коли зростання зʼїдає ≥ % маржі', String(s.priceRiseThresholdPct).replace('.', ','))}
 ${f('mergeHintBelowG', 'Підказка обʼєднати: замовлення менше ніж, кг', String(s.mergeHintBelowG / 1000).replace('.', ','), { hint: 'Маленьке замовлення на той самий торт і дату, що вже є, позначається «можна обʼєднати». 0 — вимкнено.' })}</div>`)}

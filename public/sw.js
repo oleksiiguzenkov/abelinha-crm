@@ -50,7 +50,7 @@ const keepIn = (name, r, res) => { if (res.ok && res.type === 'basic') { const c
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   const url = new URL(r.url);
-  if (r.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/media/')) return;
+  if (r.method !== 'GET' || url.origin !== location.origin || /^\/(media|static\/splash)\//.test(url.pathname)) return; // launch images are iOS's own business: never kept here
   if (r.mode === 'navigate') {
     // network first; the last good copy of a page is kept only for offline reading.
     // Landing on /login means the session is gone (logout, revoked device, expiry): drop the saved pages.
@@ -73,9 +73,14 @@ self.addEventListener('fetch', (e) => {
     return net;
   }));
 });
+// The number on the app's icon. iOS refuses it without the notification permission: that never gets in the way of the notification.
+const setBadge = async (n) => {
+  if (!Number.isInteger(n) || n < 0) return;
+  try { if ('setAppBadge' in navigator) await (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()); } catch { /* not allowed on this device */ }
+};
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Abelinha CRM' }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'Abelinha CRM', { body: d.body || '', icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png', data: { link: d.link || '/' }, ...(d.tag ? { tag: d.tag, renotify: true } : {}) }));
+  e.waitUntil(Promise.all([setBadge(d.badge), self.registration.showNotification(d.title || 'Abelinha CRM', { body: d.body || '', icon: '/static/icons/icon-192.png', badge: '/static/icons/icon-192.png', data: { link: d.link || '/' }, ...(d.tag ? { tag: d.tag, renotify: true } : {}) })]));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

@@ -166,6 +166,9 @@ export function idParam(req: Req, name = 'id'): number {
   if (!Number.isInteger(v) || v <= 0 || v > 2 ** 31) throw new DomainError('not_found', 'Не знайдено', 404);
   return v;
 }
-export function sendHtml(reply: Rep, s: string, status = 200) { return reply.code(status).type('text/html; charset=utf-8').send(s); }
+/** A page that answers a POST is marked: reloading it would send the form again, so app.js never refreshes it. */
+export function sendHtml(reply: Rep, s: string, status = 200) {
+  return reply.code(status).type('text/html; charset=utf-8').send(reply.request.method === 'POST' ? s.replace('<body', '<body data-posted') : s);
+}
 export function wantsJson(req: Req) { return (req.headers.accept ?? '').includes('application/json'); }
 export function see(reply: Rep, url: string) { return reply.redirect(url, 303); }

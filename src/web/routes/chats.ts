@@ -16,6 +16,7 @@ import { queueSend } from '../../domain/outbox.ts';
 import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
 import { getSettings } from '../../domain/settings.ts';
 import { getClient, updateClient, mergeClients, clientForChat } from '../../domain/clients.ts';
+import { unreadChats } from '../../domain/unread.ts';
 import { eraseClient, eraseChat, exportClient } from '../../domain/privacy.ts';
 import { DomainError } from '../../domain/catalog.ts';
 import { sniff, AUDIO, MIME } from '../security.ts';
@@ -49,6 +50,8 @@ export function registerChats(app: FastifyInstance, ctx: Ctx) {
   };
   const liveMark = () => html`<span hidden data-live-stamp="${liveStamp()}"></span>`;
   app.get('/chats/stamp', async (_req, reply) => { reply.header('cache-control', 'no-store'); return reply.send({ s: liveStamp() }); });
+  // the number for the app's icon: pages ask for it, because a page kept for offline reading carries an old one
+  app.get('/chats/unread', async (_req, reply) => { reply.header('cache-control', 'no-store'); return reply.send({ n: unreadChats(db) }); });
   app.get('/chats', async (req, reply) => {
     const qs = q(req);
     const ch = channels().some((c) => c.id === qs.channel) ? qs.channel : '';

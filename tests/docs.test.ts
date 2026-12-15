@@ -58,3 +58,9 @@ test('docs_name_openai_processor', () => {
   assert.match(o, /\*\*Português\*\*[\s\S]*IA \(OpenAI, EUA/);
   assert.match(o, /\*\*English\*\*[\s\S]*AI assistant \(OpenAI, USA/);
 });
+
+test('operator_guide_covers_iphone_app', () => {
+  const o = read('OPERATOR.md');
+  for (const w of ['На Початковий екран', 'Відкрити як вебпрограму', 'Увімкнути сповіщення', 'scripts/splash.ts', 'Phone check list']) assert.ok(o.includes(w), w);
+  assert.match(o, /number on the icon[^\n]*chats with unread messages/i);
+});

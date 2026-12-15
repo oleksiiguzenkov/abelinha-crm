@@ -182,6 +182,8 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - Order page «Переписка щодо замовлення»: `ol.ordermsgs` in a card, client lines plain, our lines with a honey-tint left rule, translations as `.tr`.
 - Підключення: the channel cards are one per row on a phone (`.grid-cards.conn`); a «ШІ» section holds the Jev card (status chip не задано / ключ задано / працює / помилка, one error line, «Перевірити ключ»).
 - `menu()` overflow menu: an icon button with a popover that is a bottom sheet on phone and a dropdown at ≥ 768 px; danger items last, after a rule.
+- Installed iPhone app (`src/web/pwa.ts`, `public/app.js`): `pwaHead()` is the one head fragment of the main shell and the login page; launch images are the logo on cream without text. Pull to refresh is the `.ptr` pill at the top: a ring that fills with honey as the finger moves, sage when armed, one short line beside it; a refusal is the same pill with the reason. With reduced motion it neither slides nor spins.
+- `installHint()` on «Сьогодні» is a compact card with a honey border: heading, one line of why, one «×» and «Як встановити», a native `details` closed by default (at most 160 px high at 390 px). `installSteps()` inside it is the same text as under `details` in «Налаштування».
 - `empty()` has an icon tile, a serif title, a line of text and at most one action.
 - Chat: list | conversation | aside at ≥ 1200 px, list | conversation at ≥ 768 px; the composer (language chips, generate / warmer / shorter, one mic, one attach, text, send) sticks above the tab bar.
 - Charts are inline SVG from `src/web/charts.ts` (bars, stacked bars, scatter, heatmap) with a table beside every chart.

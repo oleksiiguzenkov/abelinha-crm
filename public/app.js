@@ -4,6 +4,62 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
+  // ---------- what a refresh would lose (pull to refresh, at the end of this file, asks these before it reloads)
+  const CONTROLS = 'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), textarea, select';
+  const lines = (s) => s.replace(/\r\n?/g, '\n');
+  const stateOf = (el) => (el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : el.type === 'file' ? String(el.files.length) : el.value);
+  /** the state the server rendered */
+  const servedState = (el) => {
+    if (el.type === 'checkbox' || el.type === 'radio') return String(el.defaultChecked);
+    if (el.type === 'file') return '0';
+    if (el.tagName !== 'SELECT') return lines(el.defaultValue);
+    const o = [...el.options].find((x) => x.defaultSelected) || [...el.options].find((x) => !x.disabled);
+    return o ? o.value : '';
+  };
+  // a difference already here comes from the owner (typed early, or put back by the browser), not from this script
+  const atStart = new Map($$(CONTROLS).map((el) => [el, stateOf(el)]));
+  let sending = 0; // requests on their way that a reload would cut off
+  let leaving = false; // a form is taking the page elsewhere
+  let pulling = false; // a pull to refresh is in progress: the chat's own reload waits
+  const fetch = (url, o = {}) => {
+    const p = window.fetch(url, o);
+    if (o.method === 'POST' && !/\/client-log$|\/read$/.test(url)) { sending += 1; const done = () => { sending -= 1; }; p.then(done, done); }
+    return p;
+  };
+
+  // ---------- the number of unread chats on the app's icon (installed app only: elsewhere the API is missing or does nothing).
+  // Always asked from the server: a page kept for offline reading carries an old number. No answer leaves the icon as it is.
+  const setBadge = (n) => {
+    if (!('setAppBadge' in navigator)) return;
+    try { Promise.resolve(n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch { /* not allowed on this device */ }
+  };
+  let badgeAsk = 0;
+  const syncBadge = async () => {
+    if (!('setAppBadge' in navigator) || !navigator.onLine) return;
+    const ask = ++badgeAsk;
+    try {
+      const r = await window.fetch('/chats/unread', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } });
+      const ended = r.redirected && new URL(r.url).pathname === '/login';
+      const n = ended ? 0 : r.ok ? (await r.json()).n : null;
+      if (ask !== badgeAsk || !Number.isInteger(n)) return;
+      setBadge(n);
+      if (ended) return;
+      // «Чати» shows the same number as the icon
+      $$('.tabbar a[href="/chats"] .ic, .rail a[href="/chats"] .ic').forEach((ic) => {
+        let b = $('.badge', ic);
+        if (!n) { if (b) b.remove(); return; }
+        if (!b) { b = document.createElement('span'); b.className = 'badge'; ic.append(b); }
+        b.textContent = String(n);
+      });
+    } catch { /* no connection: the next visit asks again */ }
+  };
+  const signedOut = !!$('main.login');
+  if (signedOut) setBadge(0);
+  else {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncBadge(); });
+    addEventListener('pageshow', (e) => { if (e.persisted) syncBadge(); });
+  }
+
   // Error summary gets focus so screen readers announce it.
   const sum = $('[data-autofocus]');
   if (sum) sum.focus();
@@ -20,14 +76,14 @@
       return !!$('details[open], dialog[open], .menu[open]');
     };
     const check = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || pulling) return;
       try {
         const r = await fetch('/chats/stamp', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } });
         if (!r.ok) return;
         const { s } = await r.json();
         if (!s || s === seen) return;
         // never while a form is on its way (a reload would cancel «Згенерувати відповідь» mid-way)
-        if (document.documentElement.dataset.navigating) return;
+        if (document.documentElement.dataset.navigating || pulling) return;
         if (!busy()) { location.reload(); return; }
         if (!note) {
           note = document.createElement('a'); note.href = location.pathname + location.search; note.className = 'btn sm primary livenote';
@@ -139,7 +195,8 @@
 
   // Opening a chat marks it read (a POST, never a GET side effect).
   const read = $('form[action$="/read"]');
-  if (read && location.pathname.startsWith('/chats/')) fetch(read.action, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '' }).catch(() => {});
+  if (read && location.pathname.startsWith('/chats/')) fetch(read.action, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: '' }).catch(() => {}).then(syncBadge);
+  else if (!signedOut) syncBadge();
 
   // Scroll a chat to the newest message.
   const msgs = $('.msgs');
@@ -638,7 +695,7 @@
   const ps = $('[data-push-state]');
   const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
   if (pb) {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pb.disabled = true; if (ps) ps.textContent = 'Цей браузер не підтримує сповіщення. На iPhone додайте застосунок на головний екран.'; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { pb.disabled = true; const how = $('#install-iphone'); if (how) how.open = true; if (ps) ps.textContent = 'Цей браузер не підтримує сповіщення. На iPhone спершу встановіть CRM — кроки нижче.'; }
     pb.addEventListener('click', async () => {
       try {
         const perm = await Notification.requestPermission();
@@ -659,7 +716,7 @@
     const f = ev.target;
     const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
     if (!(f instanceof HTMLFormElement) || new URL(f.action, location.href).pathname !== '/logout' || !sw || f.dataset.wiped) return;
-    ev.preventDefault();
+    ev.preventDefault(); leaving = true;
     const done = () => { if (f.dataset.wiped) return; f.dataset.wiped = '1'; f.submit(); };
     const ch = new MessageChannel(); ch.port1.onmessage = done;
     sw.postMessage({ type: 'logout' }, [ch.port2]);
@@ -945,5 +1002,116 @@
         .catch(() => { set(!on); sessionStorage.setItem(KEY, String(scrollY)); val.value = on ? '1' : '0'; f.submit(); })
         .finally(() => { delete f.dataset.busy; });
     });
+  }
+
+  // ---------- the app on the iPhone's Home Screen
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+  // «Встановіть CRM на iPhone»: once, only in an iPhone browser. Logout clears localStorage (Clear-Site-Data), so a cookie
+  // keeps the same flag; each visit renews both.
+  const iphone = /iPhone|iPod/.test(navigator.userAgent);
+  const HINT = 'install-hint';
+  const hintClosed = () => { try { if (localStorage.getItem(HINT)) return true; } catch { /* storage refused */ } return new RegExp(`(^|; )${HINT}=1`).test(document.cookie); };
+  const closeHint = () => {
+    try { localStorage.setItem(HINT, '1'); } catch { /* storage refused: the cookie, or at least this page */ }
+    document.cookie = `${HINT}=1; path=/; max-age=34560000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
+  };
+  if (hintClosed()) closeHint();
+  const hint = $('[data-install-hint]');
+  if (hint && iphone && !installed && !hintClosed()) {
+    hint.hidden = false;
+    $('[data-action="install-close"]', hint).addEventListener('click', () => { closeHint(); hint.remove(); const m = $('#main'); if (m) m.focus({ preventScroll: true }); });
+  }
+
+  // Pull to refresh: Safari has its own, the installed iPhone app has none (Android's installed apps do). Tapping the
+  // current tab does the same without a gesture.
+  const served = new Map($$(CONTROLS).map((el) => [el, atStart.has(el) && atStart.get(el) === stateOf(el) ? servedState(el) : stateOf(el)]));
+  addEventListener('submit', (e) => { if (!e.defaultPrevented) leaving = true; });
+  addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
+  const changed = () => {
+    // a form in a closed window was cancelled: nothing there to lose
+    const now = $$(CONTROLS).filter((el) => !el.closest('dialog:not([open])'));
+    return now.some((el) => !served.has(el) || served.get(el) !== stateOf(el)) || [...served.keys()].some((el) => !el.isConnected);
+  };
+  const openLayer = () => {
+    if ($('dialog[open], details.home[open], .pk-list:not([hidden])')) return true;
+    try { return !!$('[popover]:popover-open'); } catch { return false; }
+  };
+  /** Why the page must not be reloaded now, in the owner's words; '' when it may. */
+  const keepReason = () => {
+    if ($('[data-action="record"][aria-pressed="true"], [data-web-mic][aria-pressed="true"]')) return 'триває запис голосу';
+    if (leaving || sending) return 'дані ще надсилаються';
+    if (document.body.hasAttribute('data-posted')) return 'тут відповідь на надіслану форму, оновлення її зітре';
+    if (changed()) return 'є незбережені зміни — спершу збережіть або надішліть їх';
+    if (!navigator.onLine) return 'немає інтернету';
+    return '';
+  };
+  if (installed && !/Android/.test(navigator.userAgent)) {
+    const PULL = 120; // finger travel in px that arms the refresh; the indicator moves half as far
+    const ptr = document.createElement('div'); ptr.className = 'ptr';
+    ptr.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle class="arc" cx="12" cy="12" r="9" pathLength="1"></circle></svg><span role="status"></span>';
+    document.body.append(ptr);
+    const say = $('span', ptr);
+    let from = null; let locked = false; let dy = 0; let busy = false; let hideTimer = 0;
+    const text = (t) => { if (say.textContent !== t) say.textContent = t; };
+    const show = (state, y) => { clearTimeout(hideTimer); ptr.dataset.state = state; ptr.style.setProperty('--y', `${Math.min(y, PULL * 1.4) / 2}px`); ptr.style.setProperty('--p', String(Math.min(1, y / PULL))); };
+    const hide = () => { clearTimeout(hideTimer); delete ptr.dataset.state; ptr.style.setProperty('--y', '0px'); text(''); };
+    const refuse = (why) => { show('note', PULL); text(`Не оновлено: ${why}.`); hideTimer = setTimeout(hide, 5000); };
+    const stop = () => { from = null; locked = false; pulling = false; };
+    // a scrollable box between the finger and the page keeps the gesture for itself
+    const inScroller = (el) => {
+      for (let x = el; x && x !== document.body && x !== document.documentElement; x = x.parentElement) {
+        const cs = getComputedStyle(x);
+        if (/auto|scroll/.test(cs.overflowY) && x.scrollHeight > x.clientHeight + 1) return true;
+        if (/auto|scroll/.test(cs.overflowX) && x.scrollWidth > x.clientWidth + 1) return true;
+      }
+      return false;
+    };
+    const refresh = async () => {
+      let why = keepReason();
+      if (why) { refuse(why); return; }
+      busy = true; pulling = true; show('busy', PULL); text('Оновлюю…');
+      // ask the server first: a reload without an answer would swap this page for an error or an old copy
+      const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 8000);
+      try { const r = await window.fetch('/chats/unread', { cache: 'no-store', credentials: 'same-origin', signal: ctl.signal }); if (!r.ok) why = 'сервер не відповідає, спробуйте пізніше'; }
+      catch { why = 'немає звʼязку з сервером'; }
+      clearTimeout(timer); busy = false; pulling = false;
+      // typed, opened or sent something meanwhile
+      why = why || keepReason() || (openLayer() ? 'на сторінці відкрите вікно' : '');
+      if (why) { refuse(why); return; }
+      // the «Збережено» of the last action is not repeated
+      const u = new URL(location.href);
+      if (u.searchParams.has('t')) { u.searchParams.delete('t'); history.replaceState(history.state, '', u); }
+      location.reload();
+    };
+    document.addEventListener('touchstart', (e) => {
+      if (busy) return;
+      if (from) { stop(); hide(); return; } // a second finger
+      const t = e.target;
+      if (e.touches.length !== 1 || scrollY > 0 || !t.closest || openLayer()) return;
+      if (t.closest('input, textarea, select, button, label, summary, [contenteditable], [role=listbox], dialog, [popover]') || inScroller(t)) return;
+      if (window.visualViewport && visualViewport.scale > 1.01) return;
+      if (String(getSelection())) return; // moving the handles of a text selection
+      from = { x: e.touches[0].clientX, y: e.touches[0].clientY }; locked = false; dy = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (!from) return;
+      const x = e.touches[0].clientX - from.x; dy = e.touches[0].clientY - from.y;
+      if (!locked) {
+        if (Math.max(Math.abs(x), Math.abs(dy)) < 10) return;
+        if (dy <= 0 || Math.abs(x) > dy) { stop(); return; } // sideways or a normal scroll
+        locked = true; pulling = true;
+      }
+      if (scrollY > 0) { stop(); hide(); return; }
+      const ready = dy >= PULL;
+      show(ready ? 'ready' : 'pull', Math.max(0, dy)); text(ready ? 'Відпустіть, щоб оновити' : 'Потягніть, щоб оновити');
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+      if (!from) return;
+      const go = locked && dy >= PULL; const was = locked; stop();
+      if (go) refresh(); else if (was) hide();
+    });
+    document.addEventListener('touchcancel', () => { if (from) { stop(); hide(); } });
+    addEventListener('pageshow', (e) => { if (e.persisted) { stop(); busy = false; hide(); } });
   }
 })();
