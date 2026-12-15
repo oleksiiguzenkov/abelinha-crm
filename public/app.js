@@ -636,6 +636,43 @@
     });
   }
 
+  // Recipe videos in the form: add and remove link fields without a reload (without JS the same buttons are form submits).
+  const vids = $('[data-videos]');
+  if (vids) {
+    const form = vids.closest('form'); const tpl = $('#video-tpl'); const status = $('[data-live]', form);
+    const full = $('[data-videos-err]', form); const max = Number(vids.dataset.max);
+    const say = (t) => { if (status) { status.textContent = ''; setTimeout(() => { status.textContent = t; }, 50); } };
+    const all = () => $$('[data-vid]', vids);
+    let seq = all().length + 1000;
+    const renumber = () => all().forEach((row, k) => {
+      $('label', row).textContent = `Посилання на відео ${k + 1}`;
+      const rm = $('[data-remove-video]', row); rm.value = String(k); rm.setAttribute('aria-label', `Прибрати відео ${k + 1}`);
+    });
+    form.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add-video]')) {
+        e.preventDefault();
+        full.hidden = all().length < max;
+        if (!full.hidden) return;
+        const box = document.createElement('ol'); box.innerHTML = tpl.innerHTML.split('__I__').join(String(seq++));
+        const row = box.firstElementChild; vids.append(row); renumber();
+        $('input', row).focus(); say('Поле для відео додано');
+        return;
+      }
+      const rm = e.target.closest('[data-remove-video]');
+      if (!rm) return;
+      e.preventDefault();
+      const row = rm.closest('[data-vid]'); const k = all().indexOf(row);
+      if (all().length > 1) row.remove();
+      else {
+        const f = $('input', row); f.value = ''; f.removeAttribute('aria-invalid'); f.removeAttribute('aria-describedby');
+        const er = $('.err', row); if (er) er.remove();
+      }
+      full.hidden = true; renumber(); say('Відео прибрано');
+      // the next «×», not the field: no keyboard jumps up on a phone
+      $('[data-remove-video]', all()[Math.min(k, all().length - 1)]).focus();
+    });
+  }
+
   // «Згенерувати відповідь» / «Тепліше» / «Коротше» take a few seconds: say so under the buttons (owner 2026-12-14: «нет никакого лоадера»)
   const composer = $('#composer');
   if (composer) composer.addEventListener('submit', (e) => {
@@ -734,7 +771,20 @@
       $$('[data-offline]').forEach((x) => { x.disabled = false; delete x.dataset.offline; });
     }
   };
+  // A recipe's videos need the internet: offline a line of text stands in place of a player that has not loaded (the browser
+  // would show a broken frame). One already loaded is left alone, it may be playing from its buffer.
+  const loaded = (f) => { try { return f.contentDocument === null; } catch { return true; } };
+  const videosOff = (start) => {
+    if (!navigator.onLine) {
+      $$('.video iframe').forEach((f) => {
+        if (!start && loaded(f)) return;
+        const p = document.createElement('p'); p.className = 'video-off'; p.textContent = 'Відео можна дивитися лише з інтернетом.';
+        p._frame = f; f.replaceWith(p);
+      });
+    } else $$('.video-off').forEach((p) => p.replaceWith(p._frame));
+  };
   addEventListener('online', off); addEventListener('offline', off); off();
+  addEventListener('online', () => videosOff()); addEventListener('offline', () => videosOff()); videosOff(true);
 
   // ---------- product photo zoom (owner 2026-12-13: «При наведении на картинку показывай ее крупно в лайтбоксике»)
   // A mouse: hovering a photo shows it big next to it. Any pointer: clicking or tapping a photo opens a lightbox

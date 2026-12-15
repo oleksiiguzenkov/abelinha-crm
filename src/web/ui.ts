@@ -3,6 +3,7 @@ import { html, raw, type Raw } from '../lib/html.ts';
 import { channelInfo } from '../channels/registry.ts';
 import { eur } from '../lib/money.ts';
 import { cakePhoto } from '../domain/catalog.ts';
+import { embedUrl, watchUrl, type Video } from '../domain/videos.ts';
 import { STATUS_LABEL, type Status } from '../domain/orderStates.ts';
 import { asset } from './assets.ts';
 import { pwaHead } from './pwa.ts';
@@ -92,6 +93,16 @@ export function productThumb(url: string | null | undefined, name: string, cls =
   // data-zoom: app.js shows it big (hover on a mouse, tap opens a lightbox; owner 2026-12-13)
   if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${url}" alt="" loading="lazy" width="56" height="56" data-zoom="${name}">`;
   return html`<span class="thumb ini ${cls}" aria-hidden="true">${name.slice(0, 2).toUpperCase()}</span>`;
+}
+/** A recipe's YouTube videos, one under another: edge to edge on a phone, the whole content width on a computer, a Short upright.
+ *  The real player (one tap; a picture that creates the player on tap needs a second one on iPhone), fetched only when it
+ *  comes near the screen. The site's Referrer-Policy would send YouTube no referrer (error 153): the frame sends the origin only.
+ *  Offline app.js puts a line of text in its place. */
+export function videoBlock(videos: Video[], cakeName: string): Raw {
+  if (!videos.length) return html``;
+  return html`<section class="block videos"><h2 class="label">Відео</h2>${videos.map((v, i) => html`<div class="video${v.short ? ' short' : ''}">
+<iframe src="${embedUrl(v)}" title="Відео ${i + 1}: ${cakeName}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+<a class="video-link" href="${watchUrl(v)}" target="_blank" rel="noopener">${icon('link', 18)} Відкрити на YouTube${videos.length > 1 ? html`<span class="sr-only">: відео ${i + 1}</span>` : ''}</a></div>`)}</section>`;
 }
 export function statusChip(s: Status): Raw {
   const kind = s === 'closed' || s === 'ready' || s === 'issued' ? 'ok' : s === 'cancelled' ? 'alert' : s === 'prepaid' ? 'warn' : '';

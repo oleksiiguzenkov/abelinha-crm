@@ -1025,3 +1025,26 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 @media (prefers-reduced-motion: no-preference) { .ptr[data-state="busy"] svg { animation: ptrspin .8s linear infinite; } .ptr:is([data-state="busy"], [data-state="note"]) { transition: transform .2s var(--ease); } }
 @keyframes ptrspin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 @media (prefers-reduced-motion: reduce) { .ptr { transform: translate(-50%, 60px); } }
+
+/* ---- Recipe videos (YouTube): edge to edge on a phone, the whole content width on a computer; a Short upright */
+main { --gutter: 20px; }
+@media (max-width: 360px) { main { --gutter: 14px; } }
+.videos { gap: 12px; }
+.video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: var(--cocoa); }
+.video.short iframe { aspect-ratio: 9 / 16; }
+.video-off { margin: 0; padding: 28px 20px; background: var(--sand); color: var(--sand-ink); font-weight: 700; text-align: center; }
+main a.video-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--honey-ink); font-size: 14px; font-weight: 700; border-radius: 6px; }
+@media (max-width: 767px) { .video > :is(iframe, .video-off) { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); } }
+@media (min-width: 768px) {
+  .video > :is(iframe, .video-off) { border-radius: 14px; }
+  .video.short { display: flex; flex-direction: column; align-items: center; }
+  /* the whole Short fits the window; never narrower than YouTube's 200 px */
+  .video.short iframe { width: max(200px, min(100%, (100dvh - 96px) * 9 / 16)); }
+  .video.short .video-off { width: 100%; }
+  .cols.withvideo { grid-template-areas: 'photo side' 'video video' 'items steps'; }
+  .withvideo > .r-photo { grid-area: photo; } .withvideo > .r-side { grid-area: side; gap: 12px; } .withvideo > .videos { grid-area: video; gap: 12px; }
+  .withvideo > .r-items { grid-area: items; } .withvideo > .r-steps { grid-area: steps; }
+}
+ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; }
+.vid .err { grid-column: 1 / -1; }

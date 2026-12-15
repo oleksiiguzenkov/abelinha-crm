@@ -282,4 +282,11 @@ DELETE FROM messages WHERE text = '' AND media_kind IS NULL AND deleted_at IS NU
   AND chat_id IN (SELECT id FROM chats WHERE channel IN ('whatsapp', 'telegram'));
 UPDATE chats SET title = phone WHERE title = '' AND phone IS NOT NULL AND erased = 0;
 `,
+  /* 22: YouTube videos of a recipe (owner, 2026-12-15): the id, the start second and «Short», in the order of the form. */ `
+CREATE TABLE recipe_videos(
+  cake_id INTEGER NOT NULL REFERENCES recipes(cake_id) ON DELETE CASCADE, position INTEGER NOT NULL,
+  video_id TEXT NOT NULL CHECK(length(video_id) = 11 AND video_id NOT GLOB '*[^A-Za-z0-9_-]*'),
+  start_s INTEGER NOT NULL DEFAULT 0 CHECK(start_s >= 0), is_short INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(cake_id, position), UNIQUE(cake_id, video_id));
+`,
 ];

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DB } from '../db/index.ts';
+import type { Video } from './videos.ts';
 
 export class DomainError extends Error {
   constructor(public code: string, message: string, public status = 409, public field?: string) { super(message); this.name = 'DomainError'; }
@@ -67,6 +68,8 @@ export interface RecipeInput {
   /** bake / assembly minutes: no longer on the form (owner, 2026-12-11); undefined keeps the stored values */
   summary: string; bakeMinPerUnit?: number | null; assemblyMinPerUnit?: number; steps: string[];
   items: { productId: number | null; rawName: string; qty: number }[]; source?: string;
+  /** undefined keeps the stored videos (ChatGPT import, a form opened before videos existed) */
+  videos?: Video[];
 }
 export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manual: boolean }, now = Date.now()): void {
   if (!getCake(db, cakeId)) throw new DomainError('not_found', 'Торт не знайдено', 404);
@@ -82,6 +85,11 @@ export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manua
     db.prepare('DELETE FROM recipe_items WHERE cake_id = ?').run(cakeId);
     const ins = db.prepare('INSERT INTO recipe_items(cake_id, product_id, raw_name, qty, manual, position) VALUES (?,?,?,?,?,?)');
     r.items.forEach((it, i) => ins.run(cakeId, it.productId, it.rawName, it.qty, opts.manual ? 1 : 0, i));
+    if (r.videos) {
+      db.prepare('DELETE FROM recipe_videos WHERE cake_id = ?').run(cakeId);
+      const vid = db.prepare('INSERT INTO recipe_videos(cake_id, position, video_id, start_s, is_short) VALUES (?,?,?,?,?)');
+      r.videos.forEach((v, i) => vid.run(cakeId, i, v.id, v.start, v.short ? 1 : 0));
+    }
   })();
 }
 export function getRecipeRow(db: DB, cakeId: number) {

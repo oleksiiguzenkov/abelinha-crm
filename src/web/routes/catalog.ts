@@ -6,8 +6,9 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
-import { fileDrop, topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
+import { fileDrop, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
 import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
+import { parseVideos, loadVideos, linkText, MAX_VIDEOS, TOO_MANY_VIDEOS } from '../../domain/videos.ts';
 import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
 import { isLidlPlusHost, type LidlCandidate } from '../../integrations/lidlSite.ts';
 import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES } from '../../domain/productPhotos.ts';
@@ -109,23 +110,32 @@ ${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costInco
     return sendHtml(reply, shell(db, { title: 'Рецепти', active: 'more', body, toast: qs.t }));
   });
 
-  const recipePage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, edit = false, o: { rows?: IngRow[]; focusRow?: number; notice?: string; openNew?: boolean } = {}) => {
+  const recipePage = (req: Req, reply: Rep, id: number, errors: FieldErr[] = [], status = 200, edit = false, o: { rows?: IngRow[]; focusRow?: number; notice?: string; openNew?: boolean; videos?: string[]; focusVideo?: number } = {}) => {
     const c = getCake(db, id); if (!c) throw new DomainError('not_found', 'Торт не знайдено', 404);
     const row = getRecipeRow(db, id); const r = loadRecipe(db, id); const s = getSettings(db);
     const items = db.prepare('SELECT * FROM recipe_items WHERE cake_id = ? ORDER BY position, id').all(id) as { product_id: number | null; raw_name: string; qty: number }[];
     const qt = r ? quote({ unit: c.unit, weightG: 1000, qty: 1, unitPriceCents: c.price_cents, packagingCents: 0, packagingCostCents: 0, decorCents: 0, decorCostCents: 0, recipe: r, settings: s }) : null;
     const steps = row ? (JSON.parse(row.steps) as string[]) : [];
-    const view = html`<div class="cols"><div class="stack">
-<div class="card">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><span class="small muted" lang="pt">${c.name_pt}</span>${row?.summary ? html`<p>${row.summary}</p>` : ''}
-</div></div>
-${section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`)}
-${steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) => html`<li>${x}</li>`)}</ol>`) : ''}
-</div><div class="stack">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
+    const videos = loadVideos(db, id);
+    const photo = html`<div class="card">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><span class="small muted" lang="pt">${c.name_pt}</span>${row?.summary ? html`<p>${row.summary}</p>` : ''}
+</div></div>`;
+    const ingredients = section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`);
+    const how = steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) => html`<li>${x}</li>`)}</ol>`) : '';
+    const side = html`<div class="stack r-side">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
 ${button('Змінити рецепт', { href: `/recipes/${id}/edit`, kind: 'primary' })}${button('Нове замовлення', { href: `/orders/new?cake=${id}` })}
-${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з архіву' : 'В архів', { fields: { archived: c.archived ? 0 : 1 }, kind: 'ghost', sm: true })}</div></div>`;
+${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з архіву' : 'В архів', { fields: { archived: c.archived ? 0 : 1 }, kind: 'ghost', sm: true })}</div>`;
+    // with videos: photo | price on top, the player across both columns, then ingredients | steps; on a phone the video follows the photo
+    const view = videos.length
+      ? html`<div class="cols withvideo"><div class="r-photo">${photo}</div>${videoBlock(videos, c.name)}<div class="r-items">${ingredients}</div>${how ? html`<div class="r-steps">${how}</div>` : ''}${side}</div>`
+      : html`<div class="cols"><div class="stack">${photo}${ingredients}${how}</div>${side}</div>`;
     const b = req.method === 'POST' ? body(req) : {};
     const rows = o.rows ?? [...items.map((it) => ({ product: it.product_id ? String(it.product_id) : '', qty: it.qty ? num(it.qty, 3) : '', raw: it.product_id ? '' : it.raw_name })), EMPTY_ROW];
     if (!rows.some(isEmptyRow)) rows.push(EMPTY_ROW);
+    // what was typed; else the stored videos (also for a form opened before videos existed: its next save must not drop them)
+    const typed = o.videos ?? (req.method === 'POST' ? bodyAll(req, 'video') : []);
+    const links = typed.length || o.videos ? typed : videos.map(linkText);
+    const vids = links.length ? links : [''];
+    const videosErr = errors.find((e) => e.field === 'videos');
     const opts = pickerOptions();
     const per = c.unit === 'kg' ? 'кг' : 'шт';
     const newErr = errors.some((e) => e.field.startsWith('new_'));
@@ -135,6 +145,12 @@ ${o.notice ? banner('ok', o.notice) : ''}
 ${field({ name: 'name', label: 'Назва', value: b.name ?? c.name, errors, multiline: true, attrs: `maxlength="${HTML_MAX}"` })}
 <div class="grid2">${field({ name: 'price', label: `Ціна, € ${c.unit === 'kg' ? 'за кг' : 'за шт'}`, value: b.price ?? num(c.price_cents / 100), inputmode: 'decimal', errors })}</div>
 <div class="field"><label for="f-summary">Опис</label><textarea id="f-summary" name="summary" rows="2" maxlength="500" class="grow1">${b.summary ?? row?.summary ?? ''}</textarea></div>
+<fieldset class="field" id="f-videos"><legend>Відео</legend>
+<p class="small muted" style="margin:0">Посилання з YouTube, зокрема Shorts. До ${MAX_VIDEOS} відео, на сторінці — у цьому ж порядку.</p>
+<ol class="vids" data-videos data-max="${MAX_VIDEOS}">${vids.map((v, i) => videoRow(v, i, errors, o.focusVideo === i))}</ol>
+<template id="video-tpl">${videoRow('', '__I__', [], false)}</template>
+<span class="err" id="e-videos" role="alert" data-videos-err ${videosErr ? '' : raw('hidden')}>${videosErr?.message ?? TOO_MANY_VIDEOS}</span>
+<div class="hstack">${button(html`${icon('plus', 18)} Додати відео`, { name: 'op', value: 'addvideo', sm: true, attrs: 'data-add-video formnovalidate' })}</div></fieldset>
 <fieldset class="field" id="f-items"><legend>Склад на 1 ${per}</legend>
 ${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">${errors.find((e) => e.field === 'items')!.message}</span>` : ''}
 <p class="small muted" style="margin:0">Одиниця — властивість продукту: якщо її змінити, вона зміниться в усіх рецептах, а ціну буде взято з наступного чека.</p>
@@ -183,6 +199,16 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
 <button type="submit" class="iconbtn ghost" name="remove" value="${i}" formnovalidate aria-label="Прибрати рядок ${n}" data-remove-row>${icon('x', 18)}</button></div></li>`;
   };
 
+  /** One link of the «Відео» block. A field, not type=url: «youtu.be/…» without https:// is fine. */
+  const videoRow = (link: string, i: number | '__I__', errors: FieldErr[], focus: boolean) => {
+    const n = typeof i === 'number' ? String(i + 1) : '__N__';
+    const err = errors.find((e) => e.field === `video-${i}`);
+    return html`<li class="vid" data-vid><label class="sr-only" for="f-video-${i}">Посилання на відео ${n}</label>
+<input id="f-video-${i}" name="video" type="text" inputmode="url" value="${link}" placeholder="https://youtu.be/…" autocomplete="off" autocapitalize="none" spellcheck="false" ${err ? raw(`aria-invalid="true" aria-describedby="e-video-${i}"`) : ''} ${focus ? raw('autofocus') : ''}>
+<button type="submit" class="iconbtn ghost" name="rmvideo" value="${i}" formnovalidate aria-label="Прибрати відео ${n}" data-remove-video>${icon('x', 18)}</button>
+${err ? html`<span class="err" id="e-video-${i}">${err.message}</span>` : ''}</li>`;
+  };
+
   app.get('/recipes/:id', async (req, reply) => recipePage(req, reply, idParam(req)));
   app.get('/recipes/:id/edit', async (req, reply) => recipePage(req, reply, idParam(req), [], 200, true));
   app.post('/recipes/:id', async (req, reply) => {
@@ -202,6 +228,15 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
       if (Number.isInteger(k) && k >= 0 && k < rows.length) rows.splice(k, 1);
       return recipePage(req, reply, id, [], 200, true, { rows });
     }
+    const links = bodyAll(req, 'video');
+    if (b.op === 'addvideo') {
+      if (links.length >= MAX_VIDEOS) return recipePage(req, reply, id, [{ field: 'videos', message: TOO_MANY_VIDEOS }], 400, true, { rows });
+      return recipePage(req, reply, id, [], 200, true, { rows, videos: [...links, ''], focusVideo: links.length });
+    }
+    if (b.rmvideo !== undefined && b.op !== 'save' && b.op !== 'newproduct') {
+      const k = Number(b.rmvideo);
+      return recipePage(req, reply, id, [], 200, true, { rows, videos: links.filter((_, i) => i !== k) });
+    }
     if (b.op === 'newproduct') {
       try {
         const r = quickProduct(b, 'new_');
@@ -219,6 +254,8 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
       if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, 'name');
       const price = parseEur(b.price);
       if (price === null || price <= 0) throw new DomainError('price', 'Вкажіть ціну', 400, 'price');
+      // checked before any write. No video field at all: a form opened before videos existed, the stored ones stay
+      const videos = links.length ? parseVideos(links) : undefined;
       const items: { productId: number | null; rawName: string; qty: number }[] = [];
       rows.forEach((r, i) => {
         if (!r.product && !r.raw) return;
@@ -254,11 +291,14 @@ ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>`
       });
       // the pack price was per the old unit: cleared; the pack becomes 1 kg / 1 l (1 for pieces) so a later receipt price is
       // normalised to a sane pack instead of «per gram» (review F1)
-      for (const pid of confirmed) if (!unitEdits.has(pid)) db.prepare('UPDATE products SET unit_guessed = 0 WHERE id = ?').run(pid);
-      for (const [pid, unit] of unitEdits) updateProduct(db, pid, { base_unit: unit, pack_qty: unit === 'pcs' ? 1 : 1000, price_cents: null }, today(), ctx.now());
-      saveCake(db, { id, name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
-      // bake / assembly minutes are not on the form any more: saveRecipe keeps the stored values
-      saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items }, { manual: true }, ctx.now());
+      // products, cake, recipe and videos are saved together or not at all
+      db.transaction(() => {
+        for (const pid of confirmed) if (!unitEdits.has(pid)) db.prepare('UPDATE products SET unit_guessed = 0 WHERE id = ?').run(pid);
+        for (const [pid, unit] of unitEdits) updateProduct(db, pid, { base_unit: unit, pack_qty: unit === 'pcs' ? 1 : 1000, price_cents: null }, today(), ctx.now());
+        saveCake(db, { id, name, name_pt: c.name_pt, unit: c.unit, price_cents: price, photo_url: c.photo_url, description: c.description }, ctx.now());
+        // bake / assembly minutes are not on the form any more: saveRecipe keeps the stored values
+        saveRecipe(db, id, { summary: (b.summary ?? '').slice(0, 500), steps: (b.steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 50), items, videos }, { manual: true }, ctx.now());
+      })();
       return see(reply, `/recipes/${id}?t=saved`);
     } catch (e) { const f = fieldErrors(e, 'items'); return recipePage(req, reply, id, f.errors, f.status, true, { rows }); }
   });

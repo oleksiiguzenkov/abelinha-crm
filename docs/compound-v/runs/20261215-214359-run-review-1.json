@@ -1,0 +1,42 @@
+{
+  "snapshot": "c2715ef3b08d513b69689223bae07a35221f4218",
+  "summary": "Ship, with one medium edge case: adding, showing, reordering and deleting YouTube videos works in Chromium and WebKit with a stand-in for YouTube, and no blocker or high defect was found. On a phone held sideways the video is not full screen width. Real YouTube playback on an iPhone was not tested.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: the change adds no configuration, secret or start-up code",
+    "6",
+    "7 skipped: the change stores no personal data and adds no erasure path; only Cache-Control: no-store on the recipe page was checked",
+    "8",
+    "9 skipped: one owner account, no roles or second user; only requests without a session were tried (401)"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Phone in landscape: the video is not full screen width (696 of 844 px)",
+      "evidence": "public/app.css:1037 applies edge-to-edge only below 768 px. At 844x390 (iPhone 13 landscape) Chromium and WebKit both measured the player at x=120, width=696, with the desktop layout; the Short is 200 px wide. At 320-767 px it is x=0 and the full width. The request says «на всю ширину экрана» and the approved spec says edge to edge on a phone. The manifest (src/web/routes/core.ts:448) has no orientation lock. A9 tests only 320 and 390 px. The width was measured with Playwright, not on a real iPhone.",
+      "reproduce": "cd /tmp/tmp.2FSUES2Hl9/tree && bash scripts/n22.sh npx playwright test -c .review-probes/pw.config.ts --reporter=line --timeout=90000 2>&1 | grep '844 390'",
+      "file": "public/app.css",
+      "line_start": 1037,
+      "line_end": 1046,
+      "confidence": 0.75,
+      "recommendation": "Also run the player edge to edge on landscape phones, e.g. under (max-height: 500px) and (pointer: coarse), allowing for the side navigation, and add an 844x390 case to the A9 test."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "A start time of 1,000,000 s or more is lost when the form is saved untouched",
+      "evidence": "src/domain/videos.ts:26: the h/m/s form can total over 999999 s, but plain seconds accept at most 6 digits. ?t=300h is stored as 1080000; the form shows ?t=1080000, and an untouched save stores 0 (seen in both browsers). Only nonsense times (over 277 h) are affected.",
+      "reproduce": "cd /tmp/tmp.2FSUES2Hl9/tree && bash scripts/n22.sh node --import tsx --test .review-probes/start.test.ts",
+      "file": "src/domain/videos.ts",
+      "line_start": 25,
+      "line_end": 28,
+      "confidence": 0.95,
+      "recommendation": "Return 0 from seconds() when the total is above 999999."
+    }
+  ]
+}
