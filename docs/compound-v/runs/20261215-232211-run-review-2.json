@@ -1,0 +1,36 @@
+{
+  "snapshot": "6bcb0ff5b04c2ed51062809d942edeb9f0fa4b4e",
+  "summary": "Ship, with one medium follow-up. F1-F4 no longer reproduce in the real worker loop with fake WhatsApp and Telegram libraries, and tests/telegramLogin.test.ts (passing) has a regression test for each. A saved Telegram session with no login_attempt row survives a worker restart (1 client, not logged out, step done). The Telegram fix adds one regression: a second press while a saved session is reconnecting logs that session out (R1). No real WhatsApp or Telegram was contacted.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4"
+  ],
+  "findings": [
+    {
+      "id": "R1",
+      "severity": "medium",
+      "title": "Regression from the F3 fix: pressing «Підключити Telegram» twice while a saved session is reconnecting logs out the saved session that the new attempt needs",
+      "evidence": "src/channels/live.ts: startTelegram calls client.logOut() on a superseded attempt whenever wantLogin (step 'start') is true, even if the client was opened from the saved session_enc and not from a new login. The start route keeps session_enc, and core.ts still shows the connect button during step 'start' when the status is not connected. Probe tgdouble (status lost, saved session, fake client.start takes 7 s, second press 4 s after the first): 'tg logOut, session SAVED', then the second client runs on the same SAVED session. Observed with a fake library: the logOut call on the saved session. Inferred: on real Telegram this revokes the key, so the owner has to log in again with phone, code and password. It needs both presses to fall around one slow reconnect. The existing test covers logOut only for a fresh login with no saved session.",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev2.zdkk/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs tgdouble src",
+      "file": "src/channels/live.ts",
+      "line_start": 205,
+      "line_end": 205,
+      "confidence": 0.85,
+      "recommendation": "Log out only a session this attempt created: if (wantLogin && !row.session_enc) await client.logOut(). Add a test with a saved session and two presses."
+    },
+    {
+      "id": "R2",
+      "severity": "low",
+      "title": "The press number and the session/step change are separate commits, so a worker pass exactly between them undoes a disconnect (forced interleaving only)",
+      "evidence": "src/web/routes/core.ts, disconnect route: newLoginAttempt commits before session_enc = NULL and step = 'stop'. If the worker passes in between, it reopens the saved session under the new number, and 'stop' is then ignored because the numbers match. Probe race forces that order: final state step=done, status=connected, old session saved. The measured gap between the first two commits is about 0.01 ms (max 0.04 ms in 200 runs) against a 5 s worker pass, so it is very unlikely in practice. It was not seen without forcing the order.",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev2.zdkk/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs race src",
+      "file": "src/web/routes/core.ts",
+      "line_start": 365,
+      "line_end": 367,
+      "confidence": 0.5,
+      "recommendation": "Run the three statements of the disconnect route (and the two of the start route) in one transaction."
+    }
+  ]
+}

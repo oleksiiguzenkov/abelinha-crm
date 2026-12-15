@@ -1,4 +1,5 @@
 // Login, health, webhooks, notifications, "Ще", settings, devices, connections, push, media, PWA files.
+import { newLoginAttempt } from '../../channels/live.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import QRCode from 'qrcode';
@@ -296,13 +297,14 @@ ${since ? html`<div><dt>Підключено</dt><dd>${when(since)}</dd></div>` 
 <a class="btn sm" href="/chats?channel=${id}">Відкрити чати</a>`;
     };
     const disconnect = (id: string, label: string) => html`<div class="conn-off">${postButton(`/more/connections/${id}/disconnect`, 'Відключити', { kind: 'danger', sm: true, confirm: `Відключити ${label}?` })}</div>`;
+    const tgAgain = postButton('/more/connections/telegram/start', 'Почати знову', { sm: true });
     const tgNote = tg?.error && (tgStep === 'error' || tgStep.startsWith('need_')) ? html`<p class="err" role="alert" style="margin:0">${tgError(tg.error)}</p>` : '';
     return html`${topbar('Підключення', { back: '/more' })}${errorSummary(errors)}
 ${section('Канали', html`<div class="grid-cards conn">
-${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', hint: 'З кодом країни, напр. +351 912 345 678', errors })}${button('Далі', { kind: 'primary' })}</form>`
-      : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', autocomplete: 'one-time-code', hint: 'Прийде в застосунок Telegram від «Telegram». Нікому його не пересилайте — Telegram тоді скасує код.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
-      : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password"><p class="small" style="margin:0">Код прийнято. У вашому Telegram увімкнено двоетапну перевірку — потрібен її хмарний пароль (не код з повідомлення і не пароль від CRM).</p>${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', autocomplete: 'new-password', hint: tg?.hint ? `Підказка до пароля: ${tg.hint}` : 'Telegram → Налаштування → Конфіденційність → Двоетапна перевірка.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>`
-      : tgStep.startsWith('check_') ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Перевіряємо в Telegram… сторінка оновиться сама.</p><a class="btn sm" href="/more/connections#telegram">Оновити</a>${postButton('/more/connections/telegram/start', 'Почати знову', { sm: true })}`
+${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="phone">${field({ name: 'value', label: 'Номер телефону Telegram', type: 'tel', autocomplete: 'tel', hint: 'З кодом країни, напр. +351 912 345 678', errors })}${button('Далі', { kind: 'primary' })}</form>${tgAgain}`
+      : tgStep === 'need_code' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="code">${field({ name: 'value', label: 'Код з Telegram', inputmode: 'numeric', autocomplete: 'one-time-code', hint: 'Прийде в застосунок Telegram від «Telegram». Нікому його не пересилайте — Telegram тоді скасує код.', errors })}${button('Підтвердити', { kind: 'primary' })}</form><p class="small muted" style="margin:0">Код не прийшов або помилилися номером? Почніть знову: введете номер, і Telegram надішле новий код.</p>${tgAgain}`
+      : tgStep === 'need_password' ? html`<form method="post" action="/more/connections/telegram/field" class="stack"><input type="hidden" name="field" value="password"><p class="small" style="margin:0">Код прийнято. У вашому Telegram увімкнено двоетапну перевірку — потрібен її хмарний пароль (не код з повідомлення і не пароль від CRM).</p>${field({ name: 'value', label: 'Пароль двоетапної перевірки', type: 'password', autocomplete: 'new-password', hint: tg?.hint ? `Підказка до пароля: ${tg.hint}` : 'Telegram → Налаштування → Конфіденційність → Двоетапна перевірка.', errors })}${button('Підтвердити', { kind: 'primary' })}</form>${tgAgain}`
+      : tgStep.startsWith('check_') ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Перевіряємо в Telegram… сторінка оновиться сама.</p><a class="btn sm" href="/more/connections#telegram">Оновити</a>${tgAgain}`
       : st('telegram') === 'connected' ? html`${liveInfo('telegram')}${disconnect('telegram', 'Telegram')}`
       : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Запускаємо… сторінка оновиться сама.</p>` : ''}${postButton('/more/connections/telegram/start', tgStep === 'error' ? 'Спробувати ще раз' : 'Підключити Telegram', { kind: 'primary' })}`}`)}
 ${card('whatsapp', html`${wa?.error && wa.step === 'error' && st('whatsapp') !== 'connected' ? html`<p class="err" role="alert" style="margin:0">${tgError(wa.error)}</p>` : ''}${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><img class="qr" src="/more/connections/whatsapp/qr.svg?t=${wa?.updated_at ?? 0}" data-qr-live alt="QR-код для WhatsApp (оновлюється сам)" width="240" height="240"><p class="small muted" style="margin:0">Код оновлюється сам кожні кілька секунд.</p>`
@@ -341,6 +343,7 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
     if (!CH.test(ch) || ch === 'instagram') return see(reply, '/more/connections');
     // a second press (an old page) must not wipe a QR that is waiting to be scanned
     if (ch === 'whatsapp' && db.prepare("SELECT 1 FROM channel_login WHERE channel = 'whatsapp' AND step = 'qr' AND qr IS NOT NULL AND updated_at > ?").get(ctx.now() - 60_000)) return see(reply, '/more/connections#whatsapp');
+    newLoginAttempt(db, ch, ctx.now()); // first: from here on the previous connection writes nothing
     db.prepare(`INSERT INTO channel_login(channel, step, updated_at) VALUES (?, 'start', ?) ON CONFLICT(channel) DO UPDATE SET step = 'start', qr = NULL, error = NULL, phone_enc = NULL, code_enc = NULL, password_enc = NULL, updated_at = excluded.updated_at`).run(ch, ctx.now());
     return see(reply, `/more/connections#${ch}`);
   });
@@ -359,6 +362,7 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
   app.post('/more/connections/:ch/disconnect', async (req, reply) => {
     const ch = String((req.params as { ch: string }).ch);
     if (!CH.test(ch)) return see(reply, '/more/connections');
+    newLoginAttempt(db, ch, ctx.now());
     db.prepare("UPDATE channels SET status = 'disconnected', session_enc = NULL, lost_at = NULL WHERE id = ?").run(ch);
     db.prepare("INSERT INTO channel_login(channel, step, updated_at) VALUES (?, 'stop', ?) ON CONFLICT(channel) DO UPDATE SET step = 'stop', updated_at = excluded.updated_at").run(ch, ctx.now());
     if (ch === 'instagram') secretSet(db, ctx.secretKey, 'instagram_token', null, ctx.now());

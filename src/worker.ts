@@ -1,8 +1,9 @@
 // Worker process: owns channel sessions, the outbox, the AI pipeline, reminders and push, retention, backups, the Lidl Plus sync and product photos.
 import { loadConfig, ConfigError } from './config.ts';
 import { openDb } from './db/index.ts';
-import { ensureChannels, getAdapter, setAdapter, unregisterChannel } from './channels/registry.ts';
-import { startTelegram, startWhatsApp, recoverChannelLogins, shouldStartChannel, type LiveCtx } from './channels/live.ts';
+import { ensureChannels, setAdapter } from './channels/registry.ts';
+import { recoverChannelLogins, type LiveCtx } from './channels/live.ts';
+import { channelRunner } from './channels/runner.ts';
 import { InstagramAdapter } from './channels/adapters.ts';
 import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
 import { secretGet, kvGet, kvSet } from './domain/kv.ts';
@@ -57,26 +58,16 @@ async function main() {
   };
 
   // channel sessions: started from the web UI («Підключити») through channel_login rows
-  const running = new Set<string>();
   recoverChannelLogins(db, now());
+  const runLogins = channelRunner(live);
+  let instagram = false;
   async function channelsLoop() {
-    const rows = db.prepare('SELECT l.channel, l.step, c.session_enc IS NOT NULL AS has_session FROM channel_login l LEFT JOIN channels c ON c.id = l.channel').all() as { channel: string; step: string; has_session: number }[];
-    for (const r of rows) {
-      if (r.step === 'stop' && running.has(r.channel)) { getAdapter(r.channel)?.close?.(); running.delete(r.channel); unregisterChannel(r.channel); markChannelLost(db, r.channel, now(), 'stopped'); continue; }
-      // «Підключити» while an earlier connection is still held (logged out on the phone, an old QR, «Відключити» a moment ago): it is replaced
-      if (r.step === 'start' && running.has(r.channel) && getAdapter(r.channel)) { getAdapter(r.channel)?.close?.(); unregisterChannel(r.channel); running.delete(r.channel); }
-      if (shouldStartChannel(r) && !running.has(r.channel) && (r.channel === 'telegram' || r.channel === 'whatsapp')) {
-        running.add(r.channel);
-        const start = r.channel === 'telegram' ? startTelegram : startWhatsApp;
-        start(live).then((a) => { if (a) setAdapter(a); else running.delete(r.channel); })
-          .catch((e) => { running.delete(r.channel); markChannelLost(db, r.channel, now(), errCode(e)); log('channel_start_failed', { channel: r.channel, err: errCode(e), msg: String((e as { errorMessage?: string; message?: string })?.errorMessage ?? (e as Error)?.message ?? '').slice(0, 80) }); });
-      }
-    }
-    if (secretGet(db, key, 'instagram_token') && !running.has('instagram')) {
-      running.add('instagram');
+    runLogins();
+    if (secretGet(db, key, 'instagram_token') && !instagram) {
+      instagram = true;
       setAdapter(new InstagramAdapter(() => secretGet(db, key, 'instagram_token')));
       markChannelConnected(db, 'instagram', now());
-    } else if (!secretGet(db, key, 'instagram_token') && running.has('instagram')) running.delete('instagram');
+    } else if (!secretGet(db, key, 'instagram_token') && instagram) instagram = false;
   }
 
   // daily: retention, backup, prune, off-server copy, Lidl Plus

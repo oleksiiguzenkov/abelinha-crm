@@ -55,3 +55,34 @@ test('WhatsApp: after «Підключити» the QR appears by itself', async 
     db.close();
   }
 });
+
+// owner 2026-12-16: a wrong number or a code that never came must not mean waiting ten minutes
+test('Telegram login: «Почати знову» on every step', async ({ page }) => {
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database('.tmp/e2e/abelinha.sqlite');
+  const was = db.prepare("SELECT status FROM channels WHERE id = 'telegram'").get() as { status: string };
+  const step = () => (db.prepare("SELECT step FROM channel_login WHERE channel = 'telegram'").get() as { step: string }).step;
+  try {
+    db.prepare("UPDATE channels SET status = 'disconnected' WHERE id = 'telegram'").run();
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const s of ['need_phone', 'need_code', 'need_password']) {
+      // what the worker stores when Telegram asks (there is no worker here)
+      db.prepare("INSERT INTO channel_login(channel, step, updated_at) VALUES ('telegram', ?, 1) ON CONFLICT(channel) DO UPDATE SET step = excluded.step").run(s);
+      await page.goto('/more/connections');
+      const card = page.locator('#telegram');
+      const again = card.getByRole('button', { name: 'Почати знову' });
+      const main = card.locator('.btn.primary');
+      const [a, m] = [(await again.boundingBox())!, (await main.boundingBox())!];
+      expect(a.y, 'below the main button').toBeGreaterThanOrEqual(m.y + m.height);
+      expect(a.height).toBeGreaterThanOrEqual(44);
+      await card.screenshot({ path: `test-results/design/telegram-${s}.png` });
+      await again.click();
+      await expect(card).toContainText('Запускаємо');
+      expect(step()).toBe('start');
+    }
+  } finally {
+    db.prepare("DELETE FROM channel_login WHERE channel = 'telegram'").run();
+    db.prepare("UPDATE channels SET status = ? WHERE id = 'telegram'").run(was.status);
+    db.close();
+  }
+});

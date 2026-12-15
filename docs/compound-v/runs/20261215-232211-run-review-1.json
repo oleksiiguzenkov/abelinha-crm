@@ -1,0 +1,66 @@
+{
+  "snapshot": "8072fe2726424dfa831bbb2d86efcf02416b69d5",
+  "summary": "No-ship until F1 and F2 are fixed. With a fast QR the reported flow works: progress is shown, a second press keeps the QR, and a logged-out socket is replaced. But a QR slower than 5 s now never appears (a regression), and a disconnect can leave the old session saved or be undone. Checked with the real worker loop and fake channel libraries; no real WhatsApp or Telegram was contacted.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: the changed routes are owner-only, with no public create or code lookup; a call without a session gets 401",
+    "4",
+    "5 skipped: configuration and start-up checks are not touched",
+    "6 skipped: CRM login sessions are not touched; channel sessions after disconnect are in F2",
+    "7 skipped: no personal-data field, erasure or export is changed",
+    "8 skipped: no normaliser is changed",
+    "9 skipped: the change adds no per-user objects or roles; calls without a session were refused in probe 4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Regression: if WhatsApp needs more than one 5 s worker pass to send the QR (or to open), the worker kills and recreates the socket every 5 s, so the QR never appears",
+      "evidence": "src/worker.ts:67. The step stays 'start' until the first qr/open event, and the adapter is registered as soon as the socket is created, so the next pass treats the connection it has just started as an 'earlier' one and closes it. Real worker.ts with a fake Baileys that sends the QR after 7 s: 6 sockets in 30 s, each ended about 5 s after creation, final state step=start, qr=null. The parent commit f0d42ce in the same probe: 1 socket, step=qr. Same loop with a saved session that takes 7 s to open (scenario slowopen: 6 sockets, never 'done'; parent: 1 socket, done). With a 0.3 s QR the flow works. Baileys itself allows 20 s to connect. The condition is a slow handshake; how often that happens in production was not measured. The change's tests cover only the web side, none covers this worker branch.",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev.r355/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs slowqr src",
+      "file": "src/worker.ts",
+      "line_start": 67,
+      "line_end": 67,
+      "confidence": 0.95,
+      "recommendation": "Replace only for a press newer than the connection: remember the channel_login.updated_at that each start was made for and replace when step = 'start' and updated_at differs. Add a worker-level test with a QR slower than two passes."
+    },
+    {
+      "id": "F2",
+      "severity": "high",
+      "title": "Disconnect can leave the WhatsApp session saved, or be undone, because the old socket still writes until the next worker pass (up to 5 s)",
+      "evidence": "src/channels/live.ts:244: save() is blocked only by `closed`, which the worker sets on its next pass, after the web route has already set session_enc = NULL. Scenario latewrite: disconnect -> session null; old socket stores one message key 0.2 s later -> session_enc holds the full OLD account again; after the worker processes 'stop' it is still there; the next connect starts with me=OLD and reconnects to the old account without showing a QR. Scenario quick (disconnect and connect at once) gives the same result. Scenario lateopen: an 'open' event in that window (live.ts:295) overwrites step 'stop' with 'done' and status 'connected'; the disconnect is lost and the socket stays open. Scenario pair: the loggedOut branch (live.ts:301) clears the session but does not set `closed`, so the timer 3 s after open writes the logged-out account back. The late writes also exist in the parent commit; this change claims to close them and does not.",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev.r355/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs latewrite src  # also: lateopen, quick, pair",
+      "file": "src/channels/live.ts",
+      "line_start": 244,
+      "line_end": 244,
+      "confidence": 0.93,
+      "recommendation": "After this connection's first save, write only over an existing session (UPDATE ... WHERE id = 'whatsapp' AND session_enc IS NOT NULL), so a disconnect or logout cannot be overwritten; set closed = true in the loggedOut branch; ignore connection.update when the stored step is 'stop'."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Disconnecting Telegram while its connection is still starting is undone: it saves the session and shows connected again",
+      "evidence": "src/worker.ts:65 calls getAdapter()?.close?.(), but the adapter is registered only after startTelegram resolves, so there is nothing to close. startTelegram then writes session_enc and step 'done' unconditionally (src/channels/live.ts:172-174). Scenario tginflight (saved session after a worker restart, fake client.start takes 8 s, disconnect pressed meanwhile): stop processed -> session null; then step=done, status=connected, session saved, first client not destroyed and a second client created. The parent commit behaves the same; the change's 'really closes' does not cover this case.",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev.r355/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs tginflight src",
+      "file": "src/worker.ts",
+      "line_start": 65,
+      "line_end": 65,
+      "confidence": 0.9,
+      "recommendation": "Give each start a cancel flag or generation that 'stop' invalidates; after client.start, if it is stale, destroy the client and write nothing, and do not register its adapter."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "A closed WhatsApp connection still stores the rest of a message batch that was in flight",
+      "evidence": "src/channels/live.ts:305 and :338 check `closed` only on entry, not after the awaited media download or between messages. Scenario afterclose: a photo download is pending, the connection is closed with 0 messages stored, the download finishes, then both the photo and the next message are stored. This contradicts the close() contract in types.ts ('nothing more is received or saved from it').",
+      "reproduce": "cd /tmp/claude-1000/s/269006972918/scratchpad/rev.r355/tree && bash scripts/n22.sh node --import tsx .review-probes/worker-probe.mjs afterclose src",
+      "file": "src/channels/live.ts",
+      "line_start": 305,
+      "line_end": 305,
+      "confidence": 0.9,
+      "recommendation": "Check `closed` again right before each ctx.ingest in both loops."
+    }
+  ]
+}

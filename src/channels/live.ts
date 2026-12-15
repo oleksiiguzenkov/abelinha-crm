@@ -1,5 +1,6 @@
 // Live sessions (worker process only): Telegram user account via MTProto (teleproto, the maintained
 // GramJS fork) and WhatsApp as a linked device via Baileys. Read-only except sends drained from the outbox.
+import { kvGet, kvSet } from '../domain/kv.ts';
 import type { DB } from '../db/index.ts';
 import type { Config } from '../config.ts';
 import type { ChannelAdapter, IncomingMessage } from './types.ts';
@@ -34,11 +35,29 @@ function setLogin(db: DB, channel: string, step: string, now: number, extra: { q
     ON CONFLICT(channel) DO UPDATE SET step = excluded.step, qr = excluded.qr, error = excluded.error, hint = excluded.hint, updated_at = excluded.updated_at`)
     .run(channel, step, extra.qr ?? null, extra.error ?? null, extra.hint ?? null, now);
 }
+/** The owner pressed «Почати знову» or «Відключити» during a login. teleproto passes this message through and stops. */
+export const LOGIN_CANCELLED = 'AUTH_USER_CANCEL';
+/** Every press of «Підключити», «Почати знову» and «Відключити» gets the next number. */
+export const loginAttempt = (db: DB, channel: string): number => kvGet(db, `login_attempt:${channel}`, 0);
+export const newLoginAttempt = (db: DB, channel: string, now: number): void => kvSet(db, `login_attempt:${channel}`, loginAttempt(db, channel) + 1, now);
+/** What a connection may still do: nothing any more once it is closed or the owner pressed one of those buttons. */
+function guard(ctx: LiveCtx, channel: string) {
+  const mine = loginAttempt(ctx.db, channel);
+  let closed = false;
+  const alive = () => !closed && loginAttempt(ctx.db, channel) === mine;
+  const live: LiveCtx = { ...ctx,
+    ingest: (...a) => { if (alive()) ctx.ingest(...a); },
+    retitle: (...a) => { if (alive()) ctx.retitle(...a); },
+    forget: (...a) => { if (alive()) ctx.forget(...a); },
+  };
+  return { alive, live, close: () => { closed = true; } };
+}
 /** Waits until the web UI stores the requested login field (phone / code / password). `error` is why the previous answer was refused. */
-async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password', extra: { error?: string | null; hint?: string | null } = {}): Promise<string> {
+async function waitField(ctx: LiveCtx, channel: string, field: 'phone' | 'code' | 'password', extra: { error?: string | null; hint?: string | null } = {}, cancelled: () => boolean = () => false): Promise<string> {
   ctx.db.prepare(`UPDATE channel_login SET ${field}_enc = NULL WHERE channel = ?`).run(channel); // only an answer typed after this question counts
   setLogin(ctx.db, channel, `need_${field}`, ctx.now(), extra);
   for (let i = 0; i < 600; i++) {
+    if (cancelled()) throw new Error(LOGIN_CANCELLED);
     const r = loginRow(ctx.db, channel);
     const v = r?.[`${field}_enc` as const];
     if (v) {
@@ -144,13 +163,21 @@ export const TG_RETRY: Record<string, string> = {
 };
 /** The auth callbacks for teleproto's client.start, kept apart so tests can drive them. */
 export function telegramAuth(ctx: LiveCtx) {
+  const { alive } = guard(ctx, 'telegram');
+  const cancelled = () => !alive();
   let refused: string | null = null; // why the last answer was refused, shown with the next question
-  const ask = (field: 'phone' | 'code' | 'password', hint?: string) => { const error = refused; refused = null; return waitField(ctx, 'telegram', field, { error, hint: hint || null }); };
+  const ask = async (field: 'phone' | 'code' | 'password', hint?: string): Promise<string> => {
+    if (cancelled()) throw new Error(LOGIN_CANCELLED);
+    const error = refused; refused = null;
+    return waitField(ctx, 'telegram', field, { error, hint: hint || null }, cancelled);
+  };
   return {
+    cancelled,
     phoneNumber: () => ask('phone'),
     phoneCode: () => ask('code'),
     password: (hint?: string) => ask('password', hint),
     onError: async (e: Error & { errorMessage?: string }) => {
+      if (cancelled()) return true;
       const why = e.errorMessage ? TG_RETRY[e.errorMessage] : undefined;
       if (why) { refused = why; log('tg_login_retry', { err: e.errorMessage }); return false; }
       setLogin(ctx.db, 'telegram', 'error', ctx.now(), { error: String(e.errorMessage ?? e.message ?? errCode(e)).slice(0, 80) });
@@ -160,19 +187,27 @@ export function telegramAuth(ctx: LiveCtx) {
 }
 
 // ---------------- Telegram
-export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null> {
-  const { TelegramClient } = await import('teleproto');
-  const { StringSession } = await import('teleproto/sessions');
-  const { NewMessage } = await import('teleproto/events');
+const teleproto = async (): Promise<any> => ({ ...(await import('teleproto')), ...(await import('teleproto/sessions')), ...(await import('teleproto/events')) });
+export async function startTelegram(base: LiveCtx, lib: () => Promise<any> = teleproto): Promise<ChannelAdapter | null> {
+  const { alive, live: ctx, close } = guard(base, 'telegram');
+  const { cancelled: _, ...auth } = telegramAuth(ctx);
+  const { TelegramClient, StringSession, NewMessage } = await lib();
   const row = ctx.db.prepare("SELECT session_enc FROM channels WHERE id = 'telegram'").get() as { session_enc: string | null };
   const wantLogin = loginRow(ctx.db, 'telegram')?.step === 'start';
   if (!row.session_enc && !wantLogin) return null;
   const session = new StringSession(row.session_enc ? decrypt(row.session_enc, ctx.key) : '');
   const client = new TelegramClient(session, ctx.config.telegramApiId, ctx.config.telegramApiHash, { connectionRetries: 5 });
-  await client.start(telegramAuth(ctx) as any);
+  let me: any;
+  try {
+    await client.start(auth as any);
+    if (alive()) me = await client.getMe();
+    if (!alive()) { // given up while Telegram was checking the last answer, which it accepted
+      if (wantLogin) await client.logOut();
+      throw new Error(LOGIN_CANCELLED);
+    }
+  } catch (e) { await client.destroy().catch(() => {}); throw alive() ? e : new Error(LOGIN_CANCELLED); }
   ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'telegram'").run(encrypt(String((client.session as any).save()), ctx.key));
   setLogin(ctx.db, 'telegram', 'done', ctx.now());
-  const me: any = await client.getMe();
   const selfId = String(me?.id ?? '');
 
   const map = async (msg: any, chat: any): Promise<IncomingMessage | null> => {
@@ -203,6 +238,7 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
     try {
       const dialogs: any[] = await (client as any).getDialogs({ limit: 300 });
       for (const d of dialogs) {
+        if (!alive()) return;
         // a channel or bot stored before this filter existed is erased like any chat the owner erases
         if (tgChatKind(d.entity, selfId) === 'skip') { ctx.forget('telegram', String(d.id)); continue; }
         const msgs: any[] = await client.getMessages(d.entity, { limit: 300 } as any);
@@ -212,7 +248,7 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
         }
         await sleep(300);
       }
-    } catch (e) { log('tg_backfill_error', { err: errCode(e) }); }
+    } catch (e) { if (alive()) log('tg_backfill_error', { err: errCode(e) }); }
   })();
 
   const info = BUILTIN.find((b) => b.id === 'telegram')!;
@@ -220,14 +256,15 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
     info,
     sendPolicy: () => ({ allowed: true }),
     async send(chat, text) { const r: any = await client.sendMessage(chat as any, { message: text }); return { externalId: String(r?.id ?? Date.now()), sentAt: Date.now() }; },
-    close() { void client.destroy().catch(() => {}); },
+    close() { close(); void client.destroy().catch(() => {}); },
     async sendToSelf(text) { await client.sendMessage('me', { message: text }); },
   };
 }
 
 // ---------------- WhatsApp
-export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null> {
-  const baileys: any = await import('baileys');
+export async function startWhatsApp(base: LiveCtx, lib: () => Promise<any> = () => import('baileys')): Promise<ChannelAdapter | null> {
+  const { alive, live: ctx, close } = guard(base, 'whatsapp');
+  const baileys: any = await lib();
   const makeWASocket = baileys.default ?? baileys.makeWASocket;
   const { initAuthCreds, BufferJSON, DisconnectReason, Browsers, downloadMediaMessage } = baileys;
   const row = ctx.db.prepare("SELECT session_enc FROM channels WHERE id = 'whatsapp'").get() as { session_enc: string | null };
@@ -239,9 +276,8 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     ? JSON.parse(decrypt(row.session_enc, ctx.key), BufferJSON.reviver) : { creds: initAuthCreds(), keys: {} };
   // keys of a QR nobody finished scanning: a new login starts clean
   if (wantLogin && !state.creds.me) { state.creds = initAuthCreds(); state.keys = {}; }
-  let closed = false;
   // a closed connection must not write its old account over the next login
-  const save = () => closed || ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'whatsapp'").run(encrypt(JSON.stringify(state, BufferJSON.replacer), ctx.key));
+  const save = () => !alive() || ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'whatsapp'").run(encrypt(JSON.stringify(state, BufferJSON.replacer), ctx.key));
   const keys = {
     get: async (type: string, ids: string[]) => Object.fromEntries(ids.map((id) => [id, state.keys[type]?.[id]]).filter(([, v]) => v !== undefined)),
     set: async (data: Record<string, Record<string, any>>) => {
@@ -286,24 +322,23 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   };
   let backfillFrom = 0;
   const connect = () => {
-    if (closed) return;
+    if (!alive()) return;
     sock = makeWASocket({ auth: { creds: state.creds, keys }, browser: Browsers.ubuntu('Abelinha CRM'), markOnlineOnConnect: false, syncFullHistory: false, printQRInTerminal: false });
     sock.ev.on('creds.update', (c: any) => { Object.assign(state.creds, c); save(); });
     sock.ev.on('connection.update', (u: any) => {
-      if (closed) return;
+      if (!alive()) return;
       if (u.qr) setLogin(ctx.db, 'whatsapp', 'qr', ctx.now(), { qr: u.qr });
-      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000);
+      if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { if (alive()) void fillLidNumbers(); }, 5000);
         // names as in the owner's phone (owner 2026-12-14: «зачем ты показываешь номера телефонов вместо имен?»): WhatsApp sends
         // the address book only at linking, so it is asked for again on every connect; names are applied to chats, the book is not kept
-        setTimeout(() => { void keys.set({ 'app-state-sync-version': { critical_unblock_low: null } }); /* no saved version → WhatsApp sends the full contact list, not just changes */ sock?.resyncAppState?.(['critical_unblock_low'], true).catch((e: Error) => log('wa_contacts_resync_failed', { err: errCode(e) })); }, 3000); }
+        setTimeout(() => { if (!alive()) return; void keys.set({ 'app-state-sync-version': { critical_unblock_low: null } }); /* no saved version → WhatsApp sends the full contact list, not just changes */ sock?.resyncAppState?.(['critical_unblock_low'], true).catch((e: Error) => log('wa_contacts_resync_failed', { err: errCode(e) })); }, 3000); }
       if (u.connection === 'close') {
         const code = u.lastDisconnect?.error?.output?.statusCode;
-        if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); }
+        if (code === DisconnectReason.loggedOut) { ctx.db.prepare("UPDATE channels SET session_enc = NULL WHERE id = 'whatsapp'").run(); ctx.lost('whatsapp', 'logged_out'); close(); }
         else setTimeout(connect, 5000);
       }
     });
     sock.ev.on('messages.upsert', async (ev: any) => {
-      if (closed) return;
       for (const m of ev.messages ?? []) {
         try {
           const proto = m.message?.protocolMessage;
@@ -336,7 +371,6 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     sock.ev.on('groups.upsert', named);
     sock.ev.on('groups.update', named);
     sock.ev.on('messaging-history.set', async (h: any) => {
-      if (closed) return;
       named(h.contacts ?? []); named(h.chats ?? []);
       for (const m of h.messages ?? []) {
         if (Number(m.messageTimestamp) * 1000 < backfillFrom) continue;
@@ -349,7 +383,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   return {
     info,
     sendPolicy: () => ({ allowed: true }),
-    close() { closed = true; try { sock?.end?.(undefined); } catch { /* already closed */ } },
+    close() { close(); try { sock?.end?.(undefined); } catch { /* already closed */ } },
     async send(chat, text) { const r = await humanSend(sock, chat, text, getSettings(ctx.db)); return { externalId: r.externalId, sentAt: r.sentAt }; },
   };
 }

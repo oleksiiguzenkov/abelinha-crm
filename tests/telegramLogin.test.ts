@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { web } from './webkit.ts';
 import { NOW } from './helpers.ts';
-import { telegramAuth, type LiveCtx } from '../src/channels/live.ts';
+import { telegramAuth, LOGIN_CANCELLED, type LiveCtx } from '../src/channels/live.ts';
 import { deriveKey } from '../src/lib/crypto.ts';
 import { loadConfig } from '../src/config.ts';
 import { TEST_ENV } from './helpers.ts';
@@ -57,8 +57,8 @@ test('telegram_login_code_then_password_with_retry', async () => {
 test('telegram_login_fatal_error_is_shown', async () => {
   const w = await web();
   const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: w.dir }).appSecret, 'secrets');
-  const auth = telegramAuth({ db: w.db, key, now: () => NOW } as unknown as LiveCtx);
   await w.post('/more/connections/telegram/start', {});
+  const auth = telegramAuth({ db: w.db, key, now: () => NOW } as unknown as LiveCtx);
   assert.equal(await auth.onError(Object.assign(new Error('x'), { errorMessage: 'FLOOD_WAIT_300' })), true);
   assert.equal(row(w).step, 'error');
   w.db.prepare("UPDATE channels SET status = 'lost' WHERE id = 'telegram'").run(); // what the worker does when client.start fails
@@ -173,4 +173,150 @@ test('whatsapp_connect_shows_progress_and_a_second_press_keeps_the_qr', async ()
   w.db.prepare("UPDATE channel_login SET updated_at = ? WHERE channel = 'whatsapp'").run(NOW - 120_000); // a dead QR may be replaced
   await w.post('/more/connections/whatsapp/start', {});
   assert.deepEqual({ ...wa() }, { step: 'start', qr: null });
+});
+
+// owner 2026-12-16: «плохо, что кнопки нет» — a wrong number or a code that never came meant waiting ten minutes
+test('telegram_login_can_be_started_again_at_any_step', async () => {
+  const w = await web();
+  const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: w.dir }).appSecret, 'secrets');
+  const ctx = { db: w.db, key, now: () => NOW } as unknown as LiveCtx;
+  const start = () => w.post('/more/connections/telegram/start', {});
+  const cancel = { message: LOGIN_CANCELLED };
+  for (const [step, ask] of [['need_phone', 'phoneNumber'], ['need_code', 'phoneCode'], ['need_password', 'password']] as const) {
+    await start();
+    const auth = telegramAuth(ctx);
+    assert.equal(auth.cancelled(), false);
+    const answer = auth[ask](); const gone = assert.rejects(answer, cancel);
+    await until(() => row(w).step === step);
+    assert.match((await w.get('/more/connections')).body, /action="\/more\/connections\/telegram\/start"[^]*?Почати знову/, step);
+    await start();
+    await gone;
+    assert.equal(row(w).step, 'start', 'the given-up login leaves the new one alone');
+  }
+
+  // pressed while Telegram checks the answer: a refusal that arrives later neither asks again nor shows an error
+  let auth = telegramAuth(ctx);
+  const code = auth.phoneCode();
+  await until(() => row(w).step === 'need_code');
+  await w.post('/more/connections/telegram/field', { field: 'code', value: '12345' });
+  assert.equal(await code, '12345');
+  await start();
+  assert.equal(auth.cancelled(), true);
+  assert.equal(await auth.onError(Object.assign(new Error('x'), { errorMessage: 'PHONE_CODE_INVALID' })), true);
+  await assert.rejects(auth.phoneCode(), cancel);
+  assert.deepEqual({ ...row(w) }, { step: 'start', error: null, hint: null });
+
+  // an older login never answers the questions of a newer one; «Відключити» ends a login too
+  const old = auth; auth = telegramAuth(ctx);
+  const phone = auth.phoneNumber(); const ended = assert.rejects(phone, cancel);
+  await until(() => row(w).step === 'need_phone');
+  assert.equal(old.cancelled(), true); assert.equal(auth.cancelled(), false);
+  await w.post('/more/connections/telegram/disconnect', {});
+  await ended;
+  assert.equal(row(w).step, 'stop');
+});
+
+// ---- the worker side, with fake messenger libraries: a press of «Підключити» / «Відключити» counts at once
+async function rig() {
+  const { EventEmitter } = await import('node:events');
+  const { channelRunner } = await import('../src/channels/runner.ts');
+  const { startTelegram, startWhatsApp } = await import('../src/channels/live.ts');
+  const { getAdapter, unregisterChannel } = await import('../src/channels/registry.ts');
+  const { markChannelConnected, markChannelLost } = await import('../src/domain/sync.ts');
+  unregisterChannel('telegram'); unregisterChannel('whatsapp');
+  const w = await web();
+  const config = loadConfig({ ...TEST_ENV, DATA_DIR: w.dir });
+  w.db.prepare("UPDATE channels SET status = 'disconnected', session_enc = NULL").run();
+  const socks: any[] = []; const clients: any[] = []; const got: string[] = []; const lost: string[] = [];
+  let download = async (): Promise<Buffer> => Buffer.from('x'); let signIn = async (_: any) => {};
+  const wa = async () => ({
+    default: (cfg: any) => { const s: any = { me: cfg.auth.creds.me, keys: cfg.auth.keys, ended: false, ev: new EventEmitter(), end() { s.ended = true; }, resyncAppState: async () => {} }; socks.push(s); return s; },
+    initAuthCreds: () => ({}), BufferJSON: {}, DisconnectReason: { loggedOut: 401 }, Browsers: { ubuntu: () => [] }, downloadMediaMessage: () => download(),
+  });
+  const tg = async () => ({
+    StringSession: class { save() { return 'S'; } }, NewMessage: class {},
+    TelegramClient: class { destroyed = false; out = false; session = { save: () => 'S' }; constructor() { clients.push(this); }
+      start(a: any) { return signIn(a); } async getMe() { return { id: 1 }; } async logOut() { this.out = true; } async destroy() { this.destroyed = true; } addEventHandler() {} async getDialogs() { return []; } },
+  });
+  const ctx: LiveCtx = { db: w.db, config, key: deriveKey(config.appSecret, 'secrets'), now: () => NOW,
+    ingest: (_c, m) => { got.push(m.externalId); }, lost: (c, e) => { lost.push(`${c}:${e}`); markChannelLost(w.db, c, NOW, e); },
+    connected: (c) => markChannelConnected(w.db, c, NOW), retitle() {}, forget() {} };
+  const run = channelRunner(ctx, { whatsapp: (c) => startWhatsApp(c, wa), telegram: (c) => startTelegram(c, tg) });
+  const pass = async () => { run(); await new Promise((r) => setTimeout(r, 20)); };
+  const state = (ch: string) => w.db.prepare('SELECT l.step, c.status, c.session_enc IS NOT NULL AS saved FROM channel_login l JOIN channels c ON c.id = l.channel WHERE l.channel = ?').get(ch) as { step: string; status: string; saved: number };
+  const press = (ch: string, what: 'start' | 'disconnect') => w.post(`/more/connections/${ch}/${what}`, {});
+  /** the phone scanned the QR */
+  const link = (s: any, me: string) => { s.ev.emit('creds.update', { me }); s.ev.emit('connection.update', { connection: 'open' }); };
+  return { w, socks, clients, got, lost, pass, state, press, link, getAdapter, set: (o: { download?: typeof download; signIn?: typeof signIn }) => { download = o.download ?? download; signIn = o.signIn ?? signIn; } };
+}
+
+test('whatsapp_slow_qr_is_waited_for_and_a_new_press_replaces_the_connection', async () => {
+  const r = await rig();
+  await r.press('whatsapp', 'start');
+  for (let i = 0; i < 4; i++) await r.pass(); // 20 s without an answer from WhatsApp
+  assert.equal(r.socks.length, 1); assert.equal(r.socks[0].ended, false);
+  r.socks[0].ev.emit('connection.update', { qr: 'A' });
+  await r.pass();
+  assert.equal(r.state('whatsapp').step, 'qr'); assert.equal(r.socks.length, 1);
+  r.w.db.prepare("UPDATE channel_login SET step = 'start' WHERE channel = 'whatsapp'").run(); // an old QR, pressed again
+  await r.press('whatsapp', 'start'); await r.pass();
+  assert.equal(r.socks.length, 2); assert.equal(r.socks[0].ended, true);
+  r.socks[0].ev.emit('connection.update', { qr: 'OLD' });
+  assert.equal(r.state('whatsapp').step, 'start');
+  // logged out on the phone: nothing is written back, and «Підключити» shows a new QR
+  r.link(r.socks[1], 'me1'); await r.pass();
+  assert.deepEqual({ ...r.state('whatsapp') }, { step: 'done', status: 'connected', saved: 1 });
+  r.socks[1].ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
+  await r.socks[1].keys.set({ k: { a: 1 } });
+  assert.equal(r.state('whatsapp').saved, 0); assert.deepEqual(r.lost, ['whatsapp:logged_out']);
+  await r.press('whatsapp', 'start'); await r.pass();
+  assert.equal(r.socks.length, 3); assert.equal(r.socks[2].me, undefined);
+});
+
+test('whatsapp_disconnect_counts_at_once', async () => {
+  const r = await rig();
+  await r.press('whatsapp', 'start'); await r.pass();
+  const old = r.socks[0]; r.link(old, 'OLD'); await r.pass();
+  const photo = { key: { remoteJid: '351900000001@s.whatsapp.net', id: 'p1' }, messageTimestamp: NOW / 1000, message: { imageMessage: {} } };
+  const text = { ...photo, key: { ...photo.key, id: 't1' }, message: { conversation: 'ok' } };
+  old.ev.emit('messages.upsert', { type: 'notify', messages: [text] });
+  await until(() => r.got.length === 1);
+  let finish = (_: Buffer) => {}; r.set({ download: () => new Promise<Buffer>((res) => { finish = res; }) });
+  old.ev.emit('messages.upsert', { type: 'notify', messages: [photo, { ...text, key: { ...text.key, id: 't2' } }] });
+  await r.press('whatsapp', 'disconnect');
+  // before the worker's next pass: a late key, a late «open» and a photo that was being downloaded
+  await old.keys.set({ k: { a: 1 } }); r.link(old, 'OLD'); finish(Buffer.from('x'));
+  await new Promise((res) => setTimeout(res, 20));
+  assert.deepEqual({ ...r.state('whatsapp') }, { step: 'stop', status: 'disconnected', saved: 0 });
+  assert.deepEqual(r.got, ['t1']);
+  // connected again at once: a clean login, not the old account
+  await r.press('whatsapp', 'start'); await old.keys.set({ k: { b: 1 } }); await r.pass();
+  assert.equal(old.ended, true); assert.equal(r.socks.length, 2); assert.equal(r.socks[1].me, undefined);
+});
+
+test('telegram_disconnect_or_restart_while_connecting_is_kept', async () => {
+  const r = await rig();
+  let done = () => {}; r.set({ signIn: () => new Promise<void>((res) => { done = res; }) });
+  const { encrypt } = await import('../src/lib/crypto.ts');
+  const key = deriveKey(loadConfig({ ...TEST_ENV, DATA_DIR: r.w.dir }).appSecret, 'secrets');
+  // a worker restart with a saved session: connecting takes a while, «Відключити» is pressed meanwhile
+  r.w.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'telegram'").run(encrypt('S', key));
+  r.w.db.prepare("INSERT INTO channel_login(channel, step, updated_at) VALUES ('telegram', 'done', 1)").run();
+  await r.pass(); await r.press('telegram', 'disconnect'); await r.pass();
+  done(); await r.pass();
+  assert.equal(r.state('telegram').step, 'stop'); assert.equal(r.state('telegram').saved, 0);
+  assert.equal(r.clients.length, 1); assert.equal(r.clients[0].destroyed, true); assert.equal(r.clients[0].out, false);
+  assert.equal(r.getAdapter('telegram'), undefined);
+  // «Почати знову» while Telegram accepts the code: that login is signed out, the new one goes on, no «lost» notice
+  r.lost.length = 0;
+  await r.press('telegram', 'start'); await r.pass(); const first = done;
+  await r.press('telegram', 'start'); await r.pass(); const second = done;
+  first(); await r.pass();
+  assert.equal(r.clients[1].out, true); assert.equal(r.state('telegram').saved, 0); assert.deepEqual(r.lost, []);
+  second(); await r.pass();
+  assert.deepEqual({ ...r.state('telegram') }, { step: 'done', status: 'connected', saved: 1 });
+  assert.equal(r.clients.length, 3); assert.ok(r.getAdapter('telegram'));
+  // connected: «Відключити» closes it
+  await r.press('telegram', 'disconnect'); await r.pass();
+  assert.equal(r.clients[2].destroyed, true); assert.equal(r.getAdapter('telegram'), undefined);
 });
