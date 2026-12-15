@@ -1,5 +1,6 @@
 // YouTube is never contacted by the tests: its player address is answered here with a stand-in page.
 import type { BrowserContext, Page, Request } from '@playwright/test';
+import { isoIn } from './helpers.ts';
 
 export const A = 'dQw4w9WgXcQ'; export const B = 'aqz-KE-bpKQ'; export const S = 'abcdefghi_1';
 export async function fakeYouTube(ctx: BrowserContext): Promise<Request[]> {
@@ -27,3 +28,13 @@ export async function setVideos(page: Page, url: string, list: string[]) {
   await page.waitForURL(/t=saved/);
 }
 export const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+/** A new order for the cake at `/recipes/<id>`; returns its address. */
+export async function orderFor(page: Page, recipeUrl: string, who: string): Promise<string> {
+  await page.goto(`/orders/new?cake=${/\d+/.exec(recipeUrl)![0]}`);
+  await page.getByLabel('Вага, кг').fill('1');
+  await page.getByLabel('Дата видачі').fill(isoIn(24));
+  await page.getByLabel('Клієнт').fill(who);
+  await page.getByRole('button', { name: 'Створити замовлення' }).click();
+  await page.waitForURL(/t=created/);
+  return new URL(page.url()).pathname;
+}

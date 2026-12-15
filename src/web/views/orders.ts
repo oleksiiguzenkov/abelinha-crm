@@ -1,7 +1,7 @@
 // Order form, quote panel and order rows (canvas: NewOrder, EditOrder, Order, Orders).
 import type { DB } from '../../db/index.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
-import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, section, productThumb, type FieldErr } from '../ui.ts';
+import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, section, productThumb, videoBlock, type FieldErr } from '../ui.ts';
 import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
@@ -161,5 +161,5 @@ export function ingredientsBlock(v: Ingredients, o: { fromOrder?: boolean } = {}
   const body = v.lines.length
     ? html`${note}<ul class="ings-ro">${v.lines.map((l) => html`<li class="row">${productThumb(l.photo, l.name)}<span class="grow"><strong>${l.name}</strong>${l.amount.exact ? html`<span class="sub">точно ${l.amount.exact}</span>` : ''}</span><span class="amt num">${l.amount.text}</span></li>`)}</ul>`
     : html`${note}<p class="small muted">Рецепта ще немає.${v.cakeId ? html` <a href="/recipes/${v.cakeId}/edit">Додати рецепт</a>` : ''}</p>`;
-  return html`<div class="ingblock" id="ingredients">${section(`Інгредієнти на ${amount}`, html`<div class="card pad">${body}</div>`)}</div>`;
+  return html`<div class="ingblock" id="ingredients">${section(`Інгредієнти на ${amount}`, html`<div class="card pad">${body}</div>`)}</div>${videoBlock(v.videos, v.cakeName)}`;
 }

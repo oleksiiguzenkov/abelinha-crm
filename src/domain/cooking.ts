@@ -7,6 +7,7 @@ import { orderQuote, type Order } from './orders.ts';
 import { getBake, bakeOnlyQuote } from './bakes.ts';
 import type { Quote } from './pricing.ts';
 import { num } from '../lib/money.ts';
+import { loadVideos, type Video } from './videos.ts';
 
 // ---------- practical amounts
 const UNIT: Record<string, string> = { g: 'г', ml: 'мл', pcs: 'шт' };
@@ -40,8 +41,11 @@ export interface Ingredients {
   weightG: number | null; qty: number | null;
   /** set when the amounts are for a merged cake (the whole bake) */
   bake: { id: number; weightG: number | null } | null;
-  cakeId: number | null; lines: IngLine[];
+  cakeId: number | null; cakeName: string; lines: IngLine[];
+  /** the recipe's videos as they are now (owner 2026-12-15: «покажи видео и на странице заказа») */
+  videos: Video[];
 }
+const videosOf = (db: DB, cakeId: number | null): Video[] => cakeId ? loadVideos(db, cakeId) : [];
 
 function toLines(q: Quote): IngLine[] {
   return q.ingredients.map((i) => ({ name: i.name, productId: i.productId, baseUnit: i.baseUnit, need: i.need, amount: practical(i.need, i.baseUnit), photo: i.photo }));
@@ -52,12 +56,12 @@ export function orderIngredients(db: DB, o: Order): Ingredients {
   const s = getSettings(db);
   const b = o.bake_id ? getBake(db, o.bake_id) : undefined;
   if (b && b.mode !== 'single' && b.status !== 'cancelled') return bakeIngredients(db, b.id);
-  return { unit: o.unit, weightG: o.unit === 'kg' ? o.real_weight_g ?? o.weight_g : null, qty: o.unit === 'piece' ? o.qty : null, bake: null, cakeId: o.cake_id, lines: toLines(orderQuote(db, o, s)) };
+  return { unit: o.unit, weightG: o.unit === 'kg' ? o.real_weight_g ?? o.weight_g : null, qty: o.unit === 'piece' ? o.qty : null, bake: null, cakeId: o.cake_id, cakeName: o.cake_name, lines: toLines(orderQuote(db, o, s)), videos: videosOf(db, o.cake_id) };
 }
 
 /** A merged cake's block, for its total (or weighed) weight. */
 export function bakeIngredients(db: DB, bakeId: number): Ingredients {
   const b = getBake(db, bakeId)!;
   const w = b.real_weight_g ?? b.weight_g;
-  return { unit: b.unit, weightG: b.unit === 'kg' ? w : null, qty: b.unit === 'piece' ? b.qty : null, bake: { id: b.id, weightG: w }, cakeId: b.cake_id, lines: toLines(bakeOnlyQuote(db, b, getSettings(db))) };
+  return { unit: b.unit, weightG: b.unit === 'kg' ? w : null, qty: b.unit === 'piece' ? b.qty : null, bake: { id: b.id, weightG: w }, cakeId: b.cake_id, cakeName: b.cake_name, lines: toLines(bakeOnlyQuote(db, b, getSettings(db))), videos: videosOf(db, b.cake_id) };
 }

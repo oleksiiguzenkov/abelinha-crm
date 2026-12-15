@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { A, B, S, cakeUrl, fakeYouTube, links, noSideScroll, setVideos } from './video-kit.ts';
+import { A, B, S, cakeUrl, fakeYouTube, links, noSideScroll, orderFor, setVideos } from './video-kit.ts';
 import { phone } from './pwa-kit.ts';
 
 // YouTube videos in a recipe (spec 2026-12-15-recipe-videos).
@@ -209,4 +209,33 @@ test('video screens', async ({ page, browser, context }) => {
   await ph.page.goto(`${url}/edit`); await shot(ph.page, 'phone-form');
   await bad(ph.page); await shot(ph.page, 'phone-form-error');
   await ph.ctx.close();
+});
+
+test('on the order page', async ({ page, browser, context }) => {
+  await fakeYouTube(context);
+  const url = await cakeUrl(page, 2);
+  await setVideos(page, url, ALL);
+  const order = await orderFor(page, url, 'Video Order');
+  const shot = async (p: typeof page, name: string) => {
+    await p.evaluate(() => document.fonts.ready);
+    for (const f of await p.locator(frames).all()) { await f.scrollIntoViewIfNeeded(); await p.waitForTimeout(150); }
+    await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(300);
+    await p.screenshot({ path: `test-results/design/video-order-${name}.png`, fullPage: true });
+  };
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(order);
+  await expect(page.locator(frames)).toHaveCount(3);
+  const ing = (await page.locator('#ingredients').boundingBox())!;
+  for (const i of [0, 1]) { const b = (await page.locator(frames).nth(i).boundingBox())!; expect(b.x).toBeCloseTo(ing.x, 0); expect(b.width).toBeCloseTo(ing.width, 0); expect(b.y).toBeGreaterThan(ing.y + ing.height); }
+  expect((await page.locator(frames).nth(2).boundingBox())!.height).toBeLessThan(800);
+  expect(await noSideScroll(page)).toBe(true);
+  await shot(page, 'laptop');
+  for (const width of [320, 390]) {
+    const p = await phone(browser, { width }); await fakeYouTube(p.ctx);
+    await p.page.goto(order);
+    for (const i of [0, 1, 2]) { const b = (await p.page.locator(frames).nth(i).boundingBox())!; expect(b.x).toBe(0); expect(b.width).toBe(width); }
+    expect(await noSideScroll(p.page), `${width}`).toBe(true);
+    if (width === 390) await shot(p.page, 'phone');
+    await p.ctx.close();
+  }
 });

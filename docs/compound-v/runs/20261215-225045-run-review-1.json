@@ -1,0 +1,30 @@
+{
+  "snapshot": "e6736d963b16e3b8531b86a77e22e9c190da0be9",
+  "summary": "Ship: the request is met. The recipe's videos show after the ingredients on order pages (every status except cancelled) and merged-cake pages, with correct layout from 320 to 1280 px; one low finding. Unit tests pass, and so do the recipe-video specs on both engines (9 laptop, 3 iPhone). The wider browser suite was NOT completed: the full laptop run hit the reviewer's 470 s cap with no result, and a run of the order-related specs was stopped by a 165 s cap during test 32 of 97. Tests 1-31 (through orders.spec.ts, merged-cake and close-dialog specs included) logged no failure; the 14 errors in the log are closed-browser or connection-refused errors from that stop, so tests 32-97 are unverified. Real YouTube playback was not tested; the player is faked.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no new create, login, code or token lookup; the change only adds read-only markup to existing pages",
+    "4",
+    "5 skipped: no config, secret or start-up change",
+    "6 skipped: no session or login change; signed-out GET/HEAD of both pages was checked under probe 4",
+    "7 skipped: no new personal data stored; Cache-Control: no-store confirmed on the order page",
+    "8",
+    "9 skipped: single-owner app with no roles; signed-out access was checked under probe 4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "On a phone the videos push the merged cake's only «Зважити й закрити» button far down the page",
+      "evidence": "src/web/routes/bakes.ts:103 puts the videos in the first column, and the #close card is in the second column, which stacks below it on a phone. Measured at 390x664 on an open merged cake: the button is at y=1068 with no videos, 1370 with one video, 2391 with two videos and a Short. It is the only close link in main, and up to 10 videos are allowed. The order page is not affected this way: its action buttons are above the ingredients.",
+      "reproduce": "cd /tmp/tmp.EJj4U2aZsP/tree && bash scripts/n22.sh npx playwright test -c .review-probes/pw.config.ts close --reporter=line",
+      "file": "src/web/routes/bakes.ts",
+      "line_start": 103,
+      "line_end": 103,
+      "confidence": 0.85,
+      "recommendation": "On the merged-cake page, put the weigh-in button above the ingredients on a phone, as the order page does with its actions, or render the videos after the close card there."
+    }
+  ]
+}

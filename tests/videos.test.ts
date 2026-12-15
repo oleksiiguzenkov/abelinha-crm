@@ -6,12 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { web, type Web } from './webkit.ts';
-import { NOW, TEST_ENV, withNapoleonRecipe, cakeId } from './helpers.ts';
+import { NOW, TODAY, TEST_ENV, withNapoleonRecipe, cakeId } from './helpers.ts';
 import { openDb, migrate } from '../src/db/index.ts';
 import { MIGRATIONS } from '../src/db/migrations.ts';
 import { saveRecipe, seedCatalog, setCakeArchived, deleteCake, getCake } from '../src/domain/catalog.ts';
 import { parseVideo, parseVideos, loadVideos, watchUrl, linkText, embedUrl, type Video } from '../src/domain/videos.ts';
 import { importChatgpt } from '../src/domain/importChatgpt.ts';
+import { createOrder, cancelOrder, getOrder } from '../src/domain/orders.ts';
+import { mergeOrders } from '../src/domain/bakes.ts';
 import { createBackup, restoreBackup } from '../src/jobs/maintenance.ts';
 import { deriveKey } from '../src/lib/crypto.ts';
 import { FakeAi } from '../src/ai/client.ts';
@@ -216,3 +218,28 @@ test('operator_guide_names_youtube', () => {
   assert.match(o, /Додати відео/); assert.match(o, /before play is tapped/);
 });
 
+
+// Owner 2026-12-15: «да, покажи видео и на странице заказа»
+test('video_on_order_and_bake_pages', async () => {
+  const w = await web(); const { cake, butter } = withNapoleonRecipe(w.db);
+  const ctx = { now: NOW, today: TODAY };
+  const order = (clientName: string) => createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '15:00', clientName }, ctx).id;
+  const save = (videos: Video[]) => saveRecipe(w.db, cake, { summary: '', steps: [], items: [{ productId: butter, rawName: '', qty: 300 }], videos }, { manual: true }, NOW);
+  const a = order('Ana'); const b = order('Rita');
+  const shown = async (url: string) => { const r = await w.get(url); assert.equal(r.status, 200); return { body: r.body, ids: [...r.body.matchAll(/<iframe[^>]*\/embed\/([\w-]{11})\?/g)].map((m) => m[1]) }; };
+  const none = await shown(`/orders/${a}`);
+  assert.deepEqual(none.ids, []); assert.doesNotMatch(none.body, />Відео</, 'no empty block');
+  save([v(ID, 90), v(nth(1), 0, true)]);
+  const p = await shown(`/orders/${a}`);
+  assert.deepEqual(p.ids, [ID, nth(1)], 'the recipe’s order');
+  assert.ok(p.body.indexOf('id="ingredients"') < p.body.indexOf('<iframe') && p.body.indexOf('<iframe') < p.body.indexOf('>Історія<'), 'after the ingredients');
+  for (const f of p.body.match(/<iframe[^>]*>/g)!) assert.match(f, /referrerpolicy="strict-origin-when-cross-origin"/);
+  const { bakeId } = mergeOrders(w.db, [a, b], ctx);
+  assert.deepEqual((await shown(`/bakes/${bakeId}`)).ids, [ID, nth(1)]);
+  assert.deepEqual((await shown(`/orders/${b}`)).ids, [ID, nth(1)], 'an order inside a merged cake');
+  save([v(nth(1), 0, true)]);
+  assert.deepEqual((await shown(`/orders/${a}`)).ids, [nth(1)], 'deleted in the recipe: gone here too');
+  const c = order('Inês');
+  cancelOrder(w.db, c, { kind: 'keep' }, getOrder(w.db, c)!.version, ctx);
+  assert.deepEqual((await shown(`/orders/${c}`)).ids, [], 'a cancelled order shows neither ingredients nor videos');
+});
