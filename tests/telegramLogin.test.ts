@@ -155,3 +155,22 @@ test('whatsapp_qr_refreshes_in_place_and_interrupt_is_explained', async () => {
   w.db.prepare("UPDATE channels SET status = 'connected' WHERE id = 'whatsapp'").run();
   assert.equal((await w.get('/more/connections/whatsapp/qr.svg')).status, 404);
 });
+
+// owner 2026-12-16: «какого хуя вотсап не работает» — the card did not change after «Підключити», and a second press wiped the QR
+test('whatsapp_connect_shows_progress_and_a_second_press_keeps_the_qr', async () => {
+  const w = await web();
+  w.db.prepare("UPDATE channels SET status = 'lost' WHERE id = 'whatsapp'").run();
+  const wa = () => w.db.prepare("SELECT step, qr FROM channel_login WHERE channel = 'whatsapp'").get() as { step: string; qr: string | null };
+  const card = async () => /<div class="card pad stack" id="whatsapp">[^]*?id="instagram"/.exec((await w.get('/more/connections')).body)![0];
+  await w.post('/more/connections/whatsapp/start', {});
+  assert.match(await card(), /data-reload-in="3000">Готуємо QR-код/); assert.doesNotMatch(await card(), /<button/);
+  w.db.prepare("UPDATE channel_login SET updated_at = updated_at - 31000 WHERE channel = 'whatsapp'").run();
+  assert.match(await card(), /Почати знову/);
+  w.db.prepare("UPDATE channel_login SET step = 'qr', qr = '2@abc', updated_at = ? WHERE channel = 'whatsapp'").run(NOW);
+  await w.post('/more/connections/whatsapp/start', {});
+  assert.deepEqual({ ...wa() }, { step: 'qr', qr: '2@abc' });
+  assert.match(await card(), /data-qr-live/);
+  w.db.prepare("UPDATE channel_login SET updated_at = ? WHERE channel = 'whatsapp'").run(NOW - 120_000); // a dead QR may be replaced
+  await w.post('/more/connections/whatsapp/start', {});
+  assert.deepEqual({ ...wa() }, { step: 'start', qr: null });
+});

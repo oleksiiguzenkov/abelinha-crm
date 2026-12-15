@@ -307,6 +307,7 @@ ${card('telegram', html`${tgNote}${tgStep === 'need_phone' ? html`<form method="
       : html`${tgStep === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Запускаємо… сторінка оновиться сама.</p>` : ''}${postButton('/more/connections/telegram/start', tgStep === 'error' ? 'Спробувати ще раз' : 'Підключити Telegram', { kind: 'primary' })}`}`)}
 ${card('whatsapp', html`${wa?.error && wa.step === 'error' && st('whatsapp') !== 'connected' ? html`<p class="err" role="alert" style="margin:0">${tgError(wa.error)}</p>` : ''}${qrSvg && st('whatsapp') !== 'connected' ? html`<p class="small" style="margin:0">WhatsApp → Повʼязані пристрої → Повʼязати пристрій, і відскануйте:</p><img class="qr" src="/more/connections/whatsapp/qr.svg?t=${wa?.updated_at ?? 0}" data-qr-live alt="QR-код для WhatsApp (оновлюється сам)" width="240" height="240"><p class="small muted" style="margin:0">Код оновлюється сам кожні кілька секунд.</p>`
       : st('whatsapp') === 'connected' ? html`${liveInfo('whatsapp')}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>${disconnect('whatsapp', 'WhatsApp')}`
+      : wa?.step === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Готуємо QR-код… зʼявиться тут сам за кілька секунд.</p>${ctx.now() - wa.updated_at > 30_000 ? postButton('/more/connections/whatsapp/start', 'Почати знову', { sm: true }) : ''}`
       : html`${postButton('/more/connections/whatsapp/start', wa?.step === 'error' ? 'Спробувати ще раз' : 'Підключити WhatsApp', { kind: 'primary' })}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`}`)}
 ${card('instagram', html`<form method="post" action="/more/connections/instagram" class="stack">
 ${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим.' })}
@@ -338,6 +339,8 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
   app.post('/more/connections/:ch/start', async (req, reply) => {
     const ch = String((req.params as { ch: string }).ch);
     if (!CH.test(ch) || ch === 'instagram') return see(reply, '/more/connections');
+    // a second press (an old page) must not wipe a QR that is waiting to be scanned
+    if (ch === 'whatsapp' && db.prepare("SELECT 1 FROM channel_login WHERE channel = 'whatsapp' AND step = 'qr' AND qr IS NOT NULL AND updated_at > ?").get(ctx.now() - 60_000)) return see(reply, '/more/connections#whatsapp');
     db.prepare(`INSERT INTO channel_login(channel, step, updated_at) VALUES (?, 'start', ?) ON CONFLICT(channel) DO UPDATE SET step = 'start', qr = NULL, error = NULL, phone_enc = NULL, code_enc = NULL, password_enc = NULL, updated_at = excluded.updated_at`).run(ch, ctx.now());
     return see(reply, `/more/connections#${ch}`);
   });

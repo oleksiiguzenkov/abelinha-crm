@@ -31,3 +31,27 @@ test('channel cards fill the row, QR fits its card', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: '.tmp/connections-1280.png', fullPage: false });
 });
+
+// owner 2026-12-16: the card did not change after «Підключити WhatsApp», so it was pressed again and again
+test('WhatsApp: after «Підключити» the QR appears by itself', async ({ page }) => {
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database('.tmp/e2e/abelinha.sqlite');
+  const was = db.prepare("SELECT status FROM channels WHERE id = 'whatsapp'").get() as { status: string };
+  try {
+    db.prepare("UPDATE channels SET status = 'disconnected' WHERE id = 'whatsapp'").run();
+    db.prepare("DELETE FROM channel_login WHERE channel = 'whatsapp'").run();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/more/connections');
+    const card = page.locator('#whatsapp');
+    await card.getByRole('button', { name: 'Підключити WhatsApp' }).click();
+    await expect(card).toContainText('Готуємо QR-код');
+    // what the worker stores when WhatsApp sends the code (there is no worker here)
+    db.prepare("UPDATE channel_login SET step = 'qr', qr = '2@abc,def', updated_at = updated_at + 1 WHERE channel = 'whatsapp'").run();
+    await expect(card.locator('img[data-qr-live]')).toBeVisible({ timeout: 8000 });
+    await expect(card.getByRole('button')).toHaveCount(0);
+  } finally {
+    db.prepare("DELETE FROM channel_login WHERE channel = 'whatsapp'").run();
+    db.prepare("UPDATE channels SET status = ? WHERE id = 'whatsapp'").run(was.status);
+    db.close();
+  }
+});

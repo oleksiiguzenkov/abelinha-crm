@@ -220,6 +220,7 @@ export async function startTelegram(ctx: LiveCtx): Promise<ChannelAdapter | null
     info,
     sendPolicy: () => ({ allowed: true }),
     async send(chat, text) { const r: any = await client.sendMessage(chat as any, { message: text }); return { externalId: String(r?.id ?? Date.now()), sentAt: Date.now() }; },
+    close() { void client.destroy().catch(() => {}); },
     async sendToSelf(text) { await client.sendMessage('me', { message: text }); },
   };
 }
@@ -236,7 +237,11 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   // Auth state stored encrypted in the DB (spec §3.21), not in plain files.
   const state: { creds: any; keys: Record<string, Record<string, any>> } = row.session_enc
     ? JSON.parse(decrypt(row.session_enc, ctx.key), BufferJSON.reviver) : { creds: initAuthCreds(), keys: {} };
-  const save = () => ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'whatsapp'").run(encrypt(JSON.stringify(state, BufferJSON.replacer), ctx.key));
+  // keys of a QR nobody finished scanning: a new login starts clean
+  if (wantLogin && !state.creds.me) { state.creds = initAuthCreds(); state.keys = {}; }
+  let closed = false;
+  // a closed connection must not write its old account over the next login
+  const save = () => closed || ctx.db.prepare("UPDATE channels SET session_enc = ? WHERE id = 'whatsapp'").run(encrypt(JSON.stringify(state, BufferJSON.replacer), ctx.key));
   const keys = {
     get: async (type: string, ids: string[]) => Object.fromEntries(ids.map((id) => [id, state.keys[type]?.[id]]).filter(([, v]) => v !== undefined)),
     set: async (data: Record<string, Record<string, any>>) => {
@@ -281,9 +286,11 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   };
   let backfillFrom = 0;
   const connect = () => {
+    if (closed) return;
     sock = makeWASocket({ auth: { creds: state.creds, keys }, browser: Browsers.ubuntu('Abelinha CRM'), markOnlineOnConnect: false, syncFullHistory: false, printQRInTerminal: false });
     sock.ev.on('creds.update', (c: any) => { Object.assign(state.creds, c); save(); });
     sock.ev.on('connection.update', (u: any) => {
+      if (closed) return;
       if (u.qr) setLogin(ctx.db, 'whatsapp', 'qr', ctx.now(), { qr: u.qr });
       if (u.connection === 'open') { setLogin(ctx.db, 'whatsapp', 'done', ctx.now()); backfillFrom = ctx.connected('whatsapp').backfillFrom; setTimeout(() => { void fillLidNumbers(); }, 5000);
         // names as in the owner's phone (owner 2026-12-14: «зачем ты показываешь номера телефонов вместо имен?»): WhatsApp sends
@@ -296,6 +303,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
       }
     });
     sock.ev.on('messages.upsert', async (ev: any) => {
+      if (closed) return;
       for (const m of ev.messages ?? []) {
         try {
           const proto = m.message?.protocolMessage;
@@ -328,6 +336,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
     sock.ev.on('groups.upsert', named);
     sock.ev.on('groups.update', named);
     sock.ev.on('messaging-history.set', async (h: any) => {
+      if (closed) return;
       named(h.contacts ?? []); named(h.chats ?? []);
       for (const m of h.messages ?? []) {
         if (Number(m.messageTimestamp) * 1000 < backfillFrom) continue;
@@ -340,6 +349,7 @@ export async function startWhatsApp(ctx: LiveCtx): Promise<ChannelAdapter | null
   return {
     info,
     sendPolicy: () => ({ allowed: true }),
+    close() { closed = true; try { sock?.end?.(undefined); } catch { /* already closed */ } },
     async send(chat, text) { const r = await humanSend(sock, chat, text, getSettings(ctx.db)); return { externalId: r.externalId, sentAt: r.sentAt }; },
   };
 }

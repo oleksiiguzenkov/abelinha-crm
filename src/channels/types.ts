@@ -28,6 +28,8 @@ export interface ChannelAdapter {
   /** Sends one message; called only by the outbox worker for a row the user created. */
   send(chatExternalId: string, text: string, opts: { tag?: string }): Promise<{ externalId: string; sentAt: number }>;
   sendToSelf?(text: string): Promise<void>;
+  /** «Відключити» or a new login: closes the connection for good, nothing more is received or saved from it */
+  close?(): void;
 }
 
 export const OPEN_POLICY: SendPolicy = { allowed: true };

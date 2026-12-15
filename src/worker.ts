@@ -1,7 +1,7 @@
 // Worker process: owns channel sessions, the outbox, the AI pipeline, reminders and push, retention, backups, the Lidl Plus sync and product photos.
 import { loadConfig, ConfigError } from './config.ts';
 import { openDb } from './db/index.ts';
-import { ensureChannels, setAdapter, unregisterChannel } from './channels/registry.ts';
+import { ensureChannels, getAdapter, setAdapter, unregisterChannel } from './channels/registry.ts';
 import { startTelegram, startWhatsApp, recoverChannelLogins, shouldStartChannel, type LiveCtx } from './channels/live.ts';
 import { InstagramAdapter } from './channels/adapters.ts';
 import { ingest, markChannelConnected, markChannelLost } from './domain/sync.ts';
@@ -62,7 +62,9 @@ async function main() {
   async function channelsLoop() {
     const rows = db.prepare('SELECT l.channel, l.step, c.session_enc IS NOT NULL AS has_session FROM channel_login l LEFT JOIN channels c ON c.id = l.channel').all() as { channel: string; step: string; has_session: number }[];
     for (const r of rows) {
-      if (r.step === 'stop' && running.has(r.channel)) { running.delete(r.channel); unregisterChannel(r.channel); markChannelLost(db, r.channel, now(), 'stopped'); continue; }
+      if (r.step === 'stop' && running.has(r.channel)) { getAdapter(r.channel)?.close?.(); running.delete(r.channel); unregisterChannel(r.channel); markChannelLost(db, r.channel, now(), 'stopped'); continue; }
+      // «Підключити» while an earlier connection is still held (logged out on the phone, an old QR, «Відключити» a moment ago): it is replaced
+      if (r.step === 'start' && running.has(r.channel) && getAdapter(r.channel)) { getAdapter(r.channel)?.close?.(); unregisterChannel(r.channel); running.delete(r.channel); }
       if (shouldStartChannel(r) && !running.has(r.channel) && (r.channel === 'telegram' || r.channel === 'whatsapp')) {
         running.add(r.channel);
         const start = r.channel === 'telegram' ? startTelegram : startWhatsApp;
