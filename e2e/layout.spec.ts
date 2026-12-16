@@ -38,7 +38,7 @@ test('keyboard and targets', async ({ page }) => {
   const ring = await page.getByLabel('Вага, кг').evaluate((el) => { const s = getComputedStyle(el); return s.outlineStyle !== 'none' || s.boxShadow !== 'none'; });
   expect(ring).toBe(true);
   // every input has a label
-  const unlabeled = await page.evaluate(() => [...document.querySelectorAll('main input:not([type=hidden]), main select, main textarea')].filter((el) => !(el as HTMLInputElement).labels?.length && !el.getAttribute('aria-label')).map((el) => (el as HTMLInputElement).name));
+  const unlabeled = await page.evaluate(() => [...document.querySelectorAll('main input:not([type=hidden], [hidden]), main select, main textarea')].filter((el) => !(el as HTMLInputElement).labels?.length && !el.getAttribute('aria-label')).map((el) => (el as HTMLInputElement).name));
   expect(unlabeled).toEqual([]);
   // targets >= 24 px
   for (const url of ['/', '/orders', '/chats', '/orders/new', '/shopping']) {

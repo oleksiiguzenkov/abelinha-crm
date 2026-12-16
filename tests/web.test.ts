@@ -357,6 +357,28 @@ test('lidl_site_down_is_said_where_a_photo_is_asked_for', async () => {
   assert.equal((await w.get(`/prices/${id}`)).status, 200);
 });
 
+test('decor_name_lives_in_the_notes', async () => {
+  const { withDecorNote, valsFromInput, inputFromBody } = await import('../src/web/views/orders.ts');
+  assert.equal(withDecorNote('', 'квіти, напис'), 'Декор: квіти, напис');
+  assert.equal(withDecorNote('без горіхів', 'квіти'), 'без горіхів\nДекор: квіти');
+  assert.equal(withDecorNote('Квіти зверху', 'квіти'), 'Квіти зверху', 'not said twice');
+  for (const x of ['', undefined, 'Декор', 'decor']) assert.equal(withDecorNote('а', x), 'а');
+  // an older order, or the AI's finding: shown in the notes; once saved the old field is empty
+  assert.equal(valsFromInput({ decorLabel: 'квіти', notes: 'x' }).notes, 'x\nДекор: квіти');
+  assert.equal(inputFromBody({ decor: '5', notes: 'Декор: квіти' }).decorLabel, '');
+});
+
+test('saving_returns_to_local_pages_only', async () => {
+  const w = await web();
+  const { createProduct } = await import('../src/domain/catalog.ts');
+  const id = createProduct(w.db, { name: 'Açúcar', base_unit: 'g', pack_qty: 1000, store: 'Lidl', price_cents: 99 }, NOW);
+  const save = async (back?: string) => (await w.post(`/prices/${id}`, { name: 'Açúcar', unit: 'g', pack: '1000', price: '0,99', store: 'Lidl', ...(back === undefined ? {} : { back }) })).location;
+  assert.equal(await save(), '/prices?t=saved');
+  assert.equal(await save('/shopping?period=week'), '/shopping?period=week&t=saved');
+  assert.equal(await save('/receipts/3'), '/receipts/3?t=saved');
+  for (const bad of ['https://evil.example/', '//evil.example', '/\\evil.example', '/login', '', '/x y']) assert.equal(await save(bad), '/prices?t=saved', bad);
+});
+
 test('no_hotlinked_product_photos', async () => {
   const { w, id } = await photoKit();
   w.db.prepare("UPDATE products SET photo_url = 'https://img.lidlplus.example/m.png' WHERE id = ?").run(id);

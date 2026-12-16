@@ -12,7 +12,7 @@ import { pwaHead } from '../pwa.ts';
 import { lidlConfig, saveLidlConfig, lidlListsCache, lidlStores, loadLidlStores, normalizeStoreId } from '../../domain/lidlSend.ts';
 import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
 import { dropAccessToken } from '../../integrations/lidlPlus.ts';
-import { passwordLogin, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
+import { passwordLogin, logout, listDevices, revokeDevice, changePassword, markInstalled, AuthError, hasAccount } from '../auth.ts';
 import { safeNext } from '../security.ts';
 import { getSettings, saveSettings, DEFAULTS, type Settings } from '../../domain/settings.ts';
 import { channels, channelInfo } from '../../channels/registry.ts';
@@ -471,6 +471,7 @@ ${lidlListCard(errors, input)}`)}`;
   });
 
   // ---------- PWA
+  app.post('/installed', async (req, reply) => { markInstalled(db, req.session!.deviceHash, ctx.now()); return reply.code(204).send(); });
   app.get('/manifest.webmanifest', async (_req, reply) => reply.type('application/manifest+json').send({
     name: 'Abelinha CRM', short_name: 'Abelinha', start_url: '/', scope: '/', display: 'standalone', background_color: '#FBF6EC', theme_color: '#FBF6EC', lang: 'uk',
     icons: [{ src: '/static/icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/static/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],

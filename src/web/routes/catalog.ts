@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, wantsJson, type Req, type Rep } from '../app.ts';
+import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, wantsJson, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, photoShot, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
@@ -402,7 +402,7 @@ ${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<i
 <div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
 <p class="small" data-web-status role="status" aria-live="polite"></p><div data-web-card></div></div>`}
 <div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${shot && !v.unit ? html`<option value="" selected>Оберіть</option>` : ''}${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}${errors.some((e) => e.field === 'unit') ? html`<span class="err" id="e-unit">${errors.find((e) => e.field === 'unit')!.message}</span>` : ''}</div>
-${field({ name: 'pack', label: `Упаковка${p ? `, ${p.base_unit}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
+${field({ name: 'pack', label: `Упаковка${p ? `, ${UNIT_LABEL[p.base_unit]}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
 <div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${v.store ?? p?.store ?? 'Lidl'}"><datalist id="stores">${stores.map((s) => html`<option value="${s.name}"></option>`)}</datalist></div></div>
 ${shot && p && p.photo_source !== 'own' ? html`<label class="hstack shot-own"><input type="checkbox" name="shot_photo" value="1" ${v.shot_photo === '1' ? raw('checked') : ''}><span>Зробити цей знімок фотографією продукту</span></label>` : ''}
@@ -692,7 +692,7 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
       // switched from шт to г/мл with the pack left at «1»: a 1 g pack is never meant, 1 kg / 1 l is
       const pack = x.unit !== p.base_unit && x.unit !== 'pcs' && x.pack === 1 && p.pack_qty === 1 ? 1000 : x.pack;
       updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now());
-      return see(reply, `/prices?t=${SHOT.test(b.web_pick ?? '') && !(await shotPhotoFor(p.id, b)) ? 'saved_no_photo' : 'saved'}`);
+      return seeBack(reply, b.back, '/prices', SHOT.test(b.web_pick ?? '') && !(await shotPhotoFor(p.id, b)) ? 'saved_no_photo' : 'saved');
     }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
@@ -713,7 +713,7 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     const names = (kept ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 50).map((id) => getProduct(db, id)?.name).filter(Boolean) as string[];
     return names.length ? banner('warn', `Не видалено — є в рецептах: ${names.join(', ')}. Приберіть їх із рецептів або позначте «не купується».`) : '';
   };
-  app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
+  app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return seeBack(reply, body(req).back, '/prices', 'deleted'); });
 
   // ---------- Product photos (lidl.pt search on demand, candidate choice, «Без фото», own photo)
   const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), plusPrice: plusPricer(db, ctx.lidlPlus(), ctx.secretKey, ctx.now) });

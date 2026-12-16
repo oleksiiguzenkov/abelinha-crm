@@ -16,17 +16,24 @@ export const PACKAGING_LABEL = 'Упаковка';
 const unitWrap = (unit: 'kg' | 'piece', hide: boolean) => `data-unit-field="${unit}"${hide ? ' hidden' : ''}`;
 
 export interface FormVals {
-  cakeId: string; weight: string; qty: string; packaging: string; decorLabel: string; decor: string;
+  cakeId: string; weight: string; qty: string; packaging: string; decor: string;
   dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; notes: string;
+}
+
+/** What the decor is has no field of its own (owner 2026-12-16): found by the AI or kept on an older order, it is a line of the notes. */
+export function withDecorNote(notes: string, label: string | undefined): string {
+  const l = (label ?? '').replace(/\s+/g, ' ').trim();
+  if (!l || /^(декор|decor|decoração)$/i.test(l) || notes.toLowerCase().includes(l.toLowerCase())) return notes;
+  return [notes.trimEnd(), `Декор: ${l}`].filter(Boolean).join('\n');
 }
 
 export function valsFromInput(i: Partial<OrderInput> & { cakeName?: string }, clientName = ''): FormVals {
   return {
     cakeId: i.cakeId ? String(i.cakeId) : '', weight: i.weightG ? num(i.weightG / 1000, 3).replace(/,?0+$/, '') : '', qty: i.qty ? String(i.qty) : '',
     packaging: i.packagingCents ? num(i.packagingCents / 100) : '',
-    decorLabel: i.decorLabel ?? '', decor: i.decorCents ? num(i.decorCents / 100) : '',
+    decor: i.decorCents ? num(i.decorCents / 100) : '',
     dueDate: i.dueDate ?? '', dueTime: i.dueTime ?? '12:00', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
-    notes: i.notes ?? '',
+    notes: withDecorNote(i.notes ?? '', i.decorLabel),
   };
 }
 
@@ -50,14 +57,14 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
   return {
     cakeId: Number(b.cakeId) || 0, weightG: weight, qty: b.qty?.trim() ? Number(b.qty) : null,
     packagingLabel: packCents ? PACKAGING_LABEL : '', packagingCents: packCents, packagingCostCents: Number.isNaN(packCents) ? null : packCents,
-    decorLabel: b.decorLabel ?? '', decorCents: decor,
+    decorLabel: '', decorCents: decor,
     dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
     chatId: b.chatId ? Number(b.chatId) : null, notes: b.notes ?? '',
   };
 }
 
 export function valsFromBody(b: Record<string, string>): FormVals {
-  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decorLabel', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes'] as const;
+  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes'] as const;
   return Object.fromEntries(k.map((x) => [x, b[x] ?? ''])) as unknown as FormVals;
 }
 
@@ -83,12 +90,11 @@ ${field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmod
 ${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
 ${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors })}
 ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off', cls: 'wide-m' })}
-${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 </div>
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
 ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">` : ''}${v.chatId ? html`<input type="hidden" name="chatId" value="${v.chatId}">` : ''}
 <div class="grid2">
-${field({ name: 'decorLabel', label: 'Декор', value: v.decorLabel, errors, optional: true, hint: 'Напр. квіти, напис' })}
+${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 ${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: s.decorMinCents > 0 ? `Від ${eur(s.decorMinCents)}` : undefined })}
 </div>
 <div class="field"><label for="f-notes">Нотатки <span class="opt">· необовʼязково</span></label><textarea id="f-notes" name="notes" rows="2" maxlength="2000" class="grow1">${v.notes}</textarea></div>`;

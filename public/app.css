@@ -278,6 +278,7 @@ table.t td.r, table.t th.r { text-align: right; }
 .table th, .table td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); text-align: left; white-space: nowrap; }
 .table thead th { font-size: 12px; color: var(--muted); font-weight: 700; }
 .table .num { text-align: right; }
+@media (max-width: 767px) { .table tbody th { white-space: normal; } .table th, .table td { padding: 8px 6px; } }
 .heat td { text-align: center; background: color-mix(in srgb, var(--honey) calc(var(--h) * 100%), var(--card)); }
 .toast.gone { opacity: 0; transition: opacity .4s; pointer-events: none; }
 dialog.card { border: 1px solid var(--line); max-width: 420px; } dialog::backdrop { background: rgba(46,30,26,.35); }
@@ -387,6 +388,25 @@ select { -webkit-appearance: none; appearance: none; padding-right: 44px; backgr
   select option::checkmark { color: var(--sage); }
 }
 
+/* date & time with the app's own Ukrainian panel (app.js); the native input below is only what a page without JS shows */
+input.dt { padding-left: 12px; padding-right: 36px; background-image: var(--i-cal); background-repeat: no-repeat; background-position: right 10px center; background-size: 20px; font-variant-numeric: tabular-nums; }
+input.dt.time { background-image: var(--i-clock); }
+.dt-p { position: fixed; inset: auto; z-index: 40; margin: 0; width: max-content; padding: 10px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: inherit; box-shadow: var(--shadow); overflow: visible; }
+.dt-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dt-h .iconbtn { font-size: 24px; line-height: 1; }
+.dt-g { display: grid; grid-template-columns: repeat(7, 44px); }
+.dt-g > span, .dt-l { text-align: center; font-size: 13px; color: var(--muted); padding: 4px 0; }
+.dt-l { display: block; }
+.dt-d, .dt-o { min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; font-size: 16px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dt-d:hover, .dt-o:hover { background: var(--sand); }
+.dt-d.past, .dt-d.out { color: var(--muted); }
+.dt-d[aria-current] { box-shadow: inset 0 0 0 2px var(--honey); font-weight: 800; }
+:is(.dt-d, .dt-o)[aria-pressed=true] { background: var(--honey); color: var(--cocoa); font-weight: 800; }
+:is(.dt-d, .dt-o):focus-visible { outline: 3px solid var(--honey-light); outline-offset: -1px; }
+.dt-t { display: grid; grid-template-columns: 84px 84px; gap: 8px; }
+.dt-c { position: relative; display: flex; flex-direction: column; max-height: 236px; overflow-y: auto; overscroll-behavior: contain; }
+.dt-o { flex: none; }
+@media (max-width: 340px) { .dt-g { grid-template-columns: repeat(7, 40px); } .dt-d { min-width: 40px; } }
 /* date & time: no native chrome; the whole field opens the picker */
 input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; position: relative; display: block; min-width: 0; max-width: 100%; text-align: left; padding-left: 12px; padding-right: 36px; background-image: var(--i-cal); background-repeat: no-repeat; background-position: right 10px center; background-size: 20px; cursor: pointer; }
 input[type=time] { background-image: var(--i-clock); }

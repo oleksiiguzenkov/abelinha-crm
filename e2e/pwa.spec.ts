@@ -430,13 +430,32 @@ test('install hint stays away', async ({ browser, page: desktop }) => {
     await page.goto('/');
     await expect(page.locator('main h1').first()).toBeVisible();
     await expect(page.locator(card), JSON.stringify(o)).toBeHidden();
-    // the same steps are always in the settings
+    // the same steps are in the settings, except inside the app itself
     await page.goto('/more/settings');
     const how = page.locator('#install-iphone');
+    if (o.installed) { await expect(how).toBeHidden(); await ctx.close(); continue; }
     if (!(await how.evaluate((d) => (d as HTMLDetailsElement).open))) await how.locator('summary').click();
     await expect(how.locator('li').first()).toBeVisible();
     await ctx.close();
   }
+});
+
+// owner 2026-12-16: «Почему я установил как PWA на Айфоне и мне все еще предлагает установить?»
+test('the installed app hides the hint in Safari too', async ({ browser }) => {
+  const card = '[data-install-hint]';
+  const safari = await phone(browser, { signedIn: false }); await login(safari.page);
+  await expect(safari.page.locator(card)).toBeVisible();
+  // its own cookies, as on a real iPhone: another sign-in
+  const app = await phone(browser, { installed: true, signedIn: false, tells: true });
+  await app.page.goto('/login'); const told = app.page.waitForResponse('**/installed'); await login(app.page);
+  expect((await told).status()).toBe(204);
+  await safari.page.goto('/');
+  await expect(safari.page.locator('main h1').first()).toBeVisible();
+  await expect(safari.page.locator(card)).toHaveCount(0);
+  const { default: Database } = await import('better-sqlite3');
+  const db = new Database('.tmp/e2e/abelinha.sqlite'); db.prepare('UPDATE devices SET installed_at = NULL').run(); db.close();
+  await safari.page.reload(); await expect(safari.page.locator(card)).toBeVisible();
+  await app.ctx.close(); await safari.ctx.close();
 });
 
 test('install hint without storage', async ({ browser }) => {
@@ -467,12 +486,14 @@ test('pwa screens', async ({ browser }) => {
     await page.screenshot({ path: `test-results/design/pwa-hint-open-${width}.png` });
     await ctx.close();
   }
-  const { ctx, page } = await phone(browser, { installed: true });
-  await page.goto('/more/settings'); await page.evaluate(() => document.fonts.ready);
-  const how = page.locator('#install-iphone');
+  const { ctx: web, page: inSafari } = await phone(browser); // the steps are for Safari only
+  await inSafari.goto('/more/settings'); await inSafari.evaluate(() => document.fonts.ready);
+  const how = inSafari.locator('#install-iphone');
   if (!(await how.evaluate((d) => (d as HTMLDetailsElement).open))) await how.locator('summary').click();
   await how.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'test-results/design/pwa-settings.png' });
+  await inSafari.screenshot({ path: 'test-results/design/pwa-settings.png' });
+  await web.close();
+  const { ctx, page } = await phone(browser, { installed: true });
   await page.goto('/'); await page.evaluate(() => document.fonts.ready);
   await drag(page, await at(page, HEAD), [[0, 15], [0, 80]], 'hold');
   await page.screenshot({ path: 'test-results/design/pwa-pull.png' });

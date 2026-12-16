@@ -162,6 +162,190 @@
     document.querySelectorAll('form[data-sending]').forEach((f) => { delete f.dataset.sending; });
   });
 
+  // ---------- date and time fields in Ukrainian on every device (owner 2026-12-16): the browser's own follow the browser's
+  // language («mm/dd/yyyy», «12:00 PM», weeks from Sunday), never the page's. The served input stays, hidden, with the posted
+  // value (2026-12-19, 15:00); the field over it shows 19.12.2026 and 15:00 and opens a calendar from Monday or hours and minutes.
+  const two = (n) => String(n).padStart(2, '0');
+  const MONTHS = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+  const MONTHS_OF = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+  const DAYS = ['понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота', 'неділя']; const DAYS_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+  const isoOf = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const dayOf = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Lisbon' }).format(new Date());
+  const showDate = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(iso || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : ''; };
+  /** typed text → 2026-12-19, '' when it is not a date; without a year the nearest such day ahead */
+  const readDate = (s) => {
+    const x = s.trim(); let m; let y; let mo; let d;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(x))) [y, mo, d] = [+m[1], +m[2], +m[3]];
+    else if ((m = /^(\d{1,2})[.,/\s-]+(\d{1,2})(?:[.,/\s-]+(\d{4}|\d{2}))?\.?$/.exec(x)) || (m = /^(\d\d)(\d\d)(\d{4}|\d{2})?$/.exec(x))) {
+      [d, mo] = [+m[1], +m[2]]; y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : +todayIso().slice(0, 4);
+      if (!m[3] && `${y}-${two(mo)}-${two(d)}` < todayIso()) y += 1;
+    } else return '';
+    const t = new Date(y, mo - 1, d);
+    return y >= 2000 && y <= 2100 && t.getMonth() === mo - 1 && t.getDate() === d ? isoOf(t) : '';
+  };
+  const readTime = (s) => {
+    const m = /^(\d{1,2})(?:[:.,\s-]+(\d{1,2}))?$/.exec(s.trim()) || /^(\d{1,2})(\d\d)$/.exec(s.trim());
+    return m && +m[1] < 24 && +(m[2] || 0) < 60 ? `${two(+m[1])}:${two(+(m[2] || 0))}` : '';
+  };
+  let closePanel = null; // at most one is open
+  $$('input[type=date], input[type=time]').forEach((src) => {
+    const isDate = src.type === 'date'; const show = isDate ? showDate : (v) => v.slice(0, 5); const read = isDate ? readDate : readTime;
+    const inp = document.createElement('input'); const bad = document.createElement('span');
+    Object.assign(inp, { type: 'text', id: src.id, autocomplete: 'off', placeholder: isDate ? 'дд.мм.рррр' : 'гг:хх', disabled: src.disabled, value: show(src.value) });
+    inp.defaultValue = show(src.value);
+    inp.className = isDate ? 'dt date' : 'dt time';
+    // a finger picks from the panel, the keyboard would cover it; with a mouse typing works too
+    inp.setAttribute('inputmode', matchMedia('(pointer: coarse)').matches ? 'none' : 'numeric');
+    inp.setAttribute('aria-haspopup', 'dialog'); inp.setAttribute('aria-expanded', 'false');
+    for (const a of ['aria-invalid', 'aria-describedby']) if (src.hasAttribute(a)) inp.setAttribute(a, src.getAttribute(a));
+    bad.className = 'err'; bad.hidden = true; bad.id = `${src.id || src.name}-fmt`;
+    src.removeAttribute('id'); src.hidden = true; src.tabIndex = -1;
+    src.after(inp); inp.after(bad);
+    const set = (v) => { if (src.value === v) return; src.value = v; src.dispatchEvent(new Event('input', { bubbles: true })); src.dispatchEvent(new Event('change', { bubbles: true })); };
+    const complain = (on) => {
+      bad.hidden = !on; bad.textContent = on ? (isDate ? 'Напишіть дату так: 19.12.2026' : 'Напишіть час так: 15:30') : '';
+      if (on) { inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', bad.id); } else if (inp.getAttribute('aria-describedby') === bad.id) { inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
+    };
+    const settle = () => { const v = read(inp.value); set(v); if (v) inp.value = show(v); complain(!v && !!inp.value.trim()); };
+    inp.addEventListener('input', (e) => { e.stopPropagation(); const v = read(inp.value); if (v || !inp.value.trim()) { set(v); complain(false); if (panel && v) draw(); } });
+    inp.addEventListener('change', (e) => { e.stopPropagation(); settle(); });
+    src.form?.addEventListener('submit', settle, true);
+
+    let panel = null; let month = null; let focusDay = null;
+    const place = () => {
+      const r = inp.getBoundingClientRect(); const w = panel.offsetWidth; const h = panel.offsetHeight; const vw = document.documentElement.clientWidth;
+      panel.style.left = `${Math.max(8, Math.min(r.left, vw - w - 8))}px`;
+      const below = r.bottom + 6; const above = r.top - h - 6;
+      panel.style.top = `${below + h <= innerHeight - 8 || above < 8 ? Math.max(8, Math.min(below, innerHeight - h - 8)) : above}px`;
+    };
+    const close = (toField) => {
+      if (!panel) return;
+      panel.remove(); panel = null; closePanel = null; inp.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true); removeEventListener('scroll', place, true); removeEventListener('resize', place);
+      if (toField) inp.focus({ preventScroll: true });
+    };
+    const outside = (e) => { if (!panel.contains(e.target) && e.target !== inp) close(); };
+    const btn = (text, cls, label) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; if (label) b.setAttribute('aria-label', label); return b; };
+    const pick = (v) => { set(v); inp.value = show(v); complain(false); };
+    const drawDate = (grabFocus) => {
+      const cur = src.value; const now = todayIso();
+      if (!month) { const d = dayOf(cur) || dayOf(now); month = new Date(d.getFullYear(), d.getMonth(), 1); }
+      const head = document.createElement('div'); head.className = 'dt-h';
+      const prev = btn('‹', 'iconbtn ghost', 'Попередній місяць'); const next = btn('›', 'iconbtn ghost', 'Наступний місяць');
+      const t = document.createElement('strong'); t.textContent = `${MONTHS[month.getMonth()]} ${month.getFullYear()}`; t.setAttribute('aria-live', 'polite');
+      const go = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); focusDay = null; drawDate(); $(n < 0 ? '.dt-h button' : '.dt-h button:last-child', panel).focus(); };
+      prev.onclick = () => go(-1); next.onclick = () => go(1); head.append(prev, t, next);
+      const grid = document.createElement('div'); grid.className = 'dt-g';
+      DAYS_SHORT.forEach((n) => { const s = document.createElement('span'); s.textContent = n; s.setAttribute('aria-hidden', 'true'); grid.append(s); });
+      const first = new Date(month); first.setDate(1 - ((month.getDay() + 6) % 7));
+      const inMonth = (iso) => iso && iso.slice(0, 7) === isoOf(month).slice(0, 7);
+      const tab = inMonth(focusDay) ? focusDay : inMonth(cur) ? cur : inMonth(now) ? now : isoOf(month);
+      const last = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+      for (const d = new Date(first); d <= last || d.getDay() !== 1; d.setDate(d.getDate() + 1)) {
+        const iso = isoOf(d); const b = btn(String(d.getDate()), 'dt-d', `${DAYS[(d.getDay() + 6) % 7]}, ${d.getDate()} ${MONTHS_OF[d.getMonth()]} ${d.getFullYear()}`);
+        b.dataset.iso = iso; b.tabIndex = iso === tab ? 0 : -1;
+        if (!inMonth(iso)) b.classList.add('out'); if (iso < now) b.classList.add('past');
+        if (iso === now) b.setAttribute('aria-current', 'date'); if (iso === cur) b.setAttribute('aria-pressed', 'true');
+        grid.append(b);
+      }
+      grid.onclick = (e) => { const b = e.target.closest('button'); if (b) { pick(b.dataset.iso); close(true); } };
+      grid.onkeydown = (e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; const at = document.activeElement.dataset.iso;
+        if (!at || (!step && e.key !== 'PageUp' && e.key !== 'PageDown')) return;
+        e.preventDefault(); const d = dayOf(at);
+        if (step) d.setDate(d.getDate() + step); else { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (e.key === 'PageUp' ? -1 : 1)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+        focusDay = isoOf(d); month = new Date(d.getFullYear(), d.getMonth(), 1); drawDate(true);
+      };
+      panel.replaceChildren(head, grid);
+      if (grabFocus) $('.dt-d[tabindex="0"]', panel).focus();
+    };
+    const drawTime = () => {
+      const [h, m] = src.value ? src.value.split(':').map(Number) : [null, null];
+      const col = (label, values, cur, choose) => {
+        const c = document.createElement('div'); c.className = 'dt-c'; c.setAttribute('role', 'group'); c.setAttribute('aria-label', label);
+        values.forEach((v) => { const b = btn(two(v), 'dt-o'); if (v === cur) b.setAttribute('aria-pressed', 'true'); b.onclick = () => choose(v); c.append(b); });
+        const box = document.createElement('div'); const l = document.createElement('span'); l.className = 'dt-l'; l.textContent = label; l.setAttribute('aria-hidden', 'true'); box.append(l, c); return box;
+      };
+      const mins = Array.from({ length: 12 }, (_, i) => i * 5); if (m !== null && !mins.includes(m)) mins.push(m);
+      const row = document.createElement('div'); row.className = 'dt-t';
+      row.append(col('Години', Array.from({ length: 24 }, (_, i) => i), h, (v) => { pick(`${two(v)}:${two(m || 0)}`); drawTime(); $$('.dt-c', panel)[0].querySelector('[aria-pressed]').focus(); }),
+        col('Хвилини', mins.sort((a, b) => a - b), m, (v) => { pick(`${two(h === null ? 12 : h)}:${two(v)}`); close(true); }));
+      const tops = $$('.dt-c', panel).map((c) => c.scrollTop);
+      panel.replaceChildren(row);
+      $$('.dt-c', panel).forEach((c, i) => { const on = c.querySelector('[aria-pressed]') || c.children[i ? 0 : 9]; c.scrollTop = tops.length ? tops[i] : on.offsetTop - c.offsetTop - 60; });
+    };
+    const draw = () => { if (isDate) { const d = dayOf(src.value); if (d) month = new Date(d.getFullYear(), d.getMonth(), 1); drawDate(); } else drawTime(); };
+    const open = () => {
+      if (panel || inp.disabled) return;
+      if (closePanel) closePanel();
+      panel = document.createElement('div'); panel.className = 'dt-p'; panel.setAttribute('popover', 'manual'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', isDate ? 'Оберіть дату' : 'Оберіть час');
+      month = null; focusDay = null; (inp.closest('dialog') || document.body).append(panel);
+      if (panel.showPopover) panel.showPopover();
+      draw(); place(); closePanel = close; inp.setAttribute('aria-expanded', 'true');
+      panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); } });
+      panel.addEventListener('focusout', (e) => { if (panel && e.relatedTarget && !panel.contains(e.relatedTarget) && e.relatedTarget !== inp) close(); });
+      document.addEventListener('pointerdown', outside, true); addEventListener('scroll', place, true); addEventListener('resize', place);
+    };
+    inp.addEventListener('click', open);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); open(); if (isDate) drawDate(true); else ($('[aria-pressed]', panel) || $('.dt-o', panel)).focus(); }
+      else if (e.key === 'Escape' && panel) { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') close();
+      else if (e.key === 'Enter') { settle(); close(); }
+    });
+  });
+
+  // ---------- «Назад» leads to the screen the owner came from (owner 2026-12-16: a client opened from a chat returns to the chat),
+  // not to a fixed list. The way through the app is kept per tab; opened from a push or a bookmark, the link the server wrote stays.
+  const TRAIL = 'trail'; const POSTED = 'trail-posted';
+  const ROOTS = ['/', '/chats', '/orders', '/shopping', '/more'];
+  const pathIn = (u) => u.split(/[?#]/)[0];
+  const readTrail = () => { try { const t = JSON.parse(sessionStorage.getItem(TRAIL) || '[]'); return Array.isArray(t) ? t.filter((u) => typeof u === 'string' && /^\/(?![/\\])/.test(u)) : []; } catch { return []; } };
+  const keepTrail = (t) => { try { sessionStorage.setItem(TRAIL, JSON.stringify(t.slice(-30))); } catch { /* storage is off: the server's link stays */ } };
+  /** this page's address without one-time notes (a toast is not shown again) */
+  const hereUrl = () => { const u = new URL(location.href); ['t', 'w', 'u', 'kept', 'lidl'].forEach((k) => u.searchParams.delete(k)); return u.pathname + u.search; };
+  const backLink = $('.topbar a.back'); const backServed = backLink && backLink.getAttribute('href');
+  /** a form or a question on the way, never a place to come back to; a refused form answers at its list's address */
+  const passing = () => /\/(edit|close|cancel|new|merge|import)$/.test(location.pathname) || location.pathname.startsWith('/proposals/') || backServed === location.pathname;
+  let cameFrom = null;
+  const visit = () => {
+    if (!$('.app')) return;
+    const here = location.pathname; let t = readTrail();
+    let posted = null; try { posted = sessionStorage.getItem(POSTED); sessionStorage.removeItem(POSTED); } catch { /* off */ }
+    // an action that led away from a thing (deleted, unmerged) may have removed it
+    if (posted && posted !== here) t = t.filter((u) => pathIn(u) !== posted);
+    if (ROOTS.includes(here) || /[?&]t=erased\b/.test(location.search)) t = []; // an erased client takes their chats along
+    if (!passing()) {
+      // been here already, or at something inside this list: the way continues from here
+      const i = t.findIndex((u) => pathIn(u) === here || pathIn(u).startsWith(here + '/'));
+      if (i >= 0) t = t.slice(0, i);
+      // from chat to chat in the list beside it is one step, not many
+      if (/^\/chats\/\d+$/.test(here) && t.length && /^\/chats\/\d+$/.test(pathIn(t[t.length - 1]))) t.pop();
+      t.push(hereUrl());
+    }
+    keepTrail(t);
+    cameFrom = (passing() ? t[t.length - 1] : t[t.length - 2]) || null;
+    if (backLink) { backLink.href = cameFrom || backServed; if (cameFrom) backLink.setAttribute('aria-label', 'Назад'); }
+    // a form that ends this screen's work returns to the same place
+    $$('form').forEach((f) => {
+      if (!/^\/(proposals\/\d+\/(snooze|reject)|(prices|orders)\/\d+\/delete|prices\/\d+)$/.test(f.getAttribute('action') || '')) return;
+      const to = /^\/chats\/\d+$/.test(here) ? null : cameFrom;
+      let i = f.querySelector('input[name=back]');
+      if (!to) { if (i) i.remove(); return; }
+      if (!i) { i = document.createElement('input'); i.type = 'hidden'; i.name = 'back'; f.append(i); }
+      i.value = to;
+    });
+  };
+  visit();
+  window.addEventListener('pageshow', (e) => { if (e.persisted) visit(); });
+  // filters change the address without a load: come back to them as they were left
+  window.addEventListener('pagehide', () => { const t = readTrail(); if (!passing() && t.length && pathIn(t[t.length - 1]) === location.pathname) { t[t.length - 1] = hereUrl(); keepTrail(t); } });
+  window.addEventListener('submit', (e) => {
+    if (e.defaultPrevented || !/^\/(orders|bakes|prices|clients|recipes|receipts)\/\d+$/.test(location.pathname)) return;
+    try { sessionStorage.setItem(POSTED, location.pathname); } catch { /* off */ }
+  });
+
   // Form dialogs (close an order, weigh a merged cake): a link with data-dialog opens its native <dialog> as a modal
   // (the page behind is inert, Esc cancels); without JS the link goes to the same form as a page. A dialog rendered
   // open (the no-JS page, the push link, an error answer) becomes the modal on load.
@@ -176,7 +360,10 @@
   $$('dialog.dlg').forEach((d) => {
     d.addEventListener('close', () => {
       // a dialog opened from its own URL (/…/close) returns the address bar to the page behind it
-      if (d.dataset.back && location.pathname !== d.dataset.back) history.replaceState(null, '', d.dataset.back);
+      if (d.open || !d.dataset.back || location.pathname === d.dataset.back) return; // d.open: only re-opened as a modal (openDlg)
+      // «Закрити» pressed on another screen («Сьогодні») and cancelled: back to that screen
+      if (cameFrom && pathIn(cameFrom) !== d.dataset.back) { location.href = cameFrom; return; }
+      history.replaceState(null, '', d.dataset.back); visit();
     });
     const cancel = $('[data-dialog-cancel]', d);
     if (cancel) cancel.addEventListener('click', (e) => { e.preventDefault(); d.close(); });
@@ -1223,6 +1410,12 @@
     document.cookie = `${HINT}=1; path=/; max-age=34560000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
   };
   if (hintClosed()) closeHint();
+  if (installed && iphone) {
+    const how = $('#install-iphone'); if (how) how.hidden = true; // already done here
+    // Safari cannot see the app: the app tells the server, once per launch, and the card is gone in Safari too
+    let told = false; try { told = !!sessionStorage.getItem('app-told'); } catch { /* storage refused */ }
+    if (!told && !$('form[action="/login"]')) fetch('/installed', { method: 'POST', credentials: 'same-origin' }).then((r) => { if (r.ok && !r.redirected) sessionStorage.setItem('app-told', '1'); }).catch(() => {});
+  }
   const hint = $('[data-install-hint]');
   if (hint && iphone && !installed && !hintClosed()) {
     hint.hidden = false;

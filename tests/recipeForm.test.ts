@@ -53,17 +53,13 @@ test('analytics_work_minutes_fallback', () => {
   createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana' }, ctx); closeAll(db);
   const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, cake), settings: getSettings(db) });
   assert.ok(Math.abs(q.workMinutes - 30 * 2) < 0.01, 'assembly minutes only, no oven');
-  const nap = analytics(db, 'month', TODAY).cakes.find((c) => c.cakeId === cake)!;
-  assert.ok(nap.profitPerHour > 0);
-  // a cake with no minutes: work 0, no per-hour figure, nothing NaN
+  // a cake with no minutes: nothing NaN
   const other = cakeId(db, 'medovyk-chay');
   saveRecipe(db, other, { summary: '', steps: [], items: [] }, { manual: true }, NOW);
   assert.equal(getRecipeRow(db, other)!.bake_min_per_unit, null);
   assert.equal(getRecipeRow(db, other)!.assembly_min_per_unit, 0);
   createOrder(db, { cakeId: other, weightG: 1000, dueDate: '2026-12-21', dueTime: '12:00', clientName: 'Rui' }, ctx); closeAll(db);
-  const med = analytics(db, 'month', TODAY).cakes.find((c) => c.cakeId === other)!;
-  assert.equal(med.work, 0); assert.equal(med.profitPerHour, 0);
-  assert.ok(analytics(db, 'month', TODAY).cakes.every((c) => Number.isFinite(c.profitPerHour)));
+  assert.ok(analytics(db, 'month', TODAY).cakes.every((c) => Number.isFinite(c.profitPerKg)));
 });
 
 test('recipe_saves_many_rows_in_order', async () => {

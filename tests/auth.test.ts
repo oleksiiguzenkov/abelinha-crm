@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW } from './helpers.ts';
 import { web, ORIGIN, PASSWORD } from './webkit.ts';
-import { setupAccount, passwordLogin, sessionFor, logout, revokeDevice, changePassword, loginBlocked, IDLE_MS, ABSOLUTE_MS, AuthError } from '../src/web/auth.ts';
+import { setupAccount, passwordLogin, sessionFor, logout, revokeDevice, markInstalled, appInstalled, changePassword, loginBlocked, IDLE_MS, ABSOLUTE_MS, AuthError } from '../src/web/auth.ts';
 import { markChannelConnected } from '../src/domain/sync.ts';
 import type { DB } from '../src/db/index.ts';
 import { sha256 } from '../src/lib/crypto.ts';
@@ -79,4 +79,15 @@ test('correct_password_other_network', async () => {
   const r = await login(db, { ip: '203.0.113.77' });
   assert.ok(r.sessionToken, 'a network with no failures is never refused');
   void ORIGIN;
+});
+
+test('installed_app_is_known_for_60_days', () => {
+  const db = freshDb();
+  db.prepare("INSERT INTO devices(id_hash, label, created_at) VALUES ('app', 'iPhone', ?), ('safari', 'iPhone', ?)").run(NOW, NOW);
+  assert.equal(appInstalled(db, NOW), false);
+  markInstalled(db, 'app', NOW);
+  assert.equal(appInstalled(db, NOW), true);
+  assert.equal(appInstalled(db, NOW + 61 * 86400_000), false, 'the icon was removed or is not used: offered again');
+  revokeDevice(db, 'app', NOW);
+  assert.equal(appInstalled(db, NOW), false, 'a device that was shut out does not count');
 });

@@ -289,4 +289,8 @@ CREATE TABLE recipe_videos(
   start_s INTEGER NOT NULL DEFAULT 0 CHECK(start_s >= 0), is_short INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(cake_id, position), UNIQUE(cake_id, video_id));
 `,
+  /* 23: the installed app reports itself (owner, 2026-12-16: «установил как PWA на Айфоне и мне все еще предлагает установить»):
+     Safari and the Home Screen app keep separate storage, so only the server can tell Safari that the app is there. */ `
+ALTER TABLE devices ADD COLUMN installed_at INTEGER;
+`,
 ];
