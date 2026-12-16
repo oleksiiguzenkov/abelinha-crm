@@ -6,7 +6,7 @@ test('connections row and key check', async ({ page }) => {
   await page.goto('/more/connections');
   const row = page.locator('#jev');
   await expect(row).toContainText('Jev — «договорились?»');
-  await row.getByRole('button', { name: 'Перевірити ключ' }).click();
+  await row.getByRole('button', { name: 'Перевірити звʼязок' }).click();
   await expect(page).toHaveURL(/t=jev_ok/);
   await expect(page.locator('#jev .chip')).toHaveText('працює');
 });

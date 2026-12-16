@@ -344,18 +344,15 @@ test('own_photo_wins_and_upload_limits', async () => {
   assert.deepEqual([p().photo_url, p().photo_off], [null, 1]);
 });
 
-test('connections_shows_lidl_site_notice', async () => {
+test('lidl_site_down_is_said_where_a_photo_is_asked_for', async () => {
   const w = await web({ lidlFetch: (async () => new Response('busy', { status: 503 })) as typeof fetch });
   const { createProduct } = await import('../src/domain/catalog.ts');
   const id = createProduct(w.db, { name: 'Manteiga', base_unit: 'g', pack_qty: 250, store: 'Lidl', price_cents: 249 }, NOW);
-  const before = await w.get('/more/connections');
-  assert.doesNotMatch(before.body, /lidl\.pt не відповідає/);
-  assert.match(before.body, /Фото з lidl\.pt/);
   const r = await w.post(`/prices/${id}/photo/find`, {});
   assert.match(r.location, /t=photo_error/);
-  const page = await w.get('/more/connections');
-  assert.match(page.body, /lidl\.pt не відповідає/);
-  assert.match(page.body, /Ціни, чеки й решта працюють як завжди/);
+  assert.match((await w.get(r.location)).body, /lidl\.pt не відповідає — спробуйте пізніше/);
+  // Підключення has no card for it: there is nothing to connect or press there (owner 2026-12-16)
+  assert.doesNotMatch((await w.get('/more/connections')).body, /lidl\.pt/);
   assert.equal((await w.get('/prices')).status, 200);
   assert.equal((await w.get(`/prices/${id}`)).status, 200);
 });

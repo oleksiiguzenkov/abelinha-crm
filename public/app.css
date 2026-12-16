@@ -776,8 +776,13 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .pk-list .pk-lidl { min-height: 56px; }
 .pk-list .pk-lidl .thumb { width: 48px; height: 48px; }
 .pk-list .pk-new .ico { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--honey-tint); flex: none; }
+[data-store-where]:empty { display: none; }
 .pk-none { padding: 10px 8px; color: var(--muted); font-size: 14px; }
 /* «Немає в списку? Новий продукт» panel inside the recipe form */
+/* «Для налаштування»: tokens and codes, folded (Підключення) */
+details.tech { border-top: 1px solid var(--line-soft); }
+details.tech > summary { font-size: 14px; font-weight: 700; color: var(--muted); }
+details.tech[open] { padding-bottom: 4px; }
 details.newprod { border: 1px dashed #D9C8AE; border-radius: 16px; padding: 4px 12px; }
 details.newprod > summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 details.newprod[open] { padding-bottom: 12px; }

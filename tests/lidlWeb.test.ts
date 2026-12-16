@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { web, type Web } from './webkit.ts';
 import { TEST_ENV, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
 import { deriveKey } from '../src/lib/crypto.ts';
-import { kvGet, secretGet, secretSet } from '../src/domain/kv.ts';
+import { kvGet, kvSet, secretGet, secretSet } from '../src/domain/kv.ts';
 import { createOrder } from '../src/domain/orders.ts';
 import { setMark } from '../src/domain/shopping.ts';
 
@@ -18,6 +18,8 @@ async function shop(o: { token?: boolean; order?: boolean } = {}): Promise<Web &
   if (o.token !== false) secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
   return Object.assign(w, { butter: ids.butter, eggs: ids.eggs });
 }
+/** What a person reads: the page text without tags and attributes. */
+const visible = (body: string) => body.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ');
 const main = (w: Web) => w.lidlPlus.lists.find((l) => l.id === 'list-main')!;
 
 test('lidl_button_shown_only_with_sendable_items', async () => {
@@ -95,10 +97,12 @@ test('settings_load_lists_and_save', async () => {
   assert.match(p, /<input type="radio" name="listId" value="list-main" checked\s*>/, 'first list selected by default');
   assert.match(p, /<input type="radio" name="listId" value="list-casa"\s+>/);
   assert.match(p, /A minha lista/); assert.match(p, /Casa/);
-  assert.match(p, /name="storeId" type="text" value="PT1234"/, 'store pre-filled from the favourite store');
-  const s = await w.post('/more/connections/lidl/shopping', { listId: 'list-casa', storeId: '1234' });
+  assert.match(p, /<option value="PT1234"[^>]* selected>Setúbal - São Julião · Avenida de Moçambique 4B, 2900-082 Setúbal<\/option>/, 'the favourite store, by name and address');
+  assert.doesNotMatch(visible(p), /PT\d{3,}|Store-Id/, 'no store code a person could see');
+  assert.doesNotMatch(p, /TEST STORE/);
+  const s = await w.post('/more/connections/lidl/shopping', { listId: 'list-casa', storeId: 'PT4321' });
   assert.equal(s.status, 303);
-  assert.deepEqual(kvGet(w.db, 'lidl_shopping', null), { listId: 'list-casa', listTitle: 'Casa', storeId: 'PT1234' });
+  assert.deepEqual(kvGet(w.db, 'lidl_shopping', null), { listId: 'list-casa', listTitle: 'Casa', storeId: 'PT4321' });
   p = (await w.get('/more/connections')).body;
   assert.match(p, /<input type="radio" name="listId" value="list-casa" checked\s*>/);
   assert.match(p, /<span class="chip ok">Casa<\/span>/);
@@ -108,10 +112,10 @@ test('settings_load_lists_and_save', async () => {
   // no token → 400; refused token → 502 with the login-again message, no 500
   const n = await shop({ token: false });
   const nr = await n.post('/more/connections/lidl/lists', {});
-  assert.equal(nr.status, 400); assert.match(nr.body, /Спершу збережіть refresh token Lidl Plus/);
+  assert.equal(nr.status, 400); assert.match(nr.body, /Спершу треба підключити Lidl Plus/);
   const x = await shop(); x.lidlPlus.token = 'refuse';
   const xr = await x.post('/more/connections/lidl/lists', {});
-  assert.equal(xr.status, 502); assert.match(xr.body, /Lidl Plus: увійдіть знову — збережіть новий refresh token/);
+  assert.equal(xr.status, 502); assert.match(xr.body, /Lidl Plus просить увійти знову/);
   const y = await shop(); y.lidlPlus.api = '500';
   const yr = await y.post('/more/connections/lidl/lists', {});
   assert.equal(yr.status, 502); assert.match(yr.body, /Lidl Plus не відповідає/);
@@ -120,25 +124,66 @@ test('settings_load_lists_and_save', async () => {
 test('settings_validation', async () => {
   const w = await shop();
   await w.post('/more/connections/lidl/lists', {});
-  const bad = await w.post('/more/connections/lidl/shopping', { listId: 'evil', storeId: 'PT99' });
+  const bad = await w.post('/more/connections/lidl/shopping', { listId: 'evil', storeId: 'PT4321' });
   assert.equal(bad.status, 400);
   assert.match(bad.body, /<title>Помилка: /);
   assert.match(bad.body, /class="errsum"[\s\S]*Оберіть список із завантажених/);
   assert.match(bad.body, /id="e-listId">Оберіть список із завантажених/);
-  assert.match(bad.body, /name="storeId" type="text" value="PT99"/, 'input kept');
-  for (const v of ['PT', '', '<b>1</b>', 'PT' + '1'.repeat(15)]) {
+  assert.match(bad.body, /<option value="PT4321"[^>]* selected>/, 'input kept');
+  for (const v of ['PT', '', '<b>1</b>', 'PT9999', 'PT7924']) {
     const r = await w.post('/more/connections/lidl/shopping', { listId: 'list-main', storeId: v });
     assert.equal(r.status, 400, v);
-    assert.match(r.body, /id="e-storeId">Вкажіть номер магазину Lidl, наприклад PT1234/);
+    assert.match(r.body, /id="e-storeId">Оберіть магазин Lidl зі списку/);
     assert.doesNotMatch(r.body, /<b>1<\/b>/, 'escaped');
   }
   assert.equal(kvGet(w.db, 'lidl_shopping', null), null, 'nothing saved after errors');
-  const ok = await w.post('/more/connections/lidl/shopping', { listId: 'list-main', storeId: 'PT' + '1'.repeat(14) });
+  const ok = await w.post('/more/connections/lidl/shopping', { listId: 'list-main', storeId: 'PT0777' });
   assert.equal(ok.status, 303);
-  assert.equal(kvGet<{ storeId: string }>(w.db, 'lidl_shopping', { storeId: '' }).storeId, 'PT' + '1'.repeat(14));
+  assert.equal(kvGet<{ storeId: string }>(w.db, 'lidl_shopping', { storeId: '' }).storeId, 'PT0777');
   // before any list was loaded, nothing can be chosen
   const fresh = await shop();
   assert.equal((await fresh.post('/more/connections/lidl/shopping', { listId: 'list-main', storeId: 'PT1' })).status, 400);
+});
+
+test('store_names_for_an_existing_setup_and_when_lidl_gives_none', async () => {
+  // set up before the directory existed: the first page view fetches the names, the next one does not
+  const w = await shop();
+  kvSet(w.db, 'lidl_lists', { lists: [{ id: 'list-main', title: 'A minha lista', itemsCount: 1 }], favoriteStore: 'PT1234', at: NOW }, NOW);
+  kvSet(w.db, 'lidl_shopping', { listId: 'list-main', listTitle: 'A minha lista', storeId: 'PT4321' }, NOW);
+  const dir = (x: Web) => x.lidlPlus.requests.filter((q) => /\/v1\/PT\/\d+$/.test(q.url));
+  assert.match((await w.get('/more/connections')).body, /<option value="PT4321"[^>]* selected>Aveiro - Esgueira/);
+  await w.get('/more/connections');
+  assert.equal(dir(w).length, 1);
+  assert.equal(dir(w)[0].headers.authorization, undefined, 'a public list: no token is sent');
+  // the directory is down: no code on the page, no retry on every view, and saving keeps the shop in use
+  const d = await shop(); d.lidlPlus.stores = null;
+  await d.post('/more/connections/lidl/lists', {});
+  const p = (await d.get('/more/connections')).body;
+  assert.match(p, /Магазин вибрано, але Lidl зараз не віддає його назву/);
+  assert.doesNotMatch(visible(p), /PT\d{3,}/);
+  assert.equal(dir(d).length, 1);
+  assert.equal((await d.post('/more/connections/lidl/shopping', { listId: 'list-main' })).status, 303);
+  assert.equal(kvGet<{ storeId: string }>(d.db, 'lidl_shopping', { storeId: '' }).storeId, 'PT1234');
+});
+
+test('connections_keep_tokens_and_codes_folded', async () => {
+  // owner 2026-12-16: ids say nothing to a person. Everything technical sits in «Для налаштування», in every state.
+  const outside = (b: string) => visible(b.replace(/<details class="tech"[\s\S]*?<\/details>/g, ''));
+  const tech = /refresh token|токен|OPERATOR|TYPESAFE|webhook|\bID\b|jev_/i;
+  const w = await shop({ token: false });
+  let p = (await w.get('/more/connections')).body;
+  assert.doesNotMatch(outside(p), tech);
+  assert.match(p, /Refresh token Lidl Plus/); assert.match(p, /webhooks\/instagram/);
+  assert.doesNotMatch(p, /<details class="tech" open/);
+  // an error in a folded field opens it
+  const e = await w.post('/more/connections/lidl', { refreshToken: 'x' });
+  assert.equal(e.status, 400); assert.equal((e.body.match(/<details class="tech" open/g) ?? []).length, 1);
+  const x = await shop(); kvSet(x.db, 'lidl', { status: 'expired' }, NOW);
+  x.db.prepare("UPDATE channels SET status = 'connected', connected_at = ? WHERE id = 'instagram'").run(NOW);
+  p = (await x.get('/more/connections')).body;
+  assert.doesNotMatch(outside(p), tech);
+  assert.match(p, /<span class="chip alert">потрібно увійти знову/);
+  assert.match(p, /action="\/more\/connections\/instagram\/disconnect"/);
 });
 
 test('new_routes_guards', async () => {

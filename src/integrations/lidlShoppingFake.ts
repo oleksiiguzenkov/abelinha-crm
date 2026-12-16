@@ -21,6 +21,8 @@ export interface FakeLidlState {
   requests: FakeLidlRequest[];
   /** the store's assortment answered by the catalog search (raw result objects) */
   catalog: Record<string, unknown>[];
+  /** the public shop directory (raw objects); null answers 503 */
+  stores: Record<string, unknown>[] | null;
 }
 
 export function freshFakeState(): FakeLidlState {
@@ -30,6 +32,12 @@ export function freshFakeState(): FakeLidlState {
       { id: 'list-casa', title: 'Casa', items: [] },
     ],
     favoriteStore: 'PT1234', token: 'ok', api: 'ok', dropWrites: false, validAccess: new Set(), issued: 0, requests: [],
+    stores: [
+      { storeKey: 'PT1234', name: 'Setúbal - São Julião', address: 'Avenida de Moçambique 4B', postalCode: '2900-082', locality: 'Setúbal', isTest: false },
+      { storeKey: 'PT4321', name: 'Aveiro - Esgueira', address: 'Avenida da Europa 458', postalCode: '3800-034', locality: 'Aveiro', isTest: false },
+      { storeKey: 'PT0777', name: 'Setúbal - Monte Belo', address: 'Rua Nova 7', postalCode: '2910-001', locality: 'Setúbal', isTest: false },
+      { storeKey: 'PT7924', name: 'TEST STORE SCRM', address: 'Bergara 13', postalCode: '08002', locality: '', isTest: true },
+    ],
     catalog: [
       { id: '8835544065899_PT', title: 'Canela em Pau', brand: 'Kania', subtitles: ['100g = 2.60', '30g'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 0.78 },
       { id: '8835544000001_PT', title: 'Fermento de Padeiro', brand: 'Belbake', subtitles: ['100g = 4.20', '3x11g'], imageUrl: 'https://mam.cdn.schwarz/m/6597020_m.png?t=1902958&im=Resize%3d(144)', productLine: 'Food', price: 1.39 },
@@ -71,6 +79,8 @@ export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fet
       return json(200, { access_token: access, refresh_token: `ref-${state.issued}`, expires_in: 3600, token_type: 'Bearer' });
     }
     if (state.api === '500') return json(503, { error: 'unavailable' });
+    // public, no login
+    if (method === 'GET' && /^\/v1\/PT\/\d+$/.test(url.slice(STORES_BASE.length)) && url.startsWith(STORES_BASE)) return Number(url.split('/').pop()) > 500 ? json(400, [{ detail: "'Size' must be less than or equal to '500'." }]) : state.stores ? json(200, state.stores) : json(503, {});
     const auth = headers.authorization ?? '';
     if (state.api === '401' || !auth.startsWith('Bearer ') || !state.validAccess.has(auth.slice(7))) return json(401, {});
     if (method === 'GET' && url === `${SHOPPING_BASE}/v4/lists`) {

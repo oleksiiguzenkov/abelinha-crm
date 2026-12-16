@@ -11,21 +11,35 @@ test.describe.serial('Lidl Plus shopping list', () => {
   test('choose list and store', async ({ page }) => {
     await page.goto('/more/connections');
     const card = page.locator('#lidl-list');
-    await expect(card.getByText('Спершу збережіть refresh token вище.')).toBeVisible();
+    await expect(card.getByText('Спершу треба підключити Lidl Plus (вище).')).toBeVisible();
+    await page.locator('#lidl').getByText('Для налаштування').click();
     await page.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
-    await page.locator('form#lidl').getByRole('button', { name: 'Зберегти' }).click();
+    await page.locator('#lidl').getByRole('button', { name: 'Зберегти' }).click();
     await expect(page).toHaveURL(/t=connected/);
     await card.getByRole('button', { name: 'Завантажити списки з Lidl Plus' }).click();
     await expect(page).toHaveURL(/t=lidl_lists/);
     await expect(card.getByRole('radio', { name: /A minha lista/ })).toBeChecked();
-    await expect(card.getByLabel('Магазин Lidl (Store-Id)')).toHaveValue('PT1234');
+    const store = card.getByRole('combobox', { name: 'Магазин Lidl' });
+    await expect(store).toHaveValue('Setúbal - São Julião');
+    await expect(card).toContainText('Avenida de Moçambique 4B, 2900-082 Setúbal');
+    await expect(card).not.toContainText(/PT\d{3}|Store-Id/);
     await card.locator('label', { hasText: 'Casa' }).click();
-    await card.getByLabel('Магазин Lidl (Store-Id)').fill('pt 4321');
+    // opening offers every shop, her town first; typing without accents finds by town or street
+    await store.click();
+    await expect(card.getByRole('option')).toHaveText([/São Julião/, /Monte Belo/, /Aveiro/]);
+    await page.screenshot({ path: '.tmp/shots/laptop-lidl-store-open.png' });
+    await store.fill('setubal nova');
+    await expect(card.getByRole('option')).toHaveText([/Monte Belo/]);
+    await store.press('Escape');
+    await expect(store).toHaveValue('Setúbal - São Julião');
+    await store.fill('europa');
+    await card.getByRole('option', { name: /Aveiro/ }).click();
+    await expect(card).toContainText('Avenida da Europa 458');
     await card.getByRole('button', { name: 'Зберегти список і магазин' }).click();
     await expect(page).toHaveURL(/t=saved/);
     await page.reload();
     await expect(card.getByRole('radio', { name: /Casa/ })).toBeChecked();
-    await expect(card.getByLabel('Магазин Lidl (Store-Id)')).toHaveValue('PT4321');
+    await expect(store).toHaveValue('Aveiro - Esgueira');
     await expect(card.locator('.chip.ok', { hasText: 'Casa' })).toBeVisible();
   });
 
@@ -62,6 +76,7 @@ test.describe.serial('Lidl Plus shopping list', () => {
         expect(over, `${tag} ${name} sticks out sideways`).toEqual([]);
         const buf = await page.screenshot({ path: `.tmp/shots/${tag}-${name}.png`, fullPage: false });
         expect(buf.length).toBeGreaterThan(5000);
+        if (name === 'lidl-connections') await page.screenshot({ path: `.tmp/shots/${tag}-connections-full.png`, fullPage: true });
       }
     }
   });

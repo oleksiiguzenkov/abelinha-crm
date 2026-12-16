@@ -9,7 +9,7 @@ import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors, errorPage } from '../views/common.ts';
 import { topbar, section, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, channelTag, empty, installSteps, type FieldErr } from '../ui.ts';
 import { pwaHead } from '../pwa.ts';
-import { lidlConfig, saveLidlConfig, lidlListsCache, normalizeStoreId } from '../../domain/lidlSend.ts';
+import { lidlConfig, saveLidlConfig, lidlListsCache, lidlStores, loadLidlStores, normalizeStoreId } from '../../domain/lidlSend.ts';
 import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
 import { dropAccessToken } from '../../integrations/lidlPlus.ts';
 import { passwordLogin, logout, listDevices, revokeDevice, changePassword, AuthError, hasAccount } from '../auth.ts';
@@ -23,7 +23,6 @@ import { encrypt, sha256 } from '../../lib/crypto.ts';
 import { saveSubscription } from '../../jobs/push.ts';
 import { budgetState } from '../../ai/budget.ts';
 import { jevStatus, setJevStatus, jevPausedUntil, JevError } from '../../ai/jev.ts';
-import { siteStatus } from '../../domain/productPhotos.ts';
 import { eur } from '../../lib/money.ts';
 import { ukDayShort, localTime, localDate } from '../../lib/time.ts';
 import { log } from '../../lib/log.ts';
@@ -242,6 +241,19 @@ ${button('Змінити пароль', { kind: 'primary' })}<span class="small 
   });
 
   // ---------- connections
+  /** The Lidl shop by name and address (owner 2026-12-16: a code like PT0516 says nothing to a person). app.js makes the select searchable. */
+  const lidlStoreField = (errors: FieldErr[], selected: string) => {
+    const stores = lidlStores(db); const cur = stores.find((s) => s.key === selected);
+    const err = errors.find((e) => e.field === 'storeId');
+    const errLine = err ? html`<span class="err" id="e-storeId">${err.message}</span>` : '';
+    if (!stores.length) {
+      return html`<div class="field" id="f-storeId" tabindex="-1"><strong class="small">Магазин Lidl</strong><span class="small muted">${selected ? 'Магазин вибрано, але Lidl зараз не віддає його назву. Усе працює, назва зʼявиться пізніше.' : 'Не вдалося завантажити магазини Lidl. Натисніть «Оновити списки з Lidl Plus» трохи пізніше.'}</span>${errLine}</div>`;
+    }
+    const where = (s: { address: string; city: string }) => [s.address, s.city].filter(Boolean).join(', ');
+    return html`<div class="field"><label for="f-storeId">Магазин Lidl</label>
+<select id="f-storeId" name="storeId" data-store-picker aria-describedby="w-storeId h-storeId${err ? ' e-storeId' : ''}" ${err ? raw('aria-invalid="true"') : ''}><option value="">— оберіть магазин —</option>${stores.map((s) => html`<option value="${s.key}" data-name="${s.name}" data-where="${where(s)}" ${s === cur ? raw('selected') : ''}>${s.name} · ${where(s)}</option>`)}</select>
+<span class="small" data-store-where id="w-storeId" lang="pt">${cur ? where(cur) : ''}</span><span class="small muted" id="h-storeId">У цьому магазині CRM шукає товари й ціни Lidl.</span>${errLine}</div>`;
+  };
   /** Lidl Plus «Lista de compras»: which list and which store the «Відправити в Lidl Plus» button writes to (spec §3). */
   const lidlListCard = (errors: FieldErr[], input: { listId?: string; storeId?: string }) => {
     const cfg = lidlConfig(db); const cache = lidlListsCache(db);
@@ -252,28 +264,32 @@ ${button('Змінити пароль', { kind: 'primary' })}<span class="small 
 <div class="between"><strong>Список покупок Lidl Plus</strong>${cfg.listId ? chip(cfg.listTitle ?? 'вибрано', 'ok') : chip('не вибрано')}</div>
 <p class="small muted" style="margin:0">Кнопка «Відправити в Lidl Plus» на сторінці «Закупи» додає в цей список товари Lidl, які ще треба купити, і прибирає додані нею, коли вони вже не потрібні. Ваші власні товари й те, що ви відмітили в застосунку, CRM не чіпає.</p>
 ${hasToken ? html`<form method="post" action="/more/connections/lidl/lists" class="inline" id="f-lists">${button(cache ? 'Оновити списки з Lidl Plus' : 'Завантажити списки з Lidl Plus', { sm: true })}</form>${loadErr ? html`<span class="err" id="e-lists">${loadErr.message}</span>` : ''}`
-      : html`<p class="small muted" style="margin:0">Спершу збережіть refresh token вище.</p>`}
+      : html`<p class="small muted" style="margin:0">Спершу треба підключити Lidl Plus (вище).</p>`}
 ${cache ? html`<form method="post" action="/more/connections/lidl/shopping" class="stack">
 ${cache.lists.length ? chipRadios({ name: 'listId', legend: 'Список у Lidl Plus', options: cache.lists.map((l) => [l.id, l.title, `${l.itemsCount} поз.`] as [string, string, string]), selected, id: 'f-listId' })
         : html`<p class="small" style="margin:0">У Lidl Plus немає жодного списку — створіть його в застосунку й натисніть «Оновити списки».</p>`}
 ${listErr ? html`<span class="err" id="e-listId">${listErr.message}</span>` : ''}
-${field({ name: 'storeId', label: 'Магазин Lidl (Store-Id)', value: input.storeId ?? cfg.storeId ?? cache.favoriteStore ?? '', errors, hint: 'Наприклад PT1234 — ваш магазин у Lidl Plus. Можна ввести лише цифри.', attrs: 'maxlength="40" autocapitalize="characters" spellcheck="false"' })}
+${lidlStoreField(errors, input.storeId ?? cfg.storeId ?? cache.favoriteStore ?? '')}
 ${button('Зберегти список і магазин')}</form>` : ''}</div>`;
   };
+  /** What only the person who sets the CRM up needs (tokens, ids, codes): folded, open only when a field in it has an error. */
+  const techDetails = (open: boolean, inner: Raw) => html`<details class="tech" ${open ? raw('open') : ''}><summary>Для налаштування</summary><div class="stack">${inner}</div></details>`;
   /** Jev decision model (spec §8): not set / working / error, one status (the last outcome), and a live key check. */
   const jevCard = (errors: FieldErr[]) => {
     const st = jevStatus(db); const has = !!ctx.jev;
     const paused = jevPausedUntil(db) > ctx.now();
     const err = errors.find((e) => e.field === 'jev');
-    const label = !has ? chip('не задано') : st?.status === 'error' ? chip('помилка', 'alert') : st?.status === 'ok' ? chip('працює', 'ok') : chip('ключ задано');
+    const label = !has ? chip('не підключено') : st?.status === 'error' ? chip('помилка', 'alert') : st?.status === 'ok' ? chip('працює', 'ok') : chip('підключено');
     return html`<div class="card pad stack" id="jev"><div class="between"><strong>Jev — «договорились?»</strong>${label}</div>
-<p class="small muted" style="margin:0">${has ? 'Дешева модель TypeSafe AI спершу оцінює кожну нову переписку; OpenAI витягує замовлення, лише коли Jev каже «так» (поріг — у Налаштуваннях → ШІ).' : 'Ключ TYPESAFE_API_KEY не задано на сервері — замовлення в чатах шукає лише OpenAI. Як увімкнути — OPERATOR.md.'}</p>
-${has && st?.status === 'error' ? html`<p class="small" style="margin:0" data-jev-error>Остання помилка ${ukDayShort(localDate(st.at))} ${localTime(st.at)}: <code>${st.err ?? ''}</code>. Поки Jev не відповідає, кожну переписку перевіряє OpenAI.</p>` : ''}
+<p class="small muted" style="margin:0">${has ? 'Jev спершу дивиться, чи в новій переписці домовились про торт, і лише тоді OpenAI складає замовлення. Так ШІ коштує дешевше. Наскільки він суворий — у Налаштуваннях → ШІ.' : 'Замовлення в чатах шукає OpenAI — усе працює. Jev лише робить це дешевшим.'}</p>
+${has && st?.status === 'error' ? html`<p class="small" style="margin:0" data-jev-error>Jev не відповів ${ukDayShort(localDate(st.at))} о ${localTime(st.at)}. Поки він не працює, кожну переписку перевіряє OpenAI.</p>` : ''}
 ${has && paused ? html`<p class="small" style="margin:0">Jev просить почекати до ${localTime(jevPausedUntil(db))} — до того часу перевіряє OpenAI.</p>` : ''}
-${has ? html`<form method="post" action="/more/connections/jev/check" class="inline">${button('Перевірити ключ', { sm: true })}</form>` : ''}
-${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
+${has ? html`<form method="post" action="/more/connections/jev/check" class="inline">${button('Перевірити звʼязок', { sm: true })}</form>` : ''}
+${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}
+${!has || st?.status === 'error' ? techDetails(false, html`<p class="small muted" style="margin:0">${has ? html`Код помилки: <code>${st?.err ?? ''}</code>. Ключ на сервері: <code>TYPESAFE_API_KEY</code>.` : html`Ключ TypeSafe AI задається на сервері: <code>TYPESAFE_API_KEY</code>.`}</p>`) : ''}</div>`;
   };
   const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
+    if (lidlListsCache(db)) await loadLidlStores(db, ctx.lidlPlus(), ctx.now(), { onlyIfMissing: true });
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
     const login = new Map((db.prepare('SELECT channel, step, qr, error, hint, updated_at FROM channel_login').all() as { channel: string; step: string; qr: string | null; error: string | null; hint: string | null; updated_at: number }[]).map((r) => [r.channel, r]));
     const st = (id: string) => rows.get(id)?.status ?? 'disconnected';
@@ -281,7 +297,8 @@ ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}</div>`;
     const tg = login.get('telegram'); const wa = login.get('whatsapp');
     const qrSvg = !!wa?.qr && wa.step === 'qr';
     const lidl = kvGet<{ status?: string; lastSync?: number } | null>(db, 'lidl', null);
-    const site = siteStatus(db);
+    const lidlState = !secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'none' : lidl?.status === 'expired' ? 'expired' : lidl?.status === 'ok' ? 'ok' : 'saved';
+    const bad = (f: string) => errors.some((e) => e.field === f);
     const card = (id: string, inner: Raw) => html`<div class="card pad stack" id="${id}"><div class="between">${channelTag(id)}${stChip(id)}</div>${inner}</div>`;
     const tgStep = tg?.step ?? '';
     // a connected channel's card says what is going on (owner 2026-12-14: «подключенные карточки выглядят пустыми»)
@@ -311,23 +328,23 @@ ${card('whatsapp', html`${wa?.error && wa.step === 'error' && st('whatsapp') !==
       : st('whatsapp') === 'connected' ? html`${liveInfo('whatsapp')}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>${disconnect('whatsapp', 'WhatsApp')}`
       : wa?.step === 'start' ? html`<p class="small muted" style="margin:0" role="status" data-reload-in="3000">Готуємо QR-код… зʼявиться тут сам за кілька секунд.</p>${ctx.now() - wa.updated_at > 30_000 ? postButton('/more/connections/whatsapp/start', 'Почати знову', { sm: true }) : ''}`
       : html`${postButton('/more/connections/whatsapp/start', wa?.step === 'error' ? 'Спробувати ще раз' : 'Підключити WhatsApp', { kind: 'primary' })}<p class="small muted" style="margin:0">Надсилання — лише по одному повідомленню за натиском, з паузою «друкує…».</p>`}`)}
-${card('instagram', html`<form method="post" action="/more/connections/instagram" class="stack">
-${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим.' })}
-${field({ name: 'selfId', label: 'ID вашого Instagram-акаунта', errors, optional: true })}${button('Зберегти', { kind: 'primary' })}</form>
-<p class="small muted" style="margin:0">Webhook: <code>${ctx.cfg.publicOrigin}/webhooks/instagram</code></p>
-${st('instagram') === 'connected' ? postButton('/more/connections/instagram/disconnect', 'Відключити', { kind: 'danger', sm: true }) : ''}`)}
+${card('instagram', html`${st('instagram') === 'connected' ? html`${liveInfo('instagram')}${disconnect('instagram', 'Instagram')}`
+      : html`<p class="small muted" style="margin:0">${st('instagram') === 'lost' ? 'Instagram просить увійти знову: нові повідомлення не надходять.' : 'Повідомлення з Instagram зараз не надходять у «Чати».'} Підключає той, хто налаштовував CRM.</p>`}
+${techDetails(bad('token') || bad('selfId'), html`<form method="post" action="/more/connections/instagram" class="stack">
+${field({ name: 'token', label: 'Токен Instagram API (Instagram Login)', type: 'password', errors, hint: 'Професійний акаунт. Токен зберігається зашифрованим і діє 60 днів.' })}
+${field({ name: 'selfId', label: 'ID Instagram-акаунта', errors, optional: true })}${button('Зберегти')}</form>
+<p class="small muted" style="margin:0">Webhook: <code>${ctx.cfg.publicOrigin}/webhooks/instagram</code></p>`)}`)}
 </div>`)}
 ${section('ШІ', jevCard(errors))}
-${section('Lidl Plus', html`<form method="post" action="/more/connections/lidl" class="card pad stack" id="lidl">
-<div class="between"><strong>Lidl Plus</strong>${lidl?.status === 'expired' ? chip('увійдіть знову', 'alert') : lidl?.status === 'ok' ? chip('працює', 'ok') : chip(secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? 'збережено' : 'не підключено')}</div>
-${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Як отримати — див. OPERATOR.md. Якщо Lidl Plus не працює, ціни можна вводити вручну й з чеків.' })}
-${button('Зберегти', { kind: 'primary' })}</form>
-${lidlListCard(errors, input)}`)}
-${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site">
-<div class="between"><strong>Фото продуктів з lidl.pt</strong>${site?.status === 'error' ? chip('lidl.pt не відповідає', 'warn') : site?.status === 'ok' ? chip('працює', 'ok') : chip('ще не шукали')}</div>
-<p class="small muted" style="margin:0">${site?.status === 'error'
-    ? `lidl.pt не відповідає (${site.reason === 'layout' ? 'сайт змінився' : site.reason === 'blocked' ? 'сайт не пускає' : 'немає відповіді'}) — пошук фото на паузі до ${localTime(site.pausedUntil ?? site.at)}. Ціни, чеки й решта працюють як завжди.`
-    : 'Фото Lidl-продуктів шукаються на публічному сайті lidl.pt після кожного чека — не частіше одного запиту на секунду, без входу й без ваших даних.'}</p></div>`)}`;
+${section('Lidl Plus', html`<div class="card pad stack" id="lidl">
+<div class="between"><strong>Lidl Plus</strong>${lidlState === 'expired' ? chip('потрібно увійти знову', 'alert') : lidlState === 'ok' ? chip('працює', 'ok') : lidlState === 'saved' ? chip('підключено') : chip('не підключено')}</div>
+<p class="small ${lidlState === 'expired' ? '' : 'muted'}" style="margin:0">${lidlState === 'expired' ? 'Lidl Plus більше не впускає CRM: чеки й ціни не оновлюються самі. Доступ поновлює той, хто налаштовував CRM. Ціни поки можна вводити вручну або з фото чека.'
+    : lidlState === 'none' ? 'З Lidl Plus чеки й ціни приходять самі. Підключає той, хто налаштовував CRM. Ціни можна вводити й вручну або з фото чека.'
+    : 'Чеки й ціни з Lidl Plus приходять самі.'}</p>
+${techDetails(bad('refreshToken'), html`<form method="post" action="/more/connections/lidl" class="stack">
+${field({ name: 'refreshToken', label: 'Refresh token Lidl Plus', type: 'password', errors, hint: 'Новий токен замінює збережений. Зберігається зашифрованим.' })}
+${button('Зберегти')}</form>`)}</div>
+${lidlListCard(errors, input)}`)}`;
   };
   // the WhatsApp QR changes every ~20 s: the page reloads this image in place (app.js), 404 once there is none any more
   app.get('/more/connections/whatsapp/qr.svg', async (_req, reply) => {
@@ -387,36 +404,39 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
   const lidlPage = async (reply: Rep, errors: FieldErr[], status: number, input: { listId?: string; storeId?: string } = {}) =>
     sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage(errors, input) }), status);
   app.post('/more/connections/lidl/lists', async (_req, reply) => {
-    if (!secretGet(db, ctx.secretKey, 'lidl_refresh_token')) return lidlPage(reply, [{ field: 'refreshToken', message: 'Спершу збережіть refresh token Lidl Plus' }], 400);
+    if (!secretGet(db, ctx.secretKey, 'lidl_refresh_token')) return lidlPage(reply, [{ field: 'refreshToken', message: 'Спершу треба підключити Lidl Plus' }], 400);
     try {
       const api = ctx.lidlPlus();
       const lists = await api.lists();
       const favoriteStore = normalizeStoreId(await api.favoriteStore());
       kvSet(db, 'lidl_lists', { lists, favoriteStore, at: ctx.now() }, ctx.now());
+      await loadLidlStores(db, api, ctx.now());
       return see(reply, '/more/connections?t=lidl_lists#lidl-list');
     } catch (e) {
       const auth = e instanceof LidlShoppingError && e.kind === 'auth';
       if (auth) kvSet(db, 'lidl', { ...kvGet<Record<string, unknown>>(db, 'lidl', {}), status: 'expired' }, ctx.now());
       log('lidl_lists_failed', { err: e instanceof Error ? e.message : 'unknown' });
-      return lidlPage(reply, [{ field: 'lists', message: auth ? 'Lidl Plus: увійдіть знову — збережіть новий refresh token' : 'Lidl Plus не відповідає — спробуйте пізніше' }], 502);
+      return lidlPage(reply, [{ field: 'lists', message: auth ? 'Lidl Plus просить увійти знову. Доступ поновлює той, хто налаштовував CRM.' : 'Lidl Plus не відповідає — спробуйте пізніше' }], 502);
     }
   });
   app.post('/more/connections/lidl/shopping', async (req, reply) => {
     const b = body(req);
     const listId = typeof b.listId === 'string' ? b.listId.slice(0, 200) : '';
     const storeRaw = typeof b.storeId === 'string' ? b.storeId.slice(0, 200) : '';
-    const list = lidlListsCache(db)?.lists.find((l) => l.id === listId);
-    const storeId = storeRaw.length <= 40 ? normalizeStoreId(storeRaw) : null;
+    const cache = lidlListsCache(db); const list = cache?.lists.find((l) => l.id === listId);
+    // the shop comes from the directory; while Lidl does not give it, the shop already in use stays
+    const stores = lidlStores(db);
+    const storeId = stores.length ? stores.find((s) => s.key === storeRaw)?.key ?? null : lidlConfig(db).storeId ?? cache?.favoriteStore ?? null;
     const errors: FieldErr[] = [];
     if (!list) errors.push({ field: 'listId', message: 'Оберіть список із завантажених' });
-    if (!storeId) errors.push({ field: 'storeId', message: 'Вкажіть номер магазину Lidl, наприклад PT1234' });
-    if (errors.length || !list || !storeId) return lidlPage(reply, errors, 400, { listId, storeId: storeRaw });
+    if (!storeId) errors.push({ field: 'storeId', message: 'Оберіть магазин Lidl зі списку' });
+    if (errors.length || !list || !storeId) return lidlPage(reply, errors, 400, { listId, ...(stores.length ? { storeId: storeRaw } : {}) });
     saveLidlConfig(db, { listId: list.id, listTitle: list.title, storeId }, ctx.now());
     return see(reply, '/more/connections?t=saved#lidl-list');
   });
 
   app.post('/more/connections/jev/check', async (_req, reply) => {
-    if (!ctx.jev) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: 'Ключ Jev не задано на сервері (TYPESAFE_API_KEY)' }]) }), 400);
+    if (!ctx.jev) return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: 'Jev не підключено' }]) }), 400);
     try {
       await ctx.jev.check();
       setJevStatus(db, { status: 'ok', at: ctx.now() });
@@ -425,7 +445,7 @@ ${section('Фото з lidl.pt', html`<div class="card pad stack" id="lidl-site"
       const code = e instanceof JevError ? e.code : 'jev_unknown';
       setJevStatus(db, { status: 'error', at: ctx.now(), err: code });
       log('jev_check_failed', { err: code });
-      return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: code === 'jev_http_401' ? 'Jev не прийняв ключ — перевірте TYPESAFE_API_KEY' : 'Jev не відповідає — спробуйте пізніше' }]) }), 502);
+      return sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'jev', message: code === 'jev_http_401' ? 'Jev не прийняв ключ доступу. Його змінює той, хто налаштовував CRM.' : 'Jev не відповідає — спробуйте пізніше' }]) }), 502);
     }
   });
 

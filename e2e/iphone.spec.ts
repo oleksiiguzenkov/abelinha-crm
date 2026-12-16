@@ -6,6 +6,7 @@ test('iphone: new product name + space lists Lidl products', async ({ page }) =>
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   await page.goto('/more/connections');
   const card = page.locator('#lidl');
+  await card.getByText('Для налаштування').click();
   if (await card.getByLabel('Refresh token Lidl Plus').isVisible()) {
     await card.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
     await card.getByRole('button', { name: /Зберегти/ }).first().click();

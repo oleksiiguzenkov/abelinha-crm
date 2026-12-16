@@ -398,6 +398,60 @@
   };
   const eurOf = (c) => (c / 100).toFixed(2).replace('.', ',') + ' €';
 
+  // The Lidl shop (Підключення): a searchable list of names and addresses over the plain select, which stays the posted value.
+  $$('select[data-store-picker]').forEach((sel) => {
+    const plain = (s) => String(s || '').toLocaleLowerCase('pt').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const all = [...sel.options].filter((o) => o.value).map((o) => ({ value: o.value, name: o.dataset.name, where: o.dataset.where, key: plain(`${o.dataset.name} ${o.dataset.where}`) }));
+    const town = (s) => plain(String(s.name).split(' - ')[0]);
+    const whereOut = $('[data-store-where]');
+    const wrap = document.createElement('div'); wrap.className = 'picker';
+    const inp = document.createElement('input'); const list = document.createElement('ul');
+    Object.assign(inp, { type: 'text', id: sel.id, autocomplete: 'off', placeholder: 'Місто або вулиця' });
+    const lbId = `${sel.id}-lb`; sel.removeAttribute('id');
+    for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': lbId, autocapitalize: 'off', spellcheck: 'false' })) inp.setAttribute(k, v);
+    for (const a of ['aria-describedby', 'aria-invalid']) if (sel.hasAttribute(a)) inp.setAttribute(a, sel.getAttribute(a));
+    Object.assign(list, { id: lbId, className: 'pk-list', hidden: true }); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Магазини Lidl');
+    sel.hidden = true; sel.after(wrap); wrap.append(inp, list);
+    let active = -1;
+    const current = () => all.find((s) => s.value === sel.value);
+    const show = () => { const c = current(); inp.value = c ? c.name : ''; if (whereOut) whereOut.textContent = c ? c.where : ''; };
+    const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); active = -1; };
+    const setActive = (k) => {
+      const items = $$('[role=option]', list); if (!items.length) return;
+      active = (k + items.length) % items.length;
+      items.forEach((li, j) => li.setAttribute('aria-selected', j === active ? 'true' : 'false'));
+      inp.setAttribute('aria-activedescendant', items[active].id); items[active].scrollIntoView({ block: 'nearest' });
+    };
+    const render = () => {
+      const c = current(); const words = plain(inp.value).split(' ').filter(Boolean);
+      // the shown name is not a search: opening offers every shop, the chosen one and its town first
+      const untouched = !words.length || (c && inp.value === c.name);
+      const rank = (s) => (c && s === c ? 0 : c && town(s) === town(c) ? 1 : 2);
+      const shown = untouched ? [...all].sort((a, b) => rank(a) - rank(b)) : all.filter((s) => words.every((w) => s.key.includes(w)));
+      list.textContent = ''; list.scrollTop = 0;
+      shown.forEach((s, k) => {
+        const li = document.createElement('li'); li.id = `${lbId}-o${k}`; li.dataset.value = s.value; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false');
+        const n = document.createElement('span'); n.className = 'pk-n'; n.lang = 'pt';
+        const b = document.createElement('strong'); b.textContent = s.name; const w = document.createElement('span'); w.textContent = s.where;
+        n.append(b, w); li.append(n); list.append(li);
+      });
+      if (!shown.length) { const li = document.createElement('li'); li.className = 'pk-none'; li.setAttribute('role', 'presentation'); li.textContent = 'Нічого не знайдено. Спробуйте назву міста португальською, напр. Setúbal.'; list.append(li); }
+      list.hidden = false; inp.setAttribute('aria-expanded', 'true'); inp.removeAttribute('aria-activedescendant'); active = -1;
+    };
+    const choose = (li) => { if (!li) return; sel.value = li.dataset.value; show(); close(); sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    inp.addEventListener('input', render);
+    inp.addEventListener('click', () => { if (list.hidden) { inp.select(); render(); } });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) render(); setActive(e.key === 'ArrowDown' ? active + 1 : active < 0 ? -1 : active - 1); }
+      else if (e.key === 'Enter' && !list.hidden) { e.preventDefault(); choose($$('[role=option]', list)[Math.max(active, 0)]); }
+      else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); show(); close(); }
+    });
+    list.addEventListener('pointerdown', (e) => e.preventDefault()); // keep focus in the input
+    list.addEventListener('click', (e) => choose(e.target.closest('[role=option]')));
+    inp.addEventListener('blur', () => { close(); show(); }); // unfinished typing never changes the shop
+    show();
+  });
+
   // Recipe ingredients: unlimited rows (add / remove without a reload) and a searchable product picker with photos.
   // Without JS the same buttons are form submits the server answers (rows kept, nothing saved), and each row is a plain select.
   const ings = $('[data-ings]');

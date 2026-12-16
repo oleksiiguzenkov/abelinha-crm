@@ -6,7 +6,7 @@ import type { DB } from '../db/index.ts';
 import { shoppingList, type ShopList } from './shopping.ts';
 import { kvGet, kvSet, secretGet } from './kv.ts';
 import { notify } from './notify.ts';
-import { LidlShoppingError, lidlStamp, catalogListItem, type LidlItem, type LidlList, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
+import { LidlShoppingError, lidlStamp, catalogListItem, type LidlItem, type LidlList, type LidlStore, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
 import { log, errCode } from '../lib/log.ts';
 import { localDate } from '../lib/time.ts';
 
@@ -23,6 +23,15 @@ export interface WantItem { productId: number; title: string; quantity: number; 
 export function lidlConfig(db: DB): LidlConfig { return kvGet<LidlConfig>(db, 'lidl_shopping', { listId: null, listTitle: null, storeId: null }); }
 export function saveLidlConfig(db: DB, c: LidlConfig, now: number): void { kvSet(db, 'lidl_shopping', c, now); }
 export function lidlListsCache(db: DB): LidlListsCache | null { return kvGet<LidlListsCache | null>(db, 'lidl_lists', null); }
+/** Lidl's shop directory (names and addresses), kept so a page never has to show a shop's code. */
+export function lidlStores(db: DB): LidlStore[] { return kvGet<{ stores: LidlStore[] } | null>(db, 'lidl_stores', null)?.stores ?? []; }
+const STORES_RETRY_MS = 10 * 60_000;
+/** Loads the directory; a failure keeps the one we have. `onlyIfMissing`: a page view, so not again for 10 minutes after a failure. */
+export async function loadLidlStores(db: DB, api: LidlShoppingApi, now: number, o: { onlyIfMissing?: boolean } = {}): Promise<void> {
+  if (o.onlyIfMissing && (lidlStores(db).length || now - kvGet<number>(db, 'lidl_stores_failed', 0) < STORES_RETRY_MS)) return;
+  try { kvSet(db, 'lidl_stores', { stores: await api.stores(), at: now }, now); }
+  catch (e) { kvSet(db, 'lidl_stores_failed', now, now); log('lidl_stores_failed', { err: errCode(e) }); }
+}
 /** Whether the CRM has items in a Lidl Plus list (a send may then remove the ones no longer needed). */
 export function hasLidlItems(db: DB): boolean { return !!db.prepare('SELECT 1 FROM lidl_list_items LIMIT 1').get(); }
 export function lastSend(db: DB): SendResult | null { return kvGet<SendResult | null>(db, 'lidl_shopping_last', null); }

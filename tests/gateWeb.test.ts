@@ -43,12 +43,12 @@ test('jev_threshold_setting', async () => {
 test('connections_jev_row', async () => {
   const off = await web();
   const p0 = await off.get('/more/connections');
-  assert.match(p0.body, /Jev — «договорились\?»<\/strong><span class="chip[^"]*">не задано/);
-  assert.doesNotMatch(p0.body, /Перевірити ключ/);
+  assert.match(p0.body, /Jev — «договорились\?»<\/strong><span class="chip[^"]*">не підключено/);
+  assert.doesNotMatch(p0.body, /Перевірити звʼязок/);
   assert.equal((await off.post('/more/connections/jev/check', {})).status, 400);
 
   const w = await web({ jev: true });
-  assert.match((await w.get('/more/connections')).body, /ключ задано/);
+  assert.match((await w.get('/more/connections')).body, /Jev — «договорились\?»<\/strong><span class="chip[^"]*">підключено/);
   const ok = await w.post('/more/connections/jev/check', {});
   assert.equal(ok.status, 303); assert.equal(ok.location, '/more/connections?t=jev_ok#jev');
   assert.equal(w.jev!.requests.length, 1, 'one harmless request');

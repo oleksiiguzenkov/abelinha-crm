@@ -98,7 +98,7 @@ test('design shots', async ({ page }) => {
     ['product', url, async (p) => { await p.locator('#photo').getByText(/Це не той товар/).click(); }],
     ['merge', '/bakes/merge', async () => {}],
     ['settings', '/more/settings', async (p) => { await p.locator('#f-modelFast').scrollIntoViewIfNeeded(); }],
-    ['connections', '/more/connections#lidl-site', async () => {}],
+    ['connections', '/more/connections', async () => {}],
   ];
   for (const [w, h, tag] of [[1280, 800, 'laptop'], [390, 844, 'phone']] as const) {
     await page.setViewportSize({ width: w, height: h });
@@ -143,6 +143,7 @@ test('new product: Ukrainian name + space lists Lidl products; a pick fills the 
   // owner 2026-12-13: «пишет название на украинском или русском и ставит пробел… вываливается список подходящих товаров»
   await page.goto('/more/connections');
   const card = page.locator('#lidl');
+  await card.getByText('Для налаштування').click();
   if (await card.getByLabel('Refresh token Lidl Plus').isVisible()) {
     await card.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
     await card.getByRole('button', { name: /Зберегти/ }).first().click();
@@ -182,6 +183,7 @@ test('recipe: a typed name + space lists Lidl products; a pick creates the produ
   // owner 2026-12-14: «какого хуя в рецепте нет такого?»
   await page.goto('/more/connections');
   const card = page.locator('#lidl');
+  await card.getByText('Для налаштування').click();
   if (await card.getByLabel('Refresh token Lidl Plus').isVisible()) {
     await card.getByLabel('Refresh token Lidl Plus').fill('e2e-refresh-token-0001');
     await card.getByRole('button', { name: /Зберегти/ }).first().click();

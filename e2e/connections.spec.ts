@@ -25,7 +25,7 @@ test('channel cards fill the row, QR fits its card', async ({ page }) => {
   // every channel card's buttons have the same shape: full card width
   for (const id of ['#telegram', '#whatsapp', '#instagram']) {
     const inner = await page.locator(id).evaluate((el) => { const cs = getComputedStyle(el); return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); });
-    for (const b of await page.locator(`${id} .btn`).all()) expect(Math.abs((await b.boundingBox())!.width - inner)).toBeLessThan(2);
+    for (const b of await page.locator(`${id} .btn:visible`).all()) expect(Math.abs((await b.boundingBox())!.width - inner)).toBeLessThan(2);
   }
   await page.screenshot({ path: '.tmp/connections-800.png', fullPage: false });
   await page.setViewportSize({ width: 1280, height: 900 });

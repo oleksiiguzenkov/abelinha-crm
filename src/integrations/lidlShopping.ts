@@ -25,6 +25,8 @@ export class LidlShoppingError extends Error {
 }
 export interface LidlList { id: string; title: string; itemsCount: number }
 export interface LidlItem { id: string; type?: string; title?: string; quantity?: number; isChecked?: boolean; lastUpdate?: string; [k: string]: unknown }
+/** A shop as people know it; `key` (PT0516) is Lidl's internal code and is never shown on a page. */
+export interface LidlStore { key: string; name: string; address: string; city: string }
 export interface LidlListState { items: LidlItem[]; itemIds: string[] }
 
 /** `lastUpdate` as the app writes it: Lisbon wall time, no zone, milliseconds (todo.py:61-67). */
@@ -123,6 +125,19 @@ export function parseCatalog(v: unknown): LidlCandidate[] {
   return out;
 }
 
+/** The public shop directory → shops a person can pick: named, with a usable key, no Lidl test shops; by name. */
+export function parseStores(v: unknown): LidlStore[] {
+  const text = (x: unknown) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
+  const out = new Map<string, LidlStore>();
+  for (const o of (Array.isArray(v) ? v : []).map(obj)) {
+    if (!o || o.isTest === true || typeof o.storeKey !== 'string' || !/^[A-Z]{2}[A-Z0-9]{1,14}$/.test(o.storeKey)) continue;
+    const name = text(o.name);
+    if (!name || name === o.storeKey) continue;
+    out.set(o.storeKey, { key: o.storeKey, name, address: text(o.address), city: [text(o.postalCode), text(o.locality)].filter(Boolean).join(' ') });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+}
+
 export interface LidlShoppingOpts { fetchFn?: typeof fetch; clock?: Clock; timeoutMs?: number }
 
 export class LidlShoppingApi {
@@ -189,6 +204,17 @@ export class LidlShoppingApi {
   async catalogSearch(storeId: string, q: string, date: string): Promise<LidlCandidate[]> {
     const r = obj(await this.call('GET', `${CATALOG_BASE}/${COUNTRY}/store/${encodeURIComponent(storeId)}/search?q=${encodeURIComponent(q)}&date=${date}`, { 'Accept-Language': 'pt' }));
     return parseCatalog(r?.results);
+  }
+
+  /** Every Lidl shop in Portugal with its name and address: a public list, no login (probed 2026-12-16: /v1/PT/{size}, size at most 500, 305 shops). */
+  async stores(): Promise<LidlStore[]> {
+    const r = await this.paced(`${STORES_BASE}/v1/${COUNTRY}/500`, { headers: APP_HEADERS });
+    if (!r.ok) throw new LidlShoppingError('api', `lidl_${r.status}`);
+    let body: unknown;
+    try { body = await r.json(); } catch { throw new LidlShoppingError('api', 'lidl_bad_json'); }
+    const stores = parseStores(body);
+    if (!stores.length) throw new LidlShoppingError('api', 'lidl_no_stores');
+    return stores;
   }
 
   /** The store chosen in the app («O meu Lidl»), e.g. PT1234 (api.py:434-443); null when none. */
