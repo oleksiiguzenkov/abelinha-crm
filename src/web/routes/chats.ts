@@ -10,7 +10,7 @@ import { draftReply, voiceReply, ukOf, latestClientLang, replyLangChoice, LANGS 
 
 /** «Мова відповіді» chips: only these (owner 2026-12-14: «оставь только PT EN FR»); «авто» still answers in the client's language. */
 const REPLY_CHIPS = ['pt', 'en', 'fr'] as const;
-import { runChat, acceptPaid, type JevLast } from '../../domain/proposals.ts';
+import { runChat, acceptPaid, proposalFacts, type JevLast } from '../../domain/proposals.ts';
 import { linkMessage, unlinkMessage, windowMessages } from '../../domain/messageLinks.ts';
 import { queueSend } from '../../domain/outbox.ts';
 import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
@@ -22,7 +22,6 @@ import { DomainError } from '../../domain/catalog.ts';
 import { sniff, AUDIO, MIME } from '../security.ts';
 import { orderRow } from '../views/orders.ts';
 import type { Order } from '../../domain/orders.ts';
-import type { AgreementT } from '../../ai/client.ts';
 import { localDate, localTime, ukDayShort } from '../../lib/time.ts';
 import { eur } from '../../lib/money.ts';
 import { log, errCode } from '../../lib/log.ts';
@@ -78,13 +77,14 @@ ${c.unread ? html`<span class="badge" aria-label="${c.unread} непрочита
   });
 
   const propCard = (p: Proposal) => {
-    const a = JSON.parse(p.payload) as AgreementT;
+    const a = proposalFacts(db, p);
     const label = p.kind === 'change' ? 'Клієнт хоче змінити замовлення' : p.kind === 'paid' ? 'Клієнт пише, що оплатив(ла)' : p.kind === 'maybe_existing' ? 'Можливо, це вже замовлення' : 'ШІ знайшов домовленість';
     const hint = proposalMergeHint(db, p);
     const primary = p.kind === 'paid' && p.order_id ? postButton(`/proposals/${p.id}/paid`, 'Підтвердити оплату', { kind: 'primary', sm: true })
       : button(p.kind === 'change' ? 'Переглянути зміну' : 'Створити замовлення', { href: `/proposals/${p.id}`, kind: 'primary', sm: true });
     return html`<div class="card pad ai stack" role="region" aria-label="${label}"><span class="label">${icon('spark', 16)} ${label}${p.confidence !== null && p.confidence !== undefined ? html` <span class="conf">впевненість ${Math.round(p.confidence * 100)}%</span>` : ''}</span>
-<strong>${a.cakeName}${a.weightKg ? ` · ${String(a.weightKg).replace('.', ',')} кг` : ''}${a.dueDate ? ` · ${ukDayShort(a.dueDate)}` : ''}</strong>
+<strong>${a.what}${a.dueDate ? ` · ${ukDayShort(a.dueDate)}` : ''}</strong>
+${a.wishes ? html`<span class="small">Побажання: ${a.wishes}</span>` : ''}
 ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>` : ''}
 <div class="hstack wrap">${primary}${hint ? button(`Обʼєднати з #${hint.id}`, { href: `/proposals/${p.id}?merge=${hint.id}`, sm: true }) : ''}${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не замовлення', { sm: true, kind: 'ghost' })}</div></div>`;
   };

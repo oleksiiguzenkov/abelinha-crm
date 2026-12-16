@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, NOW } from './helpers.ts';
-import { OpenAiClient, strictSchema, estimateSeconds } from '../src/ai/openai.ts';
-import { Agreement, ReceiptOut, RecipesOut, ReplyOut, TranslateOut } from '../src/ai/client.ts';
+import { OpenAiClient, strictSchema, agreementSchema, SYS_AGREEMENT, estimateSeconds } from '../src/ai/openai.ts';
+import { Agreement, Agreements, ReceiptOut, RecipesOut, ReplyOut, TranslateOut } from '../src/ai/client.ts';
 import { saveSettings } from '../src/domain/settings.ts';
 import type { DB } from '../src/db/index.ts';
 
@@ -32,7 +32,7 @@ test('responses_request_shape_per_task', async () => {
   const db = freshDb();
   const f = fakeFetch((c) => {
     const name = (c.body as any).text.format.name as string;
-    const data = name === 'proposal' ? AGREEMENT
+    const data = name === 'proposal' ? { orders: [AGREEMENT] }
       : name === 'reply' ? { text: 'Olá', translationUk: 'Вітаю', lang: 'pt' } : name === 'translate' ? { text: 'Olá', backUk: 'Вітаю' }
       : name === 'receipt' ? RECEIPT : { recipes: [] };
     return ok(data);
@@ -78,7 +78,7 @@ test('strict_schema_all_required', () => {
     for (const a of n.anyOf ?? []) check(a, path);
     assert.equal('minimum' in n || 'maximum' in n || 'format' in n || '$schema' in n, false, `${path}: only the strict subset`);
   };
-  for (const [name, s] of Object.entries({ Agreement, ReplyOut, TranslateOut, ReceiptOut, RecipesOut })) check(strictSchema(s), name);
+  for (const [name, s] of Object.entries({ Agreement, Agreements, ReplyOut, TranslateOut, ReceiptOut, RecipesOut })) check(strictSchema(s), name);
   const a = strictSchema(Agreement) as any;
   const nullable = JSON.stringify(a.properties.cakeId);
   assert.match(nullable, /"null"/, 'nullable is a union with null');
@@ -168,4 +168,33 @@ test('ai_contract_has_no_slices', async () => {
   assert.doesNotMatch(SYS_AGREEMENT, /slice/i);
   assert.equal('announce' in C.prototype, false);
   assert.equal('announce' in FakeAi.prototype, false);
+});
+
+// spec 2026-12-16-several-cakes: the cake can only be picked from the list
+const AG_INPUT = { lines: [{ dir: 'in' as const, text: 'Olá', at: '10:00' }], linkedOrder: null, negatives: [], today: '2026-12-11', history: false };
+test('agreement_schema_enum_of_current_cakes', async () => {
+  const cakeOf = (s: any) => s.properties.orders.items.properties.cakeId;
+  const s = agreementSchema([12, 8]) as any;
+  assert.equal(s.type, 'object', 'the root is an object'); assert.equal(s.properties.orders.type, 'array');
+  const c = cakeOf(s);
+  assert.deepEqual(c.anyOf.find((x: any) => x.enum).enum, [12, 8]);
+  assert.ok(c.anyOf.some((x: any) => x.type === 'null')); assert.equal(c.anyOf.length, 2, 'nothing else is possible');
+  const item = s.properties.orders.items;
+  assert.deepEqual([...item.required].sort(), Object.keys(item.properties).sort()); assert.equal(item.additionalProperties, false);
+  for (const k of ['wishes', 'agreedPriceEur', 'copy', 'orderId']) assert.ok(item.required.includes(k), k);
+  assert.deepEqual(cakeOf(agreementSchema([])), { type: 'null' }, 'an empty catalogue: null only');
+  // built per call from the catalogue given; every entry comes back, an unknown id does not lose the answer
+  const db = freshDb();
+  const f = fakeFetch(() => ok({ orders: [{ ...AGREEMENT, cakeId: 12 }, { ...AGREEMENT, cakeId: 999 }] }));
+  const ai = new OpenAiClient(db, CFG, () => NOW, f.fn);
+  const got = await ai.agreement({ ...AG_INPUT, catalog: [{ id: 12, name: 'Червоний оксамит', name_pt: 'Red Velvet', unit: 'kg', priceEur: 40 }, { id: 8, name: 'Медовик', name_pt: 'Medovik', unit: 'kg', priceEur: 33 }], waiting: ['Медовик, 1.5 kg, 2026-12-19'] });
+  assert.deepEqual(got.map((x) => x.cakeId), [12, 999]);
+  const body = f.calls[0].body as any;
+  assert.deepEqual(cakeOf(body.text.format.schema).anyOf.find((x: any) => x.enum).enum, [12, 8]);
+  assert.match(body.input[0].content[0].text, /12=Червоний оксамит \/ Red Velvet \(40 € per kg\)/);
+  assert.match(body.input[0].content[0].text, /Waiting: Медовик, 1\.5 kg/);
+});
+
+test('agreement_prompt_rules', () => {
+  for (const re of [/ONE ENTRY = ONE CAKE/, /applies to each/, /any language/, /variation in wishes/, /alternative cake that was not chosen[^\n]*is not a wish for the agreed cake/, /cakeId = null only when/, /Never from a price list/, /never from the client's words alone/, /empty list/]) assert.match(SYS_AGREEMENT, re);
 });

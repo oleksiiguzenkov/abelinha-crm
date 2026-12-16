@@ -24,8 +24,18 @@ export const Agreement = z.object({
   clientLang: z.string(),
   /** which of the listed open orders a change or payment refers to (null when unsure) */
   orderId: z.number().int().nullable().optional(),
+  // optional: cards stored before 2026-12-16 do not have them
+  /** what makes this cake different from the listed one, in Ukrainian («з вишнею») */
+  wishes: z.string().optional(),
+  /** the price the owner named in the chat for this cake, per kg (per piece for a cake sold by the piece) */
+  agreedPriceEur: z.number().nullable().optional(),
+  /** 1, or 2, 3… for a second, third identical cake */
+  copy: z.number().int().nullable().optional(),
 });
+/** One order = one cake (spec 2026-12-16-several-cakes). */
 export type AgreementT = z.infer<typeof Agreement>;
+/** The model's answer: every order of the chat, one cake in each. */
+export const Agreements = z.object({ orders: z.array(Agreement) });
 export const ReplyOut = z.object({ text: z.string(), translationUk: z.string(), lang: z.string() });
 export type ReplyT = z.infer<typeof ReplyOut>;
 export const TranslateOut = z.object({ text: z.string(), backUk: z.string(), lang: z.string().optional() });
@@ -97,7 +107,7 @@ export const RecipesOut = z.object({
 export type RecipesT = z.infer<typeof RecipesOut>;
 
 export interface ChatLine { dir: 'in' | 'out'; text: string; at: string }
-export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string }[]; linkedOrder: string | null; negatives: string[]; today: string; history: boolean }
+export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string; unit: 'kg' | 'piece'; priceEur: number }[]; linkedOrder: string | null; /** found earlier, not confirmed yet, their messages are no longer in `lines` */ waiting?: string[]; negatives: string[]; today: string; history: boolean }
 /** lang: an ISO 639-1 code, or 'auto' = the language of the client's messages after our last outgoing one. */
 export interface ReplyInput {
   lines: ChatLine[]; lang: string; tone: 'normal' | 'warmer' | 'shorter'; variant: number; clientName: string; orderSummary: string | null; intent?: string;
@@ -106,7 +116,7 @@ export interface ReplyInput {
 }
 
 export interface AiClient {
-  agreement(i: AgreementInput, task?: Task): Promise<AgreementT>;
+  agreement(i: AgreementInput, task?: Task): Promise<AgreementT[]>;
   reply(i: ReplyInput): Promise<ReplyT>;
   /** The owner's text (typed or dictated, any language) into `lang`, or 'auto' = the language of `clientLines`. */
   translate(text: string, lang: string, clientLines?: ChatLine[]): Promise<{ text: string; backUk: string; lang: string }>;
@@ -146,8 +156,15 @@ export class FakeAi implements AiClient {
     this.calls.push({ task, input });
     if (this.db) recordUsage(this.db, { task, model: 'gpt-6-luna', inputTokens: 1000, outputTokens: 200, oneOff }, this.now());
   }
-  async agreement(i: AgreementInput, task: Task = 'proposal'): Promise<AgreementT> {
+  /** the next answers, oldest first, each a list of orders; none left = one order read from the chat's words */
+  agreements: Partial<AgreementT>[][] = [];
+  async agreement(i: AgreementInput, task: Task = 'proposal'): Promise<AgreementT[]> {
     this.use(task, i, task === 'history');
+    const next = this.agreements.shift();
+    if (next) return next.map((a) => ({ ...NONE, kind: 'new_order', ownerAgreed: true, ...a }));
+    return [this.oneAgreement(i)];
+  }
+  private oneAgreement(i: AgreementInput): AgreementT {
     const all = i.lines.map((l) => l.text).join('\n');
     const withCtx = `${all}\n${i.linkedOrder ?? ''}`;
     const lastOut = [...i.lines].reverse().find((l) => l.dir === 'out')?.text ?? '';

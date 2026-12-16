@@ -725,6 +725,8 @@
     const unitSync = () => {
       const c = qf.querySelector('input[name=cakeId]:checked'); if (!c) return;
       $$('[data-unit-field]', qf).forEach((el) => { el.hidden = el.getAttribute('data-unit-field') !== c.getAttribute('data-unit'); });
+      // a price agreed in the chat belongs to its cake; the server ignores it for another one too
+      $$('[data-price-for]', qf).forEach((el) => { el.hidden = el.getAttribute('data-price-for') !== c.value; });
     };
     const run = () => {
       if (ctl) ctl.abort();

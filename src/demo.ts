@@ -60,6 +60,13 @@ export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, no
   // the next answer of the shop search: part of WebOffersT (delayMs = later), 'fail' or 'hang'; GET counts the paid searches
   app.post('/__test/offers', async (req, reply) => { if (ai instanceof FakeAi) ai.offers.push((req.body as { next: FakeAi['offers'][number] }).next); return reply.send({ ok: true }); });
   app.get('/__test/offers', async (_req, reply) => reply.send({ searches: ai instanceof FakeAi ? ai.offerInputs.length : 0 }));
+  // the orders the fake AI finds at its next look at a chat (parts of AgreementT); a name picks the cake from the catalogue
+  app.post('/__test/agreements', async (req, reply) => {
+    const { next } = req.body as { next: FakeAi['agreements'][number] };
+    const idOf = (name?: string) => (db.prepare('SELECT id FROM cakes WHERE name = ?').get(name ?? '') as { id: number } | undefined)?.id ?? null;
+    if (ai instanceof FakeAi) ai.agreements.push(next.map((a) => ({ cakeId: idOf(a.cakeName), ...a })));
+    return reply.send({ ok: true });
+  });
   app.post('/__test/ingest', async (req, reply) => {
     const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });

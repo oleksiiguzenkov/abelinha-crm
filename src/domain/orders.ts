@@ -16,6 +16,8 @@ export const MIN_ORDER_WEIGHT_G = 200;
 /** technical cap only, to keep the maths sane (review F2); not a business limit */
 export const MAX_ORDER_WEIGHT_G = 1_000_000;
 export const MAX_QTY = 1000;
+/** technical cap of an agreed price per kg or piece: 10 000 € */
+export const MAX_UNIT_PRICE_CENTS = 1_000_000;
 export const PAY_METHODS = { mbway: 'MB Way', cash: 'Готівка', card: 'Картка', transfer: 'Переказ' } as const;
 export type PayMethod = keyof typeof PAY_METHODS;
 
@@ -59,6 +61,8 @@ export interface OrderInput {
   cakeId: number;
   weightG?: number | null;
   qty?: number | null;
+  /** the price agreed for this order, per kg or per piece; empty = the catalogue price. Only on create: an edit keeps the order's own. */
+  unitPriceCents?: number | null;
   packagingLabel?: string;
   packagingCents?: number;
   packagingCostCents?: number | null;
@@ -99,6 +103,10 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
     if (g < min) throw new DomainError('weight', min === MIN_ORDER_WEIGHT_G ? 'Вага від 200 г (0,2 кг)' : 'Вкажіть вагу', 400, 'weight');
   } else if (!Number.isInteger(i.qty) || (i.qty as number) < 1 || (i.qty as number) > MAX_QTY) {
     throw new DomainError('qty', 'Кількість від 1 до 1000', 400, 'qty');
+  }
+  const unitPrice = i.unitPriceCents ?? null;
+  if (unitPrice !== null && !(Number.isInteger(unitPrice) && unitPrice > 0 && unitPrice <= MAX_UNIT_PRICE_CENTS)) {
+    throw new DomainError('unit_price', 'Перевірте ціну — напр. 45 або 45,50', 400, 'unitPrice');
   }
   const decor = i.decorCents ?? 0;
   if (!Number.isInteger(decor) || decor < 0 || (decor > 0 && decor < s.decorMinCents)) {
@@ -172,7 +180,7 @@ export function previewQuote(db: DB, i: OrderInput, settings?: Settings): Quote 
   const cake = getCake(db, i.cakeId);
   if (!cake) throw new DomainError('cake_missing', 'Оберіть торт', 400, 'cakeId');
   return quote({
-    unit: cake.unit, weightG: i.weightG, qty: i.qty, unitPriceCents: cake.price_cents,
+    unit: cake.unit, weightG: i.weightG, qty: i.qty, unitPriceCents: i.unitPriceCents ?? cake.price_cents,
     packagingCents: i.packagingCents ?? 0, packagingCostCents: packagingCost(s, i), decorCents: i.decorCents ?? 0,
     decorCostCents: i.decorCostCents ?? null, recipe: loadRecipe(db, cake.id), settings: s,
   });
@@ -220,7 +228,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
         recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'new',?,?,?,?,?,?)`).run(
       clientId, i.chatId ?? null, channel, cake.id, cake.name, cakePhoto(cake.photo_url), cake.unit,
-      cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, cake.price_cents,
+      cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, i.unitPriceCents ?? cake.price_cents,
       cleanText(i.packagingLabel, 60, 'packagingLabel'), i.packagingCents ?? 0, packagingCost(s, i), cleanText(i.decorLabel, 200, 'decorLabel'),
       i.decorCents ?? 0, decorCost, null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
       cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
@@ -230,7 +238,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
     if (i.chatId) {
       // the conversation up to the moment of creation (a proposal's anchor) belongs to this order; later messages stay free
       const n = linkUpTo(db, i.chatId, id, ctx.linkUpTo ?? maxMessageId(db, i.chatId));
-      event(db, id, ctx.now, 'linked', `переписку прив'язано (${n} повід.).`);
+      event(db, id, ctx.now, 'linked', !n && ctx.proposalId ? 'переписка спільна з іншим замовленням із цього чату.' : `переписку прив'язано (${n} повід.).`);
     }
     const load = weekLoad(db, i.dueDate, s);
     return { id, existed: false, loadWarning: load.over ? `Тиждень: ${kg(load.grams)} при нормі ${s.weeklyNormKg} кг` : null };

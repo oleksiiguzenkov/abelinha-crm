@@ -17,6 +17,7 @@ import { kg } from '../lib/money.ts';
 import { log, errCode } from '../lib/log.ts';
 import { windowMessages, linkUpTo, markHandled } from './messageLinks.ts';
 import { getSettings } from './settings.ts';
+import { checkEntries, matchCards, mergeEntry, quoteMessage, sameCake, repeats, asksForMore, aboutSameCake, type Card, type StoredAgreement } from './agreementEntries.ts';
 import { JevError, setJevStatus, type JevClient } from '../ai/jev.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,8 +28,8 @@ export interface Proposal {
   confidence: number | null;
 }
 
-export function fingerprint(a: Pick<AgreementT, 'cakeId' | 'cakeName' | 'dueDate'>): string {
-  return sha256(`${a.cakeId ?? a.cakeName.toLowerCase()}|${a.dueDate ?? ''}`).slice(0, 16);
+export function fingerprint(a: Pick<AgreementT, 'cakeId' | 'cakeName' | 'dueDate' | 'copy'>): string {
+  return sha256(`${a.cakeId ?? a.cakeName.toLowerCase()}|${a.dueDate ?? ''}${a.copy && a.copy > 1 ? `|${a.copy}` : ''}`).slice(0, 16);
 }
 
 function lines(msgs: Message[]): ChatLine[] {
@@ -82,7 +83,18 @@ export function jevState(msgs: Message[], orders: Order[]): string {
 
 export interface JevLast { agreed: number; changeOrPaid: number; at: number; routed: boolean }
 
-/** One pass over a chat's new messages. Returns the proposal id created, if any. */
+/** The chat's cards for new orders that the owner has not decided on. */
+function pendingCards(db: DB, chatId: number): (Card & { status: string })[] {
+  const rows = db.prepare("SELECT * FROM proposals WHERE chat_id = ? AND kind IN ('new','maybe_existing') AND status IN ('open','snoozed') ORDER BY id").all(chatId) as Proposal[];
+  return rows.map((p) => { const a = JSON.parse(p.payload) as StoredAgreement; return { id: p.id, status: p.status, a, waiting: taken(db, a.src?.msgs ?? (p.anchor_message_id ? [p.anchor_message_id] : [])) }; });
+}
+/** Some of these messages already belong to an order or were turned down. */
+function taken(db: DB, ids: number[]): boolean {
+  const st = db.prepare('SELECT 1 FROM messages WHERE id = ? AND (order_id IS NOT NULL OR handled = 1)');
+  return ids.some((id) => st.get(id) !== undefined);
+}
+
+/** One pass over a chat's new messages. Returns the id of the first card created or updated, if any. */
 export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts): Promise<number | null> {
   const chat = chatById(db, chatId);
   if (!chat || chat.erased) return null;
@@ -99,7 +111,6 @@ export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts):
   // only messages that belong to no order and were not turned down (spec §2 Window)
   const win = windowMessages(db, chatId);
   if (!win.length) { markChecked(); return null; }
-  const anchor = Math.max(...win.map((m) => m.id));
   const ctxOrders = contextOrders(db, chatId);
   const today = localDate(o.now);
   let scores: { agreed: number; changeOrPaid: number } | null = null;
@@ -125,52 +136,130 @@ export async function runChat(db: DB, ai: AiClient, chatId: number, o: RunOpts):
   }
   db.prepare('UPDATE chats SET gate_skipped_on = NULL WHERE id = ?').run(chatId);
   const negatives = (db.prepare('SELECT excerpt FROM negative_examples ORDER BY id DESC LIMIT 10').all() as { excerpt: string }[]).map((r) => r.excerpt);
-  const a = await ai.agreement({
-    lines: lines(win), catalog: listCakes(db).map((c) => ({ id: c.id, name: c.name, name_pt: c.name_pt })),
-    linkedOrder: ctxOrders.length ? ctxOrders.map((x) => linkedSummary(db, x.id)).join('\n') : null, negatives, today, history: !live,
+  const chatLines = lines(win);
+  // cakes found earlier whose messages went to another order: without this «медовик зробіть 2 кг» would look like a change of that order
+  const waiting = pendingCards(db, chatId).filter((c) => c.waiting && c.a.cakeId).map((c) => [c.a.cakeName, c.a.weightKg ? `${c.a.weightKg} kg` : c.a.qty ? `${c.a.qty} pcs` : '', c.a.dueDate ?? ''].filter(Boolean).join(', '));
+  const raw = await ai.agreement({
+    lines: chatLines, catalog: listCakes(db).map((c) => ({ id: c.id, name: c.name, name_pt: c.name_pt, unit: c.unit, priceEur: c.price_cents / 100 })),
+    linkedOrder: ctxOrders.length ? ctxOrders.map((x) => linkedSummary(db, x.id)).join('\n') : null, waiting, negatives, today, history: !live,
   }, live ? 'proposal' : 'history');
-  markChecked();
-  if (a.kind === 'none' || !a.ownerAgreed && a.kind !== 'paid') return null;
-  const fp = fingerprint(a);
-  const payload = JSON.stringify(a);
-  const confidence = scores ? (a.kind === 'new_order' ? scores.agreed : scores.changeOrPaid) : null;
-  const insert = (kind: Proposal['kind'], orderId: number | null, another = 0) => {
-    if (db.prepare('SELECT 1 FROM negative_examples WHERE fingerprint = ?').get(fp)) return null;
-    const prev = db.prepare("SELECT id, status FROM proposals WHERE chat_id = ? AND fingerprint = ? AND kind = ? AND status IN ('open','snoozed','rejected','accepted') ORDER BY id DESC LIMIT 1").get(chatId, fp, kind) as { id: number; status: string } | undefined;
-    if (prev && (prev.status === 'rejected' || (prev.status === 'accepted' && kind !== 'change' && kind !== 'paid'))) return null;
-    if (prev && prev.status !== 'accepted') {
-      db.prepare('UPDATE proposals SET payload = ?, anchor_message_id = ?, quote_text = ?, confidence = ? WHERE id = ?').run(payload, anchor, a.quote.slice(0, 500), confidence, prev.id);
-      return prev.status === 'open' ? prev.id : null;
+  return tx(db, () => {
+    markChecked();
+    // the answer took a while: the owner may have hidden the chat meanwhile
+    const now = chatById(db, chatId);
+    if (!now || now.erased || now.hidden) return null;
+    return storeReading(db, { chat: now, entries: checkEntries(raw, listCakes(db), chatLines), win, live, today, scores, now: o.now });
+  });
+}
+
+/** Puts one reading into cards (spec 2026-12-16-several-cakes): one card per cake, known cards updated, outdated ones replaced. */
+function storeReading(db: DB, r: { chat: NonNullable<ReturnType<typeof chatById>>; entries: StoredAgreement[]; win: Message[]; live: boolean; today: string; scores: { agreed: number; changeOrPaid: number } | null; now: number }): number | null {
+  const { chat, win } = r; const chatId = chat.id;
+  const winIds = new Set(win.map((m) => m.id)); const anchor = Math.max(...winIds);
+  const ctxOrders = contextOrders(db, chatId);
+  // an order was created (or a card turned down) while the AI was reading
+  const stale = taken(db, [...winIds]);
+  const cards = pendingCards(db, chatId);
+  const made = new Map<number, string>(); // card id → its status
+  const conf = (a: AgreementT) => (r.scores ? (a.kind === 'new_order' ? r.scores.agreed : r.scores.changeOrPaid) : null);
+  const quoteOf = (a: AgreementT) => quoteMessage(a.quote, win);
+  const pack = (a: StoredAgreement, oldMsgs: number[] = []): StoredAgreement => ({ ...a, src: { msgs: [...new Set([...oldMsgs, ...winIds])], quoteMsg: quoteOf(a) } });
+  // cards she has already decided on, in this chat only: «не замовлення» for one client says nothing about another
+  const decided = (db.prepare("SELECT status, payload FROM proposals WHERE chat_id = ? AND kind IN ('new','maybe_existing') AND status IN ('rejected','accepted')").all(chatId) as { status: string; payload: string }[]).map((p) => ({ ...(JSON.parse(p.payload) as StoredAgreement), status: p.status }));
+  const linked = () => db.prepare('SELECT * FROM messages WHERE chat_id = ? AND order_id IS NOT NULL').all(chatId) as Message[];
+  const unplaced: AgreementT[] = []; // entries that became no card: the cards about the same cake stay
+
+  const update = (id: number, status: string, old: StoredAgreement, e: StoredAgreement, isWaiting: boolean) => {
+    const seen = old.src?.msgs;
+    const a = mergeEntry(old, e, { whole: !made.has(id) && !isWaiting && !!seen && seen.every((m) => winIds.has(m)), waiting: isWaiting });
+    db.prepare('UPDATE proposals SET payload = ?, anchor_message_id = ?, quote_text = ?, confidence = ?, fingerprint = ? WHERE id = ?')
+      .run(JSON.stringify(pack(a, isWaiting ? seen ?? [] : [])), anchor, a.quote.slice(0, 500), conf(e), fingerprint(a), id);
+    made.set(id, status);
+  };
+  const insert = (kind: Proposal['kind'], orderId: number | null, e: StoredAgreement, another = 0) => {
+    let a = e;
+    if (kind === 'change' || kind === 'paid') {
+      const open = db.prepare("SELECT id, status, payload FROM proposals WHERE chat_id = ? AND kind = ? AND status IN ('open','snoozed') AND (order_id = ? OR ?) ORDER BY id DESC LIMIT 1")
+        .get(chatId, kind, orderId, kind === 'paid' && !a.orderId ? 1 : 0) as { id: number; status: string; payload: string } | undefined;
+      if (open) return update(open.id, open.status, JSON.parse(open.payload) as StoredAgreement, a, false);
+      const prev = db.prepare("SELECT status FROM proposals WHERE chat_id = ? AND fingerprint = ? AND kind = ? AND status IN ('rejected','accepted') AND order_id = ? ORDER BY id DESC LIMIT 1")
+        .get(chatId, fingerprint(a), kind, orderId) as { status: string } | undefined;
+      if (prev?.status === 'rejected') { unplaced.push(a); return; }
+    } else {
+      // turned down: not offered again. Already an order: the same again only when it became one during this reading,
+      // or when the AI quotes the very messages that order was made from; new messages are a new request
+      const old = (d: StoredAgreement & { status: string }) => stale || (d.status === 'rejected' ? !asksForMore(a, d, quoteOf(a)) : quoteOf(a) === null && quoteMessage(a.quote, linked()) !== null);
+      if (decided.some((d) => repeats(a, d) && old(d))) { unplaced.push(a); return; }
+      // cakes of one kind for one day are numbered, so that each keeps its own card
+      const used = new Set([...decided, ...pendingCards(db, chatId).map((c) => c.a)].filter((x) => sameCake(x, a) && x.dueDate === a.dueDate).map((x) => x.copy ?? 1));
+      let copy = a.copy ?? 1; while (used.has(copy)) copy++;
+      a = { ...a, copy };
     }
     const id = Number(db.prepare(`INSERT INTO proposals(chat_id, kind, order_id, payload, anchor_message_id, fingerprint, another, quote_text, created_at, confidence)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(chatId, kind, orderId, payload, anchor, fp, another, a.quote.slice(0, 500), o.now, confidence).lastInsertRowid);
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(chatId, kind, orderId, JSON.stringify(pack(a)), anchor, fingerprint(a), another, a.quote.slice(0, 500), r.now, conf(a)).lastInsertRowid);
+    made.set(id, 'open');
     const ch = channelInfo(chat.channel).label;
     const title = kind === 'change' ? `${chat.title} хоче змінити замовлення` : kind === 'paid' ? `${chat.title} пише, що оплатив(ла)` : kind === 'maybe_existing' ? `Можливо, це вже замовлення: ${chat.title}` : `${chat.title} — ШІ знайшов домовленість`;
-    notify(db, { dedupe: `proposal:${id}`, kind: `proposal_${kind}`, title, body: `${a.cakeName} · ${ch}`, link: `/chats/${chatId}`, channel: chat.channel }, o.now);
-    return id;
+    const name = a.cakeName || (orderId ? mustOrder(db, orderId).cake_name : 'Торт');
+    notify(db, { dedupe: `proposal:${id}`, kind: `proposal_${kind}`, title, body: `${name} · ${ch}`, link: `/chats/${chatId}`, channel: chat.channel }, r.now);
   };
-  // which open order a change or payment refers to: the one the model named, else the latest
-  const linked = ctxOrders.find((x) => x.id === a.orderId) ?? ctxOrders[0];
-  if (!live) {
+  const firstOpen = () => [...made].find(([, status]) => status === 'open')?.[0] ?? null;
+
+  if (!r.live) {
     // History import never proposes new orders; future agreements are listed for manual confirmation (A17)
-    if (a.kind === 'new_order' && a.dueDate && isValidDate(a.dueDate) && daysBetween(today, a.dueDate) >= 0 && !linked) return insert('maybe_existing', null);
-    return null;
+    const future = r.entries.filter((a) => a.kind === 'new_order' && a.dueDate && daysBetween(r.today, a.dueDate) >= 0);
+    if (ctxOrders.length) return null;
+    const match = matchCards(future, cards, quoteOf);
+    for (const a of future) { const c = match.get(a); if (c) update(c.id, cards.find((x) => x.id === c.id)!.status, c.a, a, c.waiting); else insert('maybe_existing', null, a); }
+    return firstOpen();
   }
-  if (a.kind === 'paid') return linked ? insert('paid', linked.id) : null;
-  if (linked) {
-    const order = getOrder(db, linked.id)!;
-    const isSeparate = a.kind === 'new_order' && a.separateFromLinked && (a.cakeId !== order.cake_id || (a.dueDate !== null && a.dueDate !== order.due_date));
-    if (isSeparate) return insert('new', null, 1); // A15
+
+  // a payment: one card is enough, also when it is not clear for which order
+  const paid = r.entries.find((a) => a.kind === 'paid');
+  const paidFor = paid && (ctxOrders.find((x) => x.id === paid.orderId) ?? ctxOrders[0]);
+  if (paid && paidFor && !stale) insert('paid', paidFor.id, paid);
+  const paidCards = new Set(made.keys());
+
+  const orders = r.entries.filter((a) => a.kind !== 'paid');
+  const namedOrder = (a: AgreementT) => ctxOrders.find((x) => x.id === a.orderId);
+  // a change that names an order of the same cake belongs to that order, everything else may be about a waiting card
+  const match = matchCards(orders.filter((a) => !(a.kind === 'change' && namedOrder(a) && (!a.cakeId || a.cakeId === namedOrder(a)!.cake_id))), cards, quoteOf);
+  for (const a of orders) {
+    const c = match.get(a);
+    if (c) { update(c.id, cards.find((x) => x.id === c.id)!.status, c.a, a, c.waiting); continue; }
+    const named = a.cakeId !== null || a.cakeName !== '';
+    // «замість медовика наполеон» about a card that waits: it names no order, so it is a cake of its own
+    const toCard = a.kind === 'change' && named && a.orderId === null && cards.length > 0;
+    if (!ctxOrders.length) { if (a.kind === 'new_order' || toCard) insert('new', null, a); continue; }
+    const same = ctxOrders.filter((x) => sameCake(a, { cakeId: x.cake_id, cakeName: x.cake_name }));
+    const sameDay = same.find((x) => a.dueDate === null || x.due_date === a.dueDate);
+    // A15: another cake than every open order, or one more of the same (also for the same day: she can turn the card down, but cannot see a missing one)
+    const other = !same.length && named;
+    const isSeparate = a.kind === 'new_order' ? other || a.separateFromLinked || (a.copy ?? 1) > 1 : other && toCard;
+    if (isSeparate) { insert('new', null, a, 1); continue; }
+    if (stale) { unplaced.push(a); continue; } // the order just created from these very messages
+    const order = (a.kind === 'change' ? namedOrder(a) : undefined) ?? sameDay ?? same[0] ?? namedOrder(a) ?? ctxOrders[0];
     if (!isOpen(order.status)) {
       // A19: after close a change is not proposed, only noted on the order
-      if (a.kind === 'change' || a.kind === 'new_order') {
-        db.prepare('INSERT INTO order_events(order_id, at, kind, text) VALUES (?,?,?,?)').run(order.id, o.now, 'note', `клієнт просить зміну після закриття: «${a.quoteUk || a.quote}»`.slice(0, 600));
-      }
-      return null;
+      db.prepare('INSERT INTO order_events(order_id, at, kind, text) VALUES (?,?,?,?)').run(order.id, r.now, 'note', `клієнт просить зміну після закриття: «${a.quoteUk || a.quote}»`.slice(0, 600));
+      continue;
     }
-    return a.kind === 'change' || hasDiff(order, a) ? insert('change', order.id) : null; // A14
+    if (a.kind === 'change' || hasDiff(order, a)) insert('change', order.id, a); else unplaced.push(a); // A14
   }
-  return a.kind === 'new_order' ? insert('new', null) : null;
+
+  // Cards read from the same, still free messages that this reading no longer has: replaced, but only by something.
+  if ([...made.keys()].some((id) => !paidCards.has(id))) {
+    for (const p of db.prepare("SELECT * FROM proposals WHERE chat_id = ? AND status = 'open' AND kind IN ('new','maybe_existing','change')").all(chatId) as Proposal[]) {
+      if (made.has(p.id)) continue;
+      const old = JSON.parse(p.payload) as StoredAgreement;
+      const src = old.src ?? { msgs: p.anchor_message_id ? [p.anchor_message_id] : [], quoteMsg: null };
+      if (p.kind !== 'change' && unplaced.some((e) => aboutSameCake(e, old))) continue;
+      // the AI must have seen what the card came from: its sentence, or, when that was not found, every message
+      const visible = src.quoteMsg ? winIds.has(src.quoteMsg) : src.msgs.length > 0 && src.msgs.every((m) => winIds.has(m));
+      if (visible && !taken(db, src.msgs)) db.prepare("UPDATE proposals SET status = 'dismissed', decided_at = ? WHERE id = ?").run(r.now, p.id);
+    }
+  }
+  return firstOpen();
 }
 
 /** Daily safety net (spec §5): chats the gate turned down get the normal OpenAI check once. */
@@ -191,18 +280,31 @@ function hasDiff(o: NonNullable<ReturnType<typeof getOrder>>, a: AgreementT): bo
     || (a.decorEur !== null && Math.round(a.decorEur * 100) !== o.decor_cents);
 }
 
-/** Pre-filled modal values from a proposal. */
-export function proposalInput(db: DB, p: Proposal): OrderInput & { cakeName: string } {
-  const a = JSON.parse(p.payload) as AgreementT;
+/** Pre-filled modal values from a proposal. `timeAgreed` = false: the chat has no time, 12:00 is only a start. */
+export function proposalInput(db: DB, p: Proposal): OrderInput & { cakeName: string; timeAgreed: boolean; /** named in the chat, but not clearly agreed: shown, never applied by itself */ doubtPriceCents: number | null } {
+  const a = JSON.parse(p.payload) as StoredAgreement;
   const cake = a.cakeId ? getCake(db, a.cakeId) : undefined;
+  const timeAgreed = !!a.dueTime && isValidTime(a.dueTime);
+  const agreed = a.agreedPriceEur ? Math.round(a.agreedPriceEur * 100) : null;
   return {
-    cakeId: cake && !cake.archived ? cake.id : 0, cakeName: a.cakeName,
+    cakeId: cake && !cake.archived ? cake.id : 0, cakeName: cake?.name ?? a.cakeName,
     weightG: a.weightKg ? Math.round(a.weightKg * 1000) : null, qty: a.qty,
+    unitPriceCents: agreed !== null && agreed !== cake?.price_cents && !a.priceCheck ? agreed : null,
+    doubtPriceCents: agreed !== null && agreed !== cake?.price_cents && a.priceCheck ? agreed : null,
     packagingLabel: a.packagingLabel, packagingCents: a.packagingEur ? Math.round(a.packagingEur * 100) : 0,
     decorLabel: a.decorLabel, decorCents: a.decorEur ? Math.round(a.decorEur * 100) : 0,
-    dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : '', dueTime: a.dueTime && isValidTime(a.dueTime) ? a.dueTime : '12:00',
-    recipient: a.recipient, chatId: p.chat_id,
+    dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : '', dueTime: timeAgreed ? a.dueTime! : '12:00', timeAgreed,
+    recipient: a.recipient, chatId: p.chat_id, notes: a.wishes ? `Побажання: ${a.wishes}` : '',
   };
+}
+
+/** What a card says: «Медовик · 1,5 кг» and the client's wish. */
+export function proposalFacts(db: DB, p: Proposal): { what: string; wishes: string; dueDate: string | null } {
+  const a = JSON.parse(p.payload) as AgreementT;
+  const cake = a.cakeId ? getCake(db, a.cakeId) : undefined;
+  const name = cake?.name ?? (a.cakeName || (p.order_id ? getOrder(db, p.order_id)?.cake_name : '') || 'Торт');
+  const amount = a.weightKg && cake?.unit !== 'piece' ? `${String(a.weightKg).replace('.', ',')} кг` : a.qty && cake?.unit === 'piece' ? `${a.qty} шт` : '';
+  return { what: amount ? `${name} · ${amount}` : name, wishes: a.wishes ?? '', dueDate: a.dueDate };
 }
 
 export function getProposal(db: DB, id: number): Proposal | undefined { return db.prepare('SELECT * FROM proposals WHERE id = ?').get(id) as Proposal | undefined; }
@@ -217,7 +319,8 @@ export function confirmProposal(db: DB, id: number, input: OrderInput, ctx: Ctx 
       if (ord) return { orderId: ord.id, existed: true, loadWarning: null };
     }
     if (p.kind !== 'new' && p.kind !== 'maybe_existing') throw new DomainError('wrong_kind', 'Це не пропозиція нового замовлення', 409);
-    if (p.status === 'rejected' || p.status === 'dismissed') throw new DomainError('proposal_closed', 'Пропозицію вже відхилено', 409);
+    if (p.status === 'dismissed') throw new DomainError('proposal_closed', 'ШІ уточнив цю домовленість — правильна картка в чаті й на «Сьогодні»', 409);
+    if (p.status === 'rejected') throw new DomainError('proposal_closed', 'Пропозицію вже відхилено', 409);
     const r = createOrder(db, { ...input, chatId: p.chat_id }, { ...ctx, source: 'ai', proposalId: id, linkUpTo: p.anchor_message_id ?? undefined });
     db.prepare("UPDATE proposals SET status = 'accepted', decided_at = ?, order_id = ? WHERE id = ?").run(ctx.now, r.id, id);
     return { orderId: r.id, existed: r.existed, loadWarning: r.loadWarning };
@@ -268,7 +371,7 @@ export function acceptPaid(db: DB, id: number, now: number): number {
 }
 
 export function openProposals(db: DB, chatId?: number): Proposal[] {
-  return db.prepare(`SELECT * FROM proposals WHERE status = 'open' ${chatId ? 'AND chat_id = ?' : ''} ORDER BY created_at DESC`).all(...(chatId ? [chatId] : [])) as Proposal[];
+  return db.prepare(`SELECT * FROM proposals WHERE status = 'open' ${chatId ? 'AND chat_id = ?' : ''} ORDER BY created_at DESC, id`).all(...(chatId ? [chatId] : [])) as Proposal[];
 }
 
 /** «Обʼєднати з #N» on a new-order proposal: only a hint, the owner decides (spec 2026-12-11). */
