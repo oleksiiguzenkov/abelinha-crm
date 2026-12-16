@@ -264,6 +264,108 @@
     }
   });
 
+  // «Сфотографувати» (photoShot() in ui.ts): the shot is made smaller here, sent by itself and kept for «Спробувати ще раз».
+  // new = a product form comes back filled; tag = a price tag fills this form's empty fields; own = the product's photo.
+  const SHOT_SIDE = 2048; const SHOT_WAIT = 120_000;
+  /** At most 2048 px, JPEG. A picture this browser cannot open goes as it is: the server opens it. */
+  const shrink = async (f) => {
+    const url = URL.createObjectURL(f);
+    try {
+      const img = new Image(); img.src = url;
+      await Promise.race([img.decode(), new Promise((_ok, no) => { setTimeout(() => no(new Error('slow')), 10_000); })]);
+      const k = Math.min(1, SHOT_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      if (k === 1 && f.size < 1_500_000 && /^image\/(jpeg|png|webp)$/.test(f.type)) return f;
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((ok) => { c.toBlob((b) => ok(b || f), 'image/jpeg', .85); });
+    } catch { return f; } finally { URL.revokeObjectURL(url); }
+  };
+  const FORM_FIELDS = ['name', 'unit', 'pack', 'price', 'store'];
+  $$('[data-shot]').forEach((z) => {
+    const kind = z.dataset.shot; const inp = $('input[type=file]', z); const img = $('[data-shot-img]', z);
+    const status = $('[data-shot-status]', z); const err = $('[data-shot-err]', z); const retry = $('[data-shot-retry]', z);
+    const pack = kind === 'own' ? null : $('main [name=pack]'); const form = pack && pack.form;
+    const field = (n) => form.elements.namedItem(n);
+    let busy = false; let shot = null; let shown = '';
+    const price = kind === 'tag' && field('price');
+    // the price tag is offered only while there is no new price
+    const offer = () => { if (price) z.classList.toggle('have', !!price.value.trim() && !(field('product') && price.value === servedState(price))); };
+    if (price) { price.addEventListener('input', offer); offer(); }
+    const fail = (text, again, login) => {
+      err.setAttribute('role', 'alert'); err.textContent = text; status.textContent = ''; retry.hidden = !again; z.classList.toggle('unsent', again);
+      if (login) { const a = document.createElement('a'); a.href = '/login'; a.textContent = 'Увійти'; err.append(' ', a); }
+    };
+    const hold = (on) => { busy = on; z.classList.toggle('busy', on); z.setAttribute('aria-busy', String(on)); if (kind === 'new' && form) form.inert = on; };
+    const clear = () => { if (shown) URL.revokeObjectURL(shown); shown = ''; img.hidden = true; img.removeAttribute('src'); shot = null; z.classList.remove('on', 'unsent'); status.textContent = ''; };
+    const go = (url) => {
+      const u = new URL(url, location.href); leaving = true;
+      const same = u.pathname + u.search === location.pathname + location.search;
+      location.assign(u.href); if (same) location.reload();
+    };
+    const filled = (d, before) => {
+      const moved = ['unit', 'pack', 'price'].some((n) => field(n).value !== before[n]);
+      if (moved && d.priced) { status.textContent = 'Поки читався цінник, ви змінили форму, тому ціну не вписано. Сфотографуйте ще раз або впишіть її самі.'; return; }
+      for (const [n, v] of Object.entries(d.fill || {})) {
+        const el = field(n); if (!el || (n in before && el.value !== before[n])) continue;
+        el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      status.textContent = d.say;
+    };
+    const saved = (d) => {
+      // unsaved changes in the form beside stay: the photo is put in place without a reload
+      const other = $$(CONTROLS).some((el) => !z.contains(el) && el.form && el.form.method === 'post' && !el.closest('dialog') && stateOf(el) !== servedState(el));
+      if (!other || !d.photo) { go(d.url); return; }
+      const old = $('#photo .prodphoto .thumb'); const now = document.createElement('img');
+      now.className = 'thumb prod lg'; now.alt = ''; now.width = 56; now.height = 56; now.dataset.zoom = valueOf('name'); now.src = d.photo;
+      if (old) old.replaceWith(now);
+      const st = $('[data-photo-state]'); if (st) st.textContent = 'Своє фото';
+      clear(); status.textContent = 'Фото збережено. Зміни у формі ще не збережено.';
+    };
+    const valueOf = (n) => { const el = $(`main [name=${n}]`); return el ? el.value : ''; };
+    const send = async () => {
+      if (busy || !shot) return;
+      hold(true); err.textContent = ''; retry.hidden = true; z.classList.add('on'); z.classList.remove('unsent'); status.textContent = z.dataset.busyText;
+      const fd = new FormData(); const before = {};
+      if (form) {
+        // the whole form goes along: the server knows which values came from a photo and keeps the ones she typed
+        for (const n of FORM_FIELDS) before[n] = field(n).value;
+        for (const n of [...FORM_FIELDS, 'product', 'web_pick', 'web_pt']) { const el = field(n); if (el) fd.append(n, el.value); }
+      }
+      const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), SHOT_WAIT);
+      let stay = true;
+      try {
+        shot.small = shot.small || await shrink(shot.file);
+        fd.append(inp.name, shot.small, 'photo'); // last: the server reads the fields that come before the file
+        const r = await fetch(z.dataset.url, { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json' }, body: fd, signal: ctl.signal });
+        const d = await r.json().catch(() => null);
+        if (r.ok && d) {
+          if (kind === 'new') { stay = false; go(d.url); }
+          else if (kind === 'tag') { filled(d, before); shot = null; offer(); }
+          else saved(d);
+        } else if (r.status === 401) fail('Вхід закінчився. Увійдіть і сфотографуйте ще раз.', false, true);
+        else if (r.status >= 400 && r.status < 500 && r.status !== 429 && d) fail(d.error, false);
+        else fail('Не вдалося надіслати. Знімок збережено тут — спробуйте ще раз.', true);
+      } catch { fail(navigator.onLine ? 'Не вдалося надіслати. Знімок збережено тут — спробуйте ще раз.' : 'Немає інтернету. Знімок збережено тут — спробуйте, коли зʼявиться звʼязок.', true); }
+      clearTimeout(timer);
+      if (stay) hold(false);
+    };
+    const take = (f) => {
+      if (busy || !f) return;
+      clear(); shot = { file: f };
+      shown = URL.createObjectURL(f); img.onload = () => { img.hidden = false; }; img.onerror = () => { img.hidden = true; }; img.src = shown;
+      send();
+    };
+    inp.addEventListener('click', (e) => { if (busy) e.preventDefault(); });
+    inp.addEventListener('change', (e) => { e.stopPropagation(); const f = inp.files && inp.files[0]; if (f) { inp.value = ''; take(f); } });
+    retry.addEventListener('click', send);
+    $$('label[data-capture]', z).forEach((l) => l.addEventListener('click', () => { const c = l.getAttribute('data-capture'); if (c) inp.setAttribute('capture', c); else inp.removeAttribute('capture'); }));
+    ['dragenter', 'dragover'].forEach((t) => z.addEventListener(t, (e) => { e.preventDefault(); z.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((t) => z.addEventListener(t, () => z.classList.remove('over')));
+    z.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer) take(e.dataTransfer.files[0]); });
+    addEventListener('pageshow', (e) => { if (e.persisted) { hold(false); clear(); } });
+  });
+
   // Order form: the price block recalculates live on the server (debounced POST, the older request aborted);
   // the weight / quantity field follows the chosen cake's unit. Without JS the server renders both on submit.
   const qf = $('form[data-quote-url]');
@@ -1145,6 +1247,7 @@
   const keepReason = () => {
     if ($('[data-action="record"][aria-pressed="true"], [data-web-mic][aria-pressed="true"]')) return 'триває запис голосу';
     if (leaving || sending) return 'дані ще надсилаються';
+    if ($('[data-shot].unsent')) return 'знімок ще не надіслано';
     if (document.body.hasAttribute('data-posted')) return 'тут відповідь на надіслану форму, оновлення її зітре';
     if (changed()) return 'є незбережені зміни — спершу збережіть або надішліть їх';
     if (!navigator.onLine) return 'немає інтернету';

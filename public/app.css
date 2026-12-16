@@ -1055,3 +1055,26 @@ main a.video-link { display: inline-flex; align-items: center; gap: 6px; min-hei
 ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .vid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; align-items: center; }
 .vid .err { grid-column: 1 / -1; }
+
+/* «Сфотографувати» (photoShot() in ui.ts, app.js sends the shot by itself) */
+.shot { position: relative; border-radius: var(--r-control); }
+.shot.over { outline: 2px dashed var(--honey); outline-offset: 4px; }
+.shot-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.shot:has(input:focus-visible) .shot-pick label:first-child { outline: 3px solid var(--honey); outline-offset: 2px; }
+.shot.busy .shot-pick label { opacity: .5; cursor: progress; }
+.shot.have .shot-pick { display: none; }
+.shot-work { display: flex; align-items: center; gap: 12px; }
+.shot-work img { width: 88px; height: 88px; flex: none; object-fit: contain; background: #fff; border: 1px solid var(--line-soft); border-radius: 14px; }
+.shot-work p { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.shot .err { display: block; } .shot .err:empty { display: none; }
+:is(.shot.on .shot-work, .shot [data-shot-retry], .shot .err) { margin-top: 10px; }
+.shot.busy .shot-work p::before { content: ''; display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .shot.busy .shot-work p::before { animation-duration: 2.4s; } }
+@media (max-width: 480px) { .shot-pick label { flex: 1 1 auto; } }
+@media (scripting: none) {
+  .shot .shot-pick, .shot.js-only { display: none; }
+  .shot input.vh { position: static !important; width: 100% !important; height: auto !important; min-height: 44px; clip-path: none; opacity: 1; overflow: visible; }
+}
+.shot-top { gap: 10px; }
+.shot-match { font: 600 20px/1.3 var(--serif); }
+label.shot-own { flex-wrap: nowrap; } .shot-own input { flex: none; }

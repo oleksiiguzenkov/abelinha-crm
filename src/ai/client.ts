@@ -40,6 +40,26 @@ export const WebProductOut = z.object({
   priceEur: z.number().nullable(), store: z.string(), productUrl: z.string(), imageUrl: z.string(), photoPages: z.array(z.string()), note: z.string(),
 });
 export type WebProductT = z.infer<typeof WebProductOut>;
+/** What a shop snapshot shows (owner 2026-12-16). Prices come apart by what they mean, so the server, not the model, decides
+ *  which one may go into the form (src/domain/photoProduct.ts). null / "" = not readable. */
+export const ProductPhotoOut = z.object({
+  kind: z.enum(['product', 'price_tag', 'receipt', 'other']), several: z.boolean(),
+  nameUk: z.string(), namePt: z.string(), unit: z.enum(['g', 'ml', 'pcs']).nullable(), packQty: z.number().nullable(), soldLoose: z.boolean(),
+  packPriceEur: z.number().nullable(), unitPriceEur: z.number().nullable(),
+  conditionalPriceEur: z.number().nullable(), condition: z.enum(['none', 'card', 'quantity']),
+  store: z.string(), productId: z.number().int().nullable(),
+});
+export type ProductPhotoT = z.infer<typeof ProductPhotoOut>;
+export interface ProductPhotoInput {
+  /** the pack (first shot) or its price tag (second shot) */
+  look: 'pack' | 'tag';
+  products: { id: number; name: string; pt: string }[];
+  /** second shot: the product whose tag is wanted */
+  want?: string;
+  /** how far the stored picture must be turned clockwise to be upright */
+  turn?: 0 | 90 | 180 | 270;
+  signal?: AbortSignal;
+}
 
 export const ReceiptOut = z.object({
   store: z.string(),
@@ -84,6 +104,8 @@ export interface AiClient {
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
   /** The owner's description (typed or dictated) → one product from a Portuguese online shop, with the web search tool. */
   webProduct(query: string): Promise<WebProductT>;
+  /** One shop snapshot (a pack, a shelf, a price tag) → what is readable on it. */
+  productPhoto(image: Buffer, mime: string, i: ProductPhotoInput): Promise<ProductPhotoT>;
 }
 
 
@@ -155,6 +177,17 @@ export class FakeAi implements AiClient {
     if (!/callebaut|шоколад/i.test(query)) return { found: false, nameUk: '', namePt: '', unit: 'g', packQty: null, priceEur: null, store: '', productUrl: '', imageUrl: '', photoPages: [], note: 'Не знайдено' };
     return { found: true, nameUk: 'Білий шоколад Callebaut W2', namePt: 'Chocolate Branco Callebaut W2 2,5kg', unit: 'g', packQty: 2500, priceEur: 51.95, store: 'Partyval',
       productUrl: 'https://shop.example.pt/w2', imageUrl: 'https://shop.example.pt/w2.png', photoPages: ['https://brand.example.com/w2'], note: 'Партія 2,5 кг, у наявності' };
+  }
+  /** the next answers, oldest first ('fail' = an error, 'hang' = no answer until the time limit); none left = a pack of butter with its price */
+  photos: (Partial<ProductPhotoT> | 'fail' | 'hang')[] = [];
+  photoInputs: { image: Buffer; mime: string; i: ProductPhotoInput }[] = [];
+  async productPhoto(image: Buffer, mime: string, i: ProductPhotoInput): Promise<ProductPhotoT> {
+    this.use('photo', i.look); this.photoInputs.push({ image, mime, i });
+    const next = this.photos.shift() ?? {};
+    if (next === 'fail') throw new Error('fake_ai_failed');
+    if (next === 'hang') return new Promise((_ok, no) => { i.signal?.addEventListener('abort', () => no(new Error('fake_ai_timeout'))); });
+    return { kind: 'product', several: false, nameUk: 'Масло вершкове Mimosa', namePt: 'Mimosa Manteiga com Sal 250g', unit: 'g', packQty: 250, soldLoose: false,
+      packPriceEur: 2.59, unitPriceEur: 10.36, conditionalPriceEur: null, condition: 'none', store: 'Continente', productId: null, ...next };
   }
   async translateIn(text: string): Promise<TranslateInT> {
     this.use('translate', text);

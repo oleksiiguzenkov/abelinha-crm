@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DB } from './db/index.ts';
-import type { AiClient } from './ai/client.ts';
+import { FakeAi, type AiClient } from './ai/client.ts';
 import type { JevClient } from './ai/jev.ts';
 import { setAdapter } from './channels/registry.ts';
 import { fakeAdapters } from './channels/adapters.ts';
@@ -55,6 +55,8 @@ export async function setupFakes(db: DB, dataDir: string, now: () => number): Pr
 export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string, lidlPlus?: FakeLidlState, jev?: JevClient | null): void {
   // the fake Lidl Plus server's lists, for the browser test to read back what was sent
   app.get('/__test/lidl-plus', async (_req, reply) => reply.send({ lists: lidlPlus?.lists ?? [] }));
+  // what the fake AI answers to the next snapshot: part of ProductPhotoT, 'fail' or 'hang'
+  app.post('/__test/photo', async (req, reply) => { if (ai instanceof FakeAi) ai.photos.push((req.body as { next: FakeAi['photos'][number] }).next); return reply.send({ ok: true }); });
   app.post('/__test/ingest', async (req, reply) => {
     const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });

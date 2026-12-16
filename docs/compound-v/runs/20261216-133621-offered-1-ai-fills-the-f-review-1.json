@@ -1,0 +1,54 @@
+{
+  "snapshot": "ca6d77832edbd3defe6a24f13457192f08bc3ca1",
+  "summary": "No-ship until F1 is fixed. The request itself is met: one shot opens a filled form, nothing is written before saving, and the unit tests (exit 0), 25 laptop browser tests and 1 iPhone WebKit test pass. However, a second shot silently overwrites the name, pack and price she typed before the first one. A large HEIC the browser could not shrink is also lost on save. Real OpenAI reading was not exercised (fake AI only).",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: the change adds no secret, config value or start-up code",
+    "6 skipped: login, logout and sessions are not touched by the change",
+    "7 skipped: no client personal data or erasure promise is added; only checked that waiting snapshot files are mode 600, and that the 24 h clean-up, backup exclusion and metadata tests pass",
+    "8",
+    "9 skipped: the application has one account and no roles; only checked that the new POST routes refuse a request without a session or from another origin"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "«Сфотографувати ще раз» silently replaces the name, pack and price she typed before the first shot",
+      "evidence": "public/app.js:302: typed() sends only fields that differ from the served state. After the first shot her typed values are the served values of /prices/new?shot=..., so the second shot omits them and the new reading overwrites them. Seen in Chromium: typed «Моя назва» / 250 / 1,11; first shot failed at the AI (also tried with a blank reading), and the form kept her values; after the retake the form held the AI's name / 500 / 4,99 under «Перевірте й натисніть «Зберегти»», with no word that her values were replaced. This breaks A35 (typed values survive a shot taken afterwards) and the spec Intent (typing everything again after an error is a failure). A retake is the natural step after a failed read: the page says «Сфотографуйте ближче». The test e2e/photo-product.spec.ts › typed values survive asserts the loss: price 1,11 typed by her is expected to become 4,99.",
+      "reproduce": "cd /tmp/tmp.EhuFjKPIyq/tree && bash scripts/n22.sh npx playwright test -c .review-probes/pw.config.ts --reporter=line",
+      "file": "public/app.js",
+      "line_start": 302,
+      "line_end": 302,
+      "confidence": 0.95,
+      "recommendation": "Carry the typed values across shots: mark fields that came from Shot.typed on the rendered form (for example a data-typed attribute) and have typed() include them as well as changed fields. Correct the e2e expectation so the typed 1,11 and «Моя назва» survive the second shot."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A HEIC under 8 MB whose converted JPEG is over 8 MB is accepted as a snapshot, then lost on save",
+      "evidence": "src/web/routes/catalog.ts:624-628: takeShot passes the already converted snapshot to saveOwnPhoto, which runs preparePhoto again and applies the 8 MB upload limit to the JPEG the server itself made. Seen with a generated 48 MP HEIC of 5 619 459 bytes: the shot was accepted, the waiting JPEG was 12 277 149 bytes, and saving gave t=added_no_photo with photo_source null. The same file uploaded on the product card is stored (303, own). It only affects originals the browser could not shrink, which spec call 9 says must work. The page does say the photo was not kept.",
+      "reproduce": "cd /tmp/tmp.EhuFjKPIyq/tree && convert -size 8000x6000 xc:gray50 -seed 7 -attenuate 0.45 +noise Gaussian -depth 8 -quality 35 .review-probes/b35.heic && bash scripts/n22.sh node --import tsx .review-probes/p2.ts .review-probes/b35.heic",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 624,
+      "line_end": 628,
+      "confidence": 0.9,
+      "recommendation": "Store the waiting snapshot without preparing it again: split saveOwnPhoto so takeShot writes the already prepared bytes, and keep the 8 MB check for uploads only. Add a test with a waiting JPEG over 8 MB."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "A single-piece item whose tag shows the same price per piece loses its price, with a false «Ціни не сходяться» message",
+      "evidence": "src/domain/photoProduct.ts:43-47: equal pack and unit prices are excused only for a 1000 g/ml pack, not for unit pcs. readingFrom with unit pcs, packQty 1, packPriceEur 0.99, unitPriceEur 0.99 gives priceCents null and doubt true. The prompt asks the model for per-kg/per-litre prices only, so whether a real model sends a per-piece price is an inference; the project's own test pack_price_not_unit_price does assume one (12 pcs, 0.23).",
+      "reproduce": "cd /tmp/tmp.EhuFjKPIyq/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts | grep '1 piece'",
+      "file": "src/domain/photoProduct.ts",
+      "line_start": 43,
+      "line_end": 47,
+      "confidence": 0.6,
+      "recommendation": "Apply the equal-price check only when the unit is not pcs, or also excuse pcs with pack 1."
+    }
+  ]
+}

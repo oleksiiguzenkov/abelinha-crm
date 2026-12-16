@@ -9,6 +9,7 @@ import { ensurePrivateDir } from '../db/index.ts';
 import { localDate, localTime, zonedToUtc, addDays, addMonths, pad } from '../lib/time.ts';
 import { encryptBuf, decryptRaw } from '../lib/crypto.ts';
 import { log } from '../lib/log.ts';
+import { dropAbandoned } from '../domain/photoProduct.ts';
 
 function monthsAgo(now: number, n: number): number {
   const d = localDate(now);
@@ -31,7 +32,8 @@ export function retention(db: DB, mediaDir: string, now: number): { messages: nu
   db.prepare("DELETE FROM outbox WHERE status IN ('sent','failed') AND created_at < ?").run(now - 30 * 86400_000);
   db.prepare('DELETE FROM notifications WHERE created_at < ? AND read_at IS NOT NULL').run(now - 90 * 86400_000);
   db.prepare('DELETE FROM sessions WHERE revoked_at IS NOT NULL OR last_seen_at < ?').run(now - 31 * 86400_000);
-  log('retention', { count: old.length + ai });
+  const shots = dropAbandoned(mediaDir, now);
+  log('retention', { count: old.length + ai + shots });
   return { messages: old.length, aiUsage: ai };
 }
 
@@ -69,7 +71,7 @@ export async function createBackup(db: DB, dataDir: string, key: Buffer, now: nu
   const files = [{ name: 'db.sqlite', data: fs.readFileSync(tmp) }];
   fs.rmSync(tmp, { force: true });
   const media = path.join(dataDir, 'media');
-  // lidl-cache: the «Новий продукт» search pictures, refetched on demand — never in a backup (review 092430 F1)
+  // lidl-cache: the «Новий продукт» search pictures, refetched on demand, and snapshots waiting for their form — never in a backup (review 092430 F1)
   for (const f of walk(media).filter((x) => !x.startsWith('lidl-cache'))) files.push({ name: `media/${f}`, data: fs.readFileSync(path.join(media, f)) });
   const out = path.join(dir, backupName(localDate(now)));
   fs.writeFileSync(out, encryptBuf(pack(files), key), { mode: 0o600 });

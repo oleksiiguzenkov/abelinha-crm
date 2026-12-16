@@ -1,0 +1,10 @@
+{
+  "snapshot": "135732fdb84cc9a3e14b1e4536dc58dbf362aa51",
+  "summary": "Ship. F1, F2 and F3 no longer reproduce, each has a regression test in the tree, and one probe next to each showed no regression. tests/photoProduct.test.ts and the 25 photo e2e tests pass; the rest of the suite was not run in this round.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3"
+  ],
+  "findings": []
+}

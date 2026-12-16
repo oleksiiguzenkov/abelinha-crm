@@ -128,6 +128,21 @@ export function fileDrop(o: { id: string; name: string; accept: string; title: s
 ${err ? html`<span class="err" id="e-${o.field ?? o.name}">${err.message}</span>` : ''}</div>`;
 }
 
+/** «Сфотографувати»: one tap opens the rear camera, the second, quiet action takes a picture from the gallery. app.js sends the
+ *  shot by itself (made smaller first), shows it with a status line and keeps it for «Спробувати ще раз»; without JS it is a
+ *  file field with a button. `own` = a photo for this product, `new` = read it into a form, `tag` = a price tag, which lives
+ *  inside the product form (a block, not a form of its own: the page gives its no-JS button). */
+export function photoShot(o: { id: string; kind: 'new' | 'own' | 'tag'; action: string; name: string; camera: string; gallery?: string; busy: string; primary?: boolean; errors?: FieldErr[]; /** the product form has its own no-JS file field, so what is typed there goes along */ jsOnly?: boolean }): Raw {
+  const err = o.errors?.find((e) => e.field === o.name);
+  const inner = html`<input class="vh" id="${o.id}" type="file" name="${o.name}" accept="image/*" capture="environment" aria-label="${o.camera}" aria-describedby="e-${o.name}" ${err ? raw('aria-invalid="true"') : ''}>
+<div class="shot-pick"><label class="btn ${o.primary ? 'primary' : ''}" for="${o.id}" data-capture="environment">${icon('camera', 20)} ${o.camera}</label><label class="btn ghost" for="${o.id}" data-capture="">${o.gallery ?? 'Обрати з галереї'}</label></div>
+<div class="shot-work"><img data-shot-img alt="Ваш знімок" hidden><p data-shot-status aria-live="polite"></p></div>
+<span class="err" id="e-${o.name}" data-shot-err>${err?.message ?? ''}</span><button type="button" class="btn primary" data-action="shot-retry" data-shot-retry hidden>Спробувати ще раз</button>`;
+  const attrs = html`class="shot${o.jsOnly ? ' js-only' : ''}" id="f-${o.name}" data-shot="${o.kind}" data-url="${o.action}" data-busy-text="${o.busy}"`;
+  return o.kind === 'tag' ? html`<div ${attrs}>${inner}</div>`
+    : html`<form ${attrs} method="post" action="${o.action}" enctype="multipart/form-data">${inner}${o.jsOnly ? '' : html`<noscript>${button('Надіслати фото')}</noscript>`}</form>`;
+}
+
 /** How to put the CRM on an iPhone's Home Screen, in the words of Apple's Ukrainian interface. One text for the card on «Сьогодні» and for «Налаштування». */
 export function installSteps(): Raw {
   return html`<ol class="isteps"><li>У Safari торкніть ${icon('upload', 18)} «Поширити». Якщо цієї кнопки не видно, спершу торкніть «Меню сторінки» поруч з адресою.</li>

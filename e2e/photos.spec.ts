@@ -43,10 +43,8 @@ test('find, wrong item, no photo, own photo', async ({ page }) => {
 
   // a wrong file is refused with a field error, then her own photo wins over lidl.pt
   await page.locator('#pf').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
-  await page.getByRole('button', { name: 'Завантажити фото' }).click();
   await expect(page.locator('#e-photo')).toContainText('Підходять фото JPG, PNG або WebP');
   await page.locator('#pf').setInputFiles({ name: 'own.png', mimeType: 'image/png', buffer: PNG });
-  await page.getByRole('button', { name: 'Завантажити фото' }).click();
   await expect(page.locator('#photo')).toContainText('Своє фото');
   const own = await page.locator('#photo img.thumb.prod').getAttribute('src');
   await page.locator('#photo').getByRole('button', { name: 'Знайти фото', exact: true }).click();
@@ -59,7 +57,6 @@ test('heic photo from an iPhone', async ({ page }) => {
   const heic = fs.readFileSync('tests/fixtures/heic/small.heic');
   await newProduct(page, 'Natas iPhone', 'Continente');
   await page.locator('#pf').setInputFiles({ name: 'IMG_0001.HEIC', mimeType: 'image/heic', buffer: heic });
-  await page.getByRole('button', { name: 'Завантажити фото' }).click();
   await expect(page.locator('#photo')).toContainText('Своє фото');
   const img = page.locator('#photo img.thumb.prod');
   await expect(img).toHaveAttribute('src', /^\/media\/products\/.+\.jpg$/);
@@ -123,7 +120,7 @@ test('photo zoom: hover peek and lightbox without leaving the list', async ({ pa
   await page.getByLabel('Магазин').fill('Lidl');
   await page.locator('form button[type=submit]').last().click();
   await page.setInputFiles('#photo input[type=file]', { name: 'p.png', mimeType: 'image/png', buffer: PNG });
-  await page.locator('#photo form[action$="/photo/upload"] button[type=submit]').click();
+  await expect(page.locator('#photo')).toContainText('Своє фото');
   await page.goto('/prices?q=' + encodeURIComponent('Кориця зум'));
   const img = page.locator('a.row img[data-zoom]').first();
   await img.hover();

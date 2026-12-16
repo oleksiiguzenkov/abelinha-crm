@@ -13,6 +13,7 @@ import { localDate } from '../lib/time.ts';
 import { LidlSite, LidlSiteError, rankCandidates, searchQuery, sniffImage, type LidlCandidate } from '../integrations/lidlSite.ts';
 import { log } from '../lib/log.ts';
 import { isHeic, heicToJpeg } from '../lib/heic.ts';
+import { stripMetadata } from '../lib/imageMeta.ts';
 
 export const NEGATIVE_CACHE_MS = 7 * 86400_000;
 export const PAUSE_MS = 6 * 3600_000;
@@ -226,9 +227,10 @@ export function deleteProductWithPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id
   if (p) removePhotoFile(d.mediaDir, p.photo_url);
 }
 
-/** The owner's own photo (JPG/PNG/WebP, ≤ 8 MB): always the shown photo. */
-export async function saveOwnPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id: number, upload: Buffer): Promise<void> {
-  mustProduct(d.db, id);
+export interface PreparedPhoto { bytes: Buffer; ext: 'png' | 'jpg' | 'webp'; orientation: number }
+/** The one gate for every photo of her own (product card, shop snapshot, web find): size, HEIC → JPEG, type by content,
+ *  and no place, camera or time data left in the file. */
+export async function preparePhoto(upload: Buffer): Promise<PreparedPhoto> {
   if (!upload.length) throw new DomainError('photo', 'Оберіть фото', 400, 'photo');
   if (upload.length > MAX_OWN_BYTES) throw new DomainError('photo', 'Фото завелике — до 8 МБ', 413, 'photo');
   let bytes = upload;
@@ -239,6 +241,18 @@ export async function saveOwnPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id: nu
   }
   const ext = sniffImage(bytes);
   if (!ext) throw new DomainError('photo', 'Підходять фото JPG, PNG або WebP, а також HEIC з iPhone', 415, 'photo');
+  try { return { ext, ...stripMetadata(bytes) }; }
+  catch { throw new DomainError('photo_broken', 'Фото пошкоджене — зробіть його ще раз або оберіть інше', 400, 'photo'); }
+}
+
+/** The owner's own photo: always the shown photo. */
+export async function saveOwnPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id: number, upload: Buffer): Promise<void> {
+  mustProduct(d.db, id);
+  storeOwnPhoto(d, id, await preparePhoto(upload));
+}
+/** A photo that went through preparePhoto already (a waiting snapshot). No size limit: that one is for uploads, and the JPEG
+ *  the server makes from a HEIC can be larger than the file she sent. */
+export function storeOwnPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id: number, { bytes, ext }: Pick<PreparedPhoto, 'bytes' | 'ext'>): void {
   const p = mustProduct(d.db, id);
   const file = writePhoto(d.mediaDir, id, bytes, ext);
   d.db.prepare("UPDATE products SET photo_url = ?, photo_source = 'own', photo_off = 0 WHERE id = ?").run(file, id);
