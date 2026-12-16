@@ -28,6 +28,8 @@ export interface Web {
   lidlLog: FixtureLog; mediaDir: string;
   /** the fake Lidl Plus shopping-list server the app talks to */
   lidlPlus: FakeLidlState;
+  /** every page and picture asked from the fake web shop */
+  shopUrls: string[];
   /** the fake Jev server, when the app was built with a Jev key (`web({ jev: true })`) */
   jev: FakeJevState | null;
   get(url: string): Promise<{ status: number; body: string; headers: Record<string, unknown> }>;
@@ -40,7 +42,7 @@ function enc(form: Record<string, string | number | string[]>): string {
   return p.toString();
 }
 
-export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch; jev?: boolean; photoLimitMs?: number } = {}): Promise<Web> {
+export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch; jev?: boolean; photoLimitMs?: number; webLimitMs?: number; webHoldMs?: number } = {}): Promise<Web> {
   const db = freshDb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abw-'));
   const now = () => o.now ?? NOW;
@@ -56,10 +58,10 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
   const fj = o.jev ? fakeJev() : null;
   const jev = fj ? new JevHttp(db, fj.state.key, now, fj.fetch) : null;
   const app = await buildApp({ db, cfg, ai, jev, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
-    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} }, web: webShop, photoLimitMs: o.photoLimitMs });
+    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} }, web: webShop, photoLimitMs: o.photoLimitMs, webLimitMs: o.webLimitMs, webHoldMs: o.webHoldMs });
   await app.ready();
   const w: Web = {
-    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, jev: fj?.state ?? null,
+    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, shopUrls: webShop.urls, jev: fj?.state ?? null,
     async get(url) { const r = await app.inject({ method: 'GET', url, headers: { cookie: w.cookie } }); return { status: r.statusCode, body: r.body, headers: r.headers }; },
     async post(url, form, po = {}) {
       const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', cookie: po.cookie ?? w.cookie };

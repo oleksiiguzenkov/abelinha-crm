@@ -57,6 +57,9 @@ export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, no
   app.get('/__test/lidl-plus', async (_req, reply) => reply.send({ lists: lidlPlus?.lists ?? [] }));
   // what the fake AI answers to the next snapshot: part of ProductPhotoT, 'fail' or 'hang'
   app.post('/__test/photo', async (req, reply) => { if (ai instanceof FakeAi) ai.photos.push((req.body as { next: FakeAi['photos'][number] }).next); return reply.send({ ok: true }); });
+  // the next answer of the shop search: part of WebOffersT (delayMs = later), 'fail' or 'hang'; GET counts the paid searches
+  app.post('/__test/offers', async (req, reply) => { if (ai instanceof FakeAi) ai.offers.push((req.body as { next: FakeAi['offers'][number] }).next); return reply.send({ ok: true }); });
+  app.get('/__test/offers', async (_req, reply) => reply.send({ searches: ai instanceof FakeAi ? ai.offerInputs.length : 0 }));
   app.post('/__test/ingest', async (req, reply) => {
     const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });

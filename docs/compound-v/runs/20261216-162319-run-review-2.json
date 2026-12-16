@@ -1,0 +1,27 @@
+{
+  "snapshot": "3b92ae0ffd3b03ad122160ad64eeba1e53b304a9",
+  "summary": "Round 2: all seven round-1 defects no longer reproduce, and each has a regression test in the tree; one low leftover in the F2 fix: its new message says the form can be saved as it is, but the unit was emptied too and the save is refused. tests/photoWeb.test.ts passes; F2, F4, F5 and F6 were re-run in Chromium and WebKit, F1, F3 and F7 in-process. The real model and real shops were not exercised (no key), and the Playwright suites were not run, as instructed.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7"
+  ],
+  "findings": [
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "After the held save, «збережіть так» does not work for a size the internet does not have: the unit was emptied too",
+      "evidence": "public/app.js:620. The original F2 defect is fixed (226 typed over 113 g / 2,34 and saved at once: the form stays, with the rows shown). But with 500 typed and saved at once, the page says «Такої упаковки в інтернеті немає. Впишіть ціну й магазин самі або збережіть так.», while the answer also emptied the unit, which had come from the internet. The next «Зберегти» gets 400 «Оберіть одиницю: грами, мілілітри або штуки», in Chromium and WebKit. Nothing wrong is saved, and the error names the missing field.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/r2/tree && (bash .review-probes/server.sh >/dev/null 2>&1 &) ; sleep 8; bash scripts/n22.sh node --import tsx .review-probes/b3.ts 2>&1 | grep -A3 'press 2' ; then stop the server listening on port 4055",
+      "file": "public/app.js",
+      "line_start": 620,
+      "line_end": 620,
+      "confidence": 0.95,
+      "recommendation": "Keep the found unit when she types only another size (all offers were in that unit), or name the unit in this message when it is empty."
+    }
+  ]
+}

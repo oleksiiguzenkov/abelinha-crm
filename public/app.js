@@ -469,6 +469,165 @@
     } catch { return f; } finally { URL.revokeObjectURL(url); }
   };
   const FORM_FIELDS = ['name', 'unit', 'pack', 'price', 'store'];
+  /** which values of the form came from the internet (hidden field «net») */
+  const netOf = (f) => { const el = f && f.elements.namedItem('net'); try { return (el && JSON.parse(el.value || '{}')) || {}; } catch { return {}; } };
+
+  // The photographed product in online shops (POST /prices/shot/web): the search starts by itself and runs on the server; the form
+  // is usable meanwhile. The server works out what goes in from the values standing in the form; here they are only put in place.
+  const webOffers = (() => {
+    const form = $('form[data-web-form]'); const say = $('[data-web-say]'); if (!form || !say) return null;
+    const slot = { offers: $('[data-web-offers]'), src: $('[data-web-src]'), pics: $('[data-web-pics]') };
+    const el = (n) => form.elements.namedItem(n);
+    const vals = () => Object.fromEntries(FORM_FIELDS.map((n) => [n, el(n).value]));
+    const same = (a, b) => FORM_FIELDS.every((n) => a[n] === b[n]);
+    const row = () => new FormData(form).get('offer') || '';
+    const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+    /** until the page is in front and online again, or a moment later */
+    const awake = () => new Promise((ok) => { const t = setTimeout(ok, 3000); ['online', 'pageshow'].forEach((n) => addEventListener(n, () => { clearTimeout(t); ok(); }, { once: true })); });
+    let state = say.dataset.state; let seq = 0; let pending = null; let typedAt = 0; let submitting = false; let picSeq = 0;
+    form.addEventListener('input', () => { typedAt = Date.now(); });
+    const lines = (head, text) => { const s = document.createElement('strong'); s.textContent = head; const p = document.createElement('span'); p.className = 'small'; p.textContent = text; say.replaceChildren(s, p); return p; };
+    const showState = (s) => { state = s; say.dataset.state = s; };
+    const searching = () => { showState('running'); const h = $('[data-web-wait]').innerHTML; if (say.innerHTML !== h) say.innerHTML = h; };
+    const ask = async (url, extra, limit = 45_000) => {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), limit);
+      const b = new URLSearchParams({ ...vals(), offer: row(), ...extra });
+      for (const n of ['web_pick', 'web_pt', 'net', 'product', 'photo_pick']) if (el(n)) b.set(n, el(n).value);
+      // not counted as «дані ще надсилаються»: a reload loses nothing here
+      try { const r = await window.fetch(url, { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: b, signal: ctl.signal }); return { status: r.status, d: await r.json().catch(() => null) }; }
+      catch { return { status: 0, d: null }; } finally { clearTimeout(t); }
+    };
+    /** The photo offer: never waited for; a taken photo stays in place until the next one is here. */
+    const picture = async (at) => {
+      const mine = ++picSeq; const shown = () => { const p = $('[data-pics]', slot.pics); return p ? p.dataset.pics : null; };
+      const want = at === null || at === undefined ? null : String(at);
+      if (shown() === want) return;
+      if (!el('photo_pick').value) slot.pics.replaceChildren();
+      for (let i = 0; want !== null && i < 12; i++) {
+        const { status, d } = await ask('/prices/shot/photo', { pic: want });
+        if (mine !== picSeq || leaving) return;
+        if (d && d.state === 'found') {
+          keepPlace(() => { slot.pics.innerHTML = d.html; });
+          const taken = !!el('photo_pick').value; if (taken) el('photo_pick').value = want;
+          mark(taken); return;
+        }
+        if (d && d.state === 'running') continue;
+        if (d || (status >= 400 && status < 500)) return;
+        await awake();
+      }
+    };
+    const mark = (taken) => {
+      const p = $('[data-pics]', slot.pics); if (!p) return;
+      p.classList.toggle('taken', taken); const f = $$('figure', p); f[0].classList.toggle('on', !taken); f[1].classList.toggle('on', taken);
+      const b = $('[data-action="photo-swap"]', p); b.textContent = taken ? b.dataset.back : b.dataset.take;
+    };
+    slot.pics.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-action="photo-swap"]')) return;
+      const taken = !el('photo_pick').value; el('photo_pick').value = taken ? $('[data-pics]', slot.pics).dataset.pics : '';
+      mark(taken); $('[data-pics-said]', slot.pics).textContent = taken ? 'Фото продукту: з магазину' : 'Фото продукту: ваше';
+    });
+    /** What comes in above the place she looks at, or above the field she is in, does not push it away. */
+    const keepPlace = (change) => {
+      const a = document.activeElement; const inField = a && form.contains(a) && a.matches('input:not([type=radio]), textarea, select');
+      const anchor = inField ? a : form.getBoundingClientRect().top < 0 ? [...form.children].find((x) => x.getBoundingClientRect().bottom > 0 && x !== slot.offers) : null;
+      const top = anchor && anchor.getBoundingClientRect().top; change();
+      if (anchor) { const d = anchor.getBoundingClientRect().top - top; if (Math.abs(d) > 1) scrollBy({ top: d, behavior: 'instant' }); }
+    };
+    const tick = (at) => $$('[name=offer]', slot.offers).forEach((r) => { if (r.type === 'radio') r.checked = r.value === String(at); else r.value = String(at); });
+    let marked = row();
+    /** `auto`: filled by the search itself, not by her tap; a reload fills the same again, so there is nothing to lose */
+    const put = (d, auto) => {
+      showState(d.state);
+      keepPlace(() => {
+        if (say.innerHTML !== d.say) say.innerHTML = d.say;
+        if (!d.v) return;
+        el('net').value = d.net; if (el('web_pt')) el('web_pt').value = d.pt || '';
+        // the same rows: only the tick moves, the focus stays where it is
+        const rows = (h) => h.replace(/ checked(="")?/g, '').replace(/\s+/g, ' '); const t = document.createElement('template'); t.innerHTML = d.offers;
+        const plain = (r) => { const c = r.cloneNode(true); $$('input', c).forEach((i) => { i.removeAttribute('checked'); if (i.type === 'hidden') i.setAttribute('value', ''); }); const x = document.createElement('div'); x.append(c); return rows(x.innerHTML); };
+        const now = document.createElement('div'); now.append(...[...slot.offers.childNodes].map((x) => x.cloneNode(true))); const next = document.createElement('div'); next.append(t.content.cloneNode(true));
+        const here = slot.offers.contains(document.activeElement) && document.activeElement.value;
+        if (plain(now) !== plain(next)) slot.offers.innerHTML = d.offers;
+        marked = d.mark; tick(d.mark);
+        // a list drawn anew under the keyboard: the focus goes to the same row
+        if (here !== false && !slot.offers.contains(document.activeElement)) { const r = $$('[type=radio]', slot.offers).find((x) => x.value === here) || $('[type=radio]', slot.offers); if (r) r.focus({ preventScroll: true }); }
+        slot.src.innerHTML = d.src;
+        for (const n of FORM_FIELDS) {
+          if (el(n).value === d.v[n]) continue;
+          const was = el(n).value; el(n).value = d.v[n];
+          if (auto) document.dispatchEvent(new CustomEvent('filled-by-search', { detail: { el: el(n), was } }));
+          el(n).dispatchEvent(new Event('input', { bubbles: true }));
+          if (document.activeElement === el(n) && el(n).select) el(n).select();
+        }
+        typedAt = 0;
+      });
+      if (d.state === 'found') picture(d.pic);
+    };
+    /** Asks until there is an answer for the values that stand in the form now. `again` = the number of the search to repeat. */
+    const run = async (o = {}) => {
+      const mine = ++seq; let lost = 0; const gone = () => mine !== seq || leaving;
+      if (!o.tap) searching();
+      for (;;) {
+        while ($('[data-shot].busy')) { await new Promise((ok) => { document.addEventListener('shot-idle', ok, { once: true }); }); if (gone()) return; }
+        const before = vals(); const was = row();
+        const { status, d } = await ask('/prices/shot/web', { ...(o.again ? { again: o.again } : {}), ...(o.pick ? { pick: '1' } : {}) }, o.tap ? 8000 : 45_000);
+        if (gone()) return;
+        if (d && status === 200) {
+          if (d.state === 'running') { lost = 0; searching(); continue; }
+          // nothing moves while she is typing
+          while (!o.tap && Date.now() - typedAt < 1500) { await wait(300); if (gone()) return; }
+          if ($('[data-shot].busy') || !same(before, vals()) || was !== row()) continue;
+          put(d, !o.tap); return true;
+        }
+        if (status === 410 && d) { showState('gone'); say.innerHTML = d.say; return; }
+        if (status === 401) { showState('failed'); const a = document.createElement('a'); a.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; a.textContent = 'Увійти'; lines('Вхід закінчився', 'Увійдіть ще раз, щоб побачити знайдене. ').append(a); return; }
+        lost += 1;
+        if (lost > (o.tap ? 2 : 4) && document.visibilityState === 'visible') {
+          showState('failed'); lines(navigator.onLine ? 'Не вдалося отримати відповідь' : 'Немає інтернету', 'Можна вписати самі. Знайдене не пропаде.');
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.dataset.action = 'web-again'; b.textContent = 'Шукати ще раз'; say.append(b);
+          tick(marked); return false; // the ticked row is always the one whose values stand in the form
+        }
+        await awake(); if (gone()) return;
+      }
+    };
+    const start = (o) => { const p = run(o).finally(() => { if (pending === p) pending = null; }); if (o && o.tap) pending = p; return p; };
+    say.addEventListener('click', (e) => { const b = e.target.closest('[data-action="web-again"]'); if (b) start({ again: b.dataset.try }); });
+    // «Схоже, це вже є»: the form goes along, so that nothing she wrote is lost
+    say.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-action="web-same"]')) return;
+      $$('[data-same]', form).forEach((x) => x.remove());
+      const b = document.createElement('button'); b.hidden = true; b.formNoValidate = true; b.setAttribute('formaction', '/prices/shot/same'); b.dataset.same = '';
+      form.append(b); form.requestSubmit(b);
+    });
+    slot.offers.addEventListener('change', (e) => { if (e.target.name === 'offer') start({ tap: true, pick: true }); });
+    // another size typed over the found one: a price for the old size must not stay beside it
+    ['unit', 'pack'].forEach((n) => el(n).addEventListener('change', () => { if (state === 'found' && el(n).value.trim()) start({ tap: true }); }));
+    form.addEventListener('input', (e) => { if (['unit', 'pack', 'price', 'store'].includes(e.target.name) && e.isTrusted) { const net = netOf(form); if (net.price && el('price').value !== net.price) slot.src.replaceChildren(); } });
+    // «Зберегти» right after a tap: the values of the tapped row go along
+    form.addEventListener('submit', (e) => {
+      if (!pending) return;
+      // held back before the page's own double-press guard sees it: that guard would refuse the real one
+      e.preventDefault(); e.stopPropagation(); if (submitting) return;
+      const by = e.submitter; const at = vals(); const net = netOf(form); submitting = true; if (by) { by.classList.add('is-busy'); by.setAttribute('aria-busy', 'true'); }
+      (async () => {
+        let ok; while (pending) ok = await pending;
+        submitting = false; if (by) { by.classList.remove('is-busy'); by.removeAttribute('aria-busy'); }
+        if (ok === false) return; // no answer: nothing is saved with another size than the tapped one
+        // a price or shop that stood there at the press was for another size and is gone now: she sees the form first
+        const now = vals(); const left = netOf(form); const lost = ['price', 'store'].some((n) => at[n].trim() && (!now[n].trim() || (net[n] === at[n] && left[n] !== now[n])));
+        if (lost && !(by && by.hasAttribute('formaction'))) {
+          const list = $('fieldset', slot.offers);
+          lines('Ще не збережено: ціна була за іншу упаковку', list ? 'Оберіть нижче свою упаковку або впишіть ціну й магазин самі.' : 'Такої упаковки в інтернеті немає. Впишіть ціну й магазин самі або збережіть так.');
+          say.scrollIntoView({ block: 'start', behavior: 'instant' }); return;
+        }
+        form.requestSubmit(by || undefined);
+      })();
+    });
+    // back from a saved page or from a phone put away: the search may be over
+    addEventListener('pageshow', (e) => { if (e.persisted) { submitting = false; if (state === 'running') start(); } });
+    if (state === 'idle' || state === 'running') start(); else if (state === 'found') start({ tap: true });
+    return { put, settled: () => pending || Promise.resolve() };
+  })();
   $$('[data-shot]').forEach((z) => {
     const kind = z.dataset.shot; const inp = $('input[type=file]', z); const img = $('[data-shot-img]', z);
     const status = $('[data-shot-status]', z); const err = $('[data-shot-err]', z); const retry = $('[data-shot-retry]', z);
@@ -476,14 +635,14 @@
     const field = (n) => form.elements.namedItem(n);
     let busy = false; let shot = null; let shown = '';
     const price = kind === 'tag' && field('price');
-    // the price tag is offered only while there is no new price
-    const offer = () => { if (price) z.classList.toggle('have', !!price.value.trim() && !(field('product') && price.value === servedState(price))); };
+    // the price tag is offered only while there is no new price, or one from the internet: the tag is surer
+    const offer = () => { if (price) z.classList.toggle('have', !!price.value.trim() && !(field('product') && price.value === servedState(price)) && price.value !== netOf(form).price); };
     if (price) { price.addEventListener('input', offer); offer(); }
     const fail = (text, again, login) => {
       err.setAttribute('role', 'alert'); err.textContent = text; status.textContent = ''; retry.hidden = !again; z.classList.toggle('unsent', again);
       if (login) { const a = document.createElement('a'); a.href = '/login'; a.textContent = 'Увійти'; err.append(' ', a); }
     };
-    const hold = (on) => { busy = on; z.classList.toggle('busy', on); z.setAttribute('aria-busy', String(on)); if (kind === 'new' && form) form.inert = on; };
+    const hold = (on) => { busy = on; z.classList.toggle('busy', on); z.setAttribute('aria-busy', String(on)); if (kind === 'new' && form) form.inert = on; if (!on) document.dispatchEvent(new Event('shot-idle')); };
     const clear = () => { if (shown) URL.revokeObjectURL(shown); shown = ''; img.hidden = true; img.removeAttribute('src'); shot = null; z.classList.remove('on', 'unsent'); status.textContent = ''; };
     const go = (url) => {
       const u = new URL(url, location.href); leaving = true;
@@ -497,6 +656,7 @@
         const el = field(n); if (!el || (n in before && el.value !== before[n])) continue;
         el.value = v; el.dispatchEvent(new Event('input', { bubbles: true }));
       }
+      if (d.web && webOffers) webOffers.put(d.web);
       status.textContent = d.say;
     };
     const saved = (d) => {
@@ -512,12 +672,15 @@
     const valueOf = (n) => { const el = $(`main [name=${n}]`); return el ? el.value : ''; };
     const send = async () => {
       if (busy || !shot) return;
+      // a row tapped just now is in the form first
+      if (kind === 'tag' && webOffers) { busy = true; await Promise.race([webOffers.settled(), new Promise((ok) => { setTimeout(ok, 3000); })]); }
       hold(true); err.textContent = ''; retry.hidden = true; z.classList.add('on'); z.classList.remove('unsent'); status.textContent = z.dataset.busyText;
       const fd = new FormData(); const before = {};
       if (form) {
         // the whole form goes along: the server knows which values came from a photo and keeps the ones she typed
         for (const n of FORM_FIELDS) before[n] = field(n).value;
-        for (const n of [...FORM_FIELDS, 'product', 'web_pick', 'web_pt']) { const el = field(n); if (el) fd.append(n, el.value); }
+        for (const n of [...FORM_FIELDS, 'product', 'web_pick', 'web_pt', 'net']) { const el = field(n); if (el) fd.append(n, el.value); }
+        const row = new FormData(form).get('offer'); if (row) fd.append('offer', row);
       }
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), SHOT_WAIT);
       let stay = true;
@@ -1451,12 +1614,17 @@
 
   // Pull to refresh: Safari has its own, the installed iPhone app has none (Android's installed apps do). Tapping the
   // current tab does the same without a gesture.
-  const served = new Map($$(CONTROLS).map((el) => [el, atStart.has(el) && atStart.get(el) === stateOf(el) ? servedState(el) : stateOf(el)]));
+  // the rows of found offers come and go without her: a chosen one shows in the fields
+  const mineOnly = (el) => !el.closest('[data-web-offers]'); const photoPick = $('input[name=photo_pick]'); const photoAt = photoPick && photoPick.value;
+  const served = new Map($$(CONTROLS).filter(mineOnly).map((el) => [el, atStart.has(el) && atStart.get(el) === stateOf(el) ? servedState(el) : stateOf(el)]));
+  // only over a value she had not changed herself
+  document.addEventListener('filled-by-search', (e) => { const { el, was } = e.detail; const now = el.value; el.value = was; const own = served.get(el) !== stateOf(el); el.value = now; if (!own) served.set(el, stateOf(el)); });
   addEventListener('submit', (e) => { if (!e.defaultPrevented) leaving = true; });
   addEventListener('pageshow', (e) => { if (e.persisted) leaving = false; });
   const changed = () => {
     // a form in a closed window was cancelled: nothing there to lose
-    const now = $$(CONTROLS).filter((el) => !el.closest('dialog:not([open])'));
+    const now = $$(CONTROLS).filter((el) => mineOnly(el) && !el.closest('dialog:not([open])'));
+    if (photoPick && photoPick.value !== photoAt) return true;
     return now.some((el) => !served.has(el) || served.get(el) !== stateOf(el)) || [...served.keys()].some((el) => !el.isConnected);
   };
   const openLayer = () => {

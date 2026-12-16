@@ -21,3 +21,16 @@ export const file = (buffer: Buffer, name = 'IMG_0001.jpg', mimeType = 'image/jp
 export const SMALL = file(jpegOf(120, 90));
 export const form = (page: Page) => ({ name: page.locator('#f-name textarea, textarea[name=name]'), unit: page.locator('#f-unit'), pack: page.locator('input[name=pack]'), price: page.locator('input[name=price]'), store: page.locator('#f-store'), save: page.getByRole('button', { name: 'Зберегти', exact: true }) });
 export const size = (page: Page, sel: string) => page.locator(sel).evaluate(async (e: HTMLImageElement) => { await e.decode(); return [e.naturalWidth, e.naturalHeight]; });
+/** What the shop search finds for the next photo, and how many searches were paid for so far. */
+export async function finds(page: Page, next: Record<string, unknown> | 'fail' | 'hang') {
+  expect((await page.request.post('/__test/offers', { headers: { origin: ORIGIN }, data: { next } })).ok()).toBe(true);
+}
+export const searches = async (page: Page) => ((await (await page.request.get('/__test/offers')).json()) as { searches: number }).searches;
+/** [size in g, price, shop, page] */
+export const offers = (rows: [number, number | null, string, string?][], over: Record<string, unknown> = {}) => ({ nameUk: 'Розпушувач тіста Royal', namePt: 'Fermento em Pó Royal',
+  offers: rows.map(([packQty, priceEur, store, page]) => ({ title: 'Royal', unit: 'g', packQty, priceEur, store, productUrl: `https://shop.example.pt/${page ?? `p${packQty}`}` })), ...over });
+/** the owner's tin: the size is not in the photo */
+export const TIN = { nameUk: 'Розпушувач Royal', namePt: 'Royal', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' };
+export const ROYAL: [number, number | null, string][] = [[80, 1.89, 'Continente'], [80, 1.29, 'Auchan'], [113, 2.34, 'Continente'], [113, 1.59, 'Auchan'], [226, 4.39, 'Continente'], [226, 2.99, 'Auchan']];
+export const row = (page: Page, text: string) => page.locator('[data-web-offers] label', { hasText: text });
+export const found = (page: Page) => page.locator('[data-web-say][data-state=found]');

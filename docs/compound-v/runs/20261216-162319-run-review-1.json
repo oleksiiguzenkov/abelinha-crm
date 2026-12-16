@@ -1,0 +1,102 @@
+{
+  "snapshot": "d59289e8ef5820ffd69a42f9163641166bcabd87",
+  "summary": "The main request is met with the fake AI: the search fills name, size, price and shop, and the shop's photo is offered, taken and saved in Chromium and WebKit; no blocker or high finding. Five medium gaps remain, mostly wrong or lost values on save and missed photo offers. The real model and real shops were not exercised (no key), and the Playwright suites were not run, as instructed.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: no configuration, secret or start-up change in this diff",
+    "6 skipped: session code unchanged; only the cookie after logout was replayed on the new route (401)",
+    "7",
+    "8",
+    "9 skipped: the app has one account and no roles; requests without a session get 401"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "The shop's photo is never offered when its image address carries ?q= (a common image quality parameter)",
+      "evidence": "src/integrations/webShop.ts:52 isSearchPage() treats any q/s/text query key as a search page, and webOffers.ts:181 passes it as `allow` for every request, the og:image included. With a product page whose og:image is /img/royal.png?w=600&q=80, productPhoto() returns null with the guard and the picture without it. The null is then kept for the snapshot, so it is not tried again. How many of the real shops use such addresses was not checked.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts 2>&1 | grep -E '^## (isSearchPage|photo with)'",
+      "file": "src/integrations/webShop.ts",
+      "line_start": 51,
+      "line_end": 53,
+      "confidence": 0.85,
+      "recommendation": "Apply the query-key rule only to pages, not to the og:image address a returned page names (for example skip it when the path ends in an image extension); keep the path rule and the redirect check."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Typing another size and pressing «Зберегти» at once saves the product without price and shop, with no chance to see it",
+      "evidence": "public/app.js:597-611: the click on «Зберегти» fires `change` on the pack field, the submit is held, the answer clears the web price and shop, and the form is then submitted by itself. Chromium and WebKit: tap «113 г · 2,34 € · Continente», type 226, click «Зберегти» -> saved as 226 g, price empty, shop «Інше», though 2,34 and Continente were on screen at the click. A10 allows clearing the price; saving the cleared form unseen is the defect.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && (bash .review-probes/server.sh >/dev/null 2>&1 &) ; sleep 8; bash scripts/n22.sh node --import tsx .review-probes/b.ts 2>&1 | grep 'pack typed' ; then stop the server listening on port 4055",
+      "file": "public/app.js",
+      "line_start": 599,
+      "line_end": 611,
+      "confidence": 0.9,
+      "recommendation": "After a held submit, send the form only if the answer emptied no price or shop that stood there at the click; otherwise stay on the page with «Яка упаковка у вас?» shown."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Without JavaScript the internet price of 113 g is saved beside a typed 226 g",
+      "evidence": "A9 says a price never stands beside a typed size it is not for. POST /prices (src/web/routes/catalog.ts:783) saves the posted values and never looks at `net`/`offer`: after choosing 113 g / 2,34 without JavaScript, typing 226 and pressing «Зберегти» stores pack 226, price 234 cents. Likewise ticking the 226 g row and pressing «Зберегти» instead of «Вписати обрану упаковку» silently stores 113 g. Run through HTTP posts of the form's fields, not in a browser.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts 2>&1 | grep -E '^## (picked|1 direct|1b)'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 780,
+      "line_end": 786,
+      "confidence": 0.8,
+      "recommendation": "On save from a snapshot, when `net.price` is still the price but the posted pack/unit or the ticked offer no longer belongs to it, return the form with the recomputed values instead of saving."
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "title": "A product already in the list is duplicated when only the internet name matches it",
+      "evidence": "The «Схоже, це вже є» check runs only on the photo reading (src/domain/photoProduct.ts:58, routes/catalog.ts:659). The search then replaces the name. With «Розпушувач тіста Royal» already listed and the photo read as «Розпушувач Royal», the form takes the listed name, says only «Перевірте й натисніть «Зберегти»», and saving creates a second product with the identical name.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts 2>&1 | grep -E '^## (say|web name equals)'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 564,
+      "line_end": 565,
+      "confidence": 0.8,
+      "recommendation": "When the search is over, repeat the match with the web name and Portuguese name; if a listed product matches, say so with a link to /prices/<id>?shot=<file>."
+    },
+    {
+      "id": "F5",
+      "severity": "medium",
+      "title": "Spec narrows the owner's second message (judgement): no shop photo is offered for a listed product when the photo shows its price",
+      "evidence": "The owner asked, without a condition, to offer replacing her photo with the shop's. searchable() (src/domain/webOffers.ts:140) returns false for a listed product with a photographed price, so there is no search, no photo offer and no button to ask for one. This follows spec decision 8 and A16, but spec decision 7 promises the same offer on a listed product's page. The likely reason is the 9-cent search; the plan does not tell the owner about the gap.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts 2>&1 | grep -E '^## (listed \\+ price)'",
+      "file": "src/domain/webOffers.ts",
+      "line_start": 140,
+      "line_end": 140,
+      "confidence": 0.5,
+      "recommendation": "Ask the owner, or show a «Знайти фото в інтернеті» button there that starts the search only on her tap."
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "title": "After a validation error, a price she deleted on purpose comes back",
+      "evidence": "public/app.js:613 asks again as soon as a page in state `found` loads, and webFill() treats an emptied field as untouched. Chromium and WebKit: tap 113 g, delete the price, save with an empty name -> the error page shows 2,34 again.",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && (bash .review-probes/server.sh >/dev/null 2>&1 &) ; sleep 8; bash scripts/n22.sh node --import tsx .review-probes/b.ts 2>&1 | grep 'cleared price' ; then stop the server listening on port 4055",
+      "file": "public/app.js",
+      "line_start": 613,
+      "line_end": 613,
+      "confidence": 0.85,
+      "recommendation": "Do not refill a field whose `net` value is recorded but which is now empty, unless she taps a row."
+    },
+    {
+      "id": "F7",
+      "severity": "low",
+      "title": "After the price tag is photographed on a listed product, the page says «Вашу ціну залишено» though she typed nothing",
+      "evidence": "src/domain/webOffers.ts:105,124: `photographed` is always false for a stored product, so `kept` becomes 'typed'. Tag 2,05 over web 2,34 gives «Було 2,19 €, стане 2,05 €. Вашу ціну залишено.»",
+      "reproduce": "cd /tmp/tmp.6LIOniWle4/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts 2>&1 | grep -E '^## (tag on listed)'",
+      "file": "src/domain/webOffers.ts",
+      "line_start": 105,
+      "line_end": 124,
+      "confidence": 0.9,
+      "recommendation": "Pass on that the price came from the tag and show «Ціну залишено з фото.»"
+    }
+  ]
+}

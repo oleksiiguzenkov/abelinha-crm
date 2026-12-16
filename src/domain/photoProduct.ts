@@ -10,6 +10,7 @@ import type { ProductPhotoT } from '../ai/client.ts';
 import { listProducts, getProduct, canonicalStore, type Product } from './catalog.ts';
 import { listStores, ptNameFor } from './receipts.ts';
 import type { PreparedPhoto } from './productPhotos.ts';
+import type { WebFound } from './webOffers.ts';
 import { num, parseEur } from '../lib/money.ts';
 
 export type Unit = 'g' | 'ml' | 'pcs';
@@ -27,14 +28,16 @@ export interface Reading {
 export const UNREAD: Reading = { status: 'failed', several: false, name: '', namePt: '', unit: null, pack: null, priceCents: null, store: '', loose: false, cheaper: null, doubt: false, matchId: null };
 
 /** One line of plain text: no control or text-direction characters, at most n characters. */
-const clean = (s: string, n: number) => [...s.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim();
-const cents = (eur: number | null) => { if (eur === null || !Number.isFinite(eur)) return null; const c = Math.round(eur * 100); return c >= 1 && c <= 1_000_000 ? c : null; };
-const key = (s: string) => s.replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
+export const clean = (s: string, n: number) => [...s.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim();
+export const cents = (eur: number | null) => { if (eur === null || !Number.isFinite(eur)) return null; const c = Math.round(eur * 100); return c >= 1 && c <= 1_000_000 ? c : null; };
+export const key = (s: string) => s.replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
+
+export const packSize = (n: number | null) => n !== null && Number.isFinite(n) && n > 0 && n <= 100_000 ? Math.round(n * 100) / 100 || null : null;
 
 /** The AI's answer → checked values. The price rules of a Portuguese shelf tag live here, not in the model. */
 export function readingFrom(db: DB, a: ProductPhotoT): Reading {
   if (a.kind === 'receipt' || a.kind === 'other') return { ...UNREAD, status: a.kind };
-  let pack = a.packQty !== null && Number.isFinite(a.packQty) && a.packQty > 0 && a.packQty <= 100_000 ? Math.round(a.packQty * 100) / 100 || null : null;
+  let pack = packSize(a.packQty);
   let unit = a.unit;
   const perUnit = cents(a.unitPriceEur);
   let price = cents(a.packPriceEur);
@@ -55,12 +58,12 @@ export function readingFrom(db: DB, a: ProductPhotoT): Reading {
   r.matchId = findMatch(db, r, a.productId);
   return r;
 }
-function knownStore(db: DB, name: string): string {
+export function knownStore(db: DB, name: string): string {
   const n = canonicalStore(name);
   return listStores(db).find((s) => key(s.name) === key(n))?.name ?? n;
 }
 /** The product this one clearly is: the same Portuguese name or the same name in the same unit, else the one the AI named. */
-function findMatch(db: DB, r: Reading, aiId: number | null): number | null {
+export function findMatch(db: DB, r: Pick<Reading, 'name' | 'namePt' | 'unit'>, aiId: number | null): number | null {
   if (!r.name && !r.namePt) return null;
   const all = listProducts(db);
   const fits = (p: Product | undefined) => !!p && (!r.unit || p.base_unit === r.unit || !!p.unit_guessed);
@@ -86,7 +89,7 @@ export const formValues = (b: Record<string, string | undefined>): FormValues =>
 export function storedValues(p: Product): FormValues {
   return { name: p.name, unit: p.base_unit, pack: num(p.pack_qty, p.pack_qty % 1 ? 2 : 0), price: p.price_cents != null ? num(p.price_cents / 100) : '', store: p.store };
 }
-const packOf = (s: string) => { const n = Number(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return s.trim() && n > 0 ? n : null; };
+export const packOf = (s: string) => { const n = Number(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return s.trim() && n > 0 ? n : null; };
 const isUnit = (u: string): u is Unit => u === 'g' || u === 'ml' || u === 'pcs';
 
 export interface Filled {
@@ -125,17 +128,28 @@ export const waitingDir = (mediaDir: string) => path.join(mediaDir, 'lidl-cache'
 const notes = (file: string) => file.replace(/\.\w+$/, '.json');
 
 /** typed = what she wrote herself; read = what photos put into the form (a retake may replace only these) */
-export interface Shot { reading: Reading; typed: Partial<FormValues>; read: Partial<FormValues> }
+export interface Shot { reading: Reading; typed: Partial<FormValues>; read: Partial<FormValues>; /** what the internet search found (webOffers.ts) */ web?: WebFound }
 const readingOnly = (f: Filled): Partial<FormValues> => Object.fromEntries(f.filled.map((k) => [k, f.v[k]]));
+/** What the internet filled into this form (hidden field `net`): such a value gives way to a photo, a price tag or another choice. */
+export function netOf(b: Record<string, string | undefined>): Partial<FormValues> {
+  let o: unknown; try { o = JSON.parse(b.net || '{}'); } catch { return {}; }
+  if (!o || typeof o !== 'object') return {};
+  return Object.fromEntries(FORM_FIELDS.map((k) => [k, (o as Record<string, unknown>)[k]]).filter(([, v]) => typeof v === 'string' && v && v.length <= 400)) as Partial<FormValues>;
+}
 /** Her own values in a posted «Новий продукт» form: not what an earlier photo filled in, nor what an untouched form starts with. */
 export function typedIn(mediaDir: string, b: Record<string, string | undefined>): Partial<FormValues> {
   const given: Partial<FormValues> = SHOT.test(b.web_pick ?? '') ? loadShot(mediaDir, b.web_pick)?.read ?? {} : { unit: 'g', store: 'Lidl' };
-  return Object.fromEntries(FORM_FIELDS.map((k) => [k, (b[k] ?? '').slice(0, 400).trim()] as const).filter(([k, v]) => v && v !== (given[k] ?? '').trim()));
+  const net = netOf(b);
+  return Object.fromEntries(FORM_FIELDS.map((k) => [k, (b[k] ?? '').slice(0, 400).trim()] as const).filter(([k, v]) => v && v !== (given[k] ?? '').trim() && v !== net[k]));
 }
 /** A price tag filled these into the form of a waiting snapshot. */
-export function noteRead(mediaDir: string, file: string | undefined, f: Filled): void {
+export function noteRead(mediaDir: string, file: string | undefined, f: Filled, also: Partial<FormValues> = {}): void {
   const s = loadShot(mediaDir, file);
-  if (s) fs.writeFileSync(path.join(waitingDir(mediaDir), notes(file!)), JSON.stringify({ ...s, read: { ...s.read, ...readingOnly(f) } }), { mode: 0o600 });
+  if (s) saveNotes(mediaDir, file!, { ...s, read: { ...s.read, ...readingOnly(f), ...also } });
+}
+/** Only beside a snapshot that still waits: a saved or cleaned-up one gets no notes back. */
+export function saveNotes(mediaDir: string, file: string, s: Shot): void {
+  if (fs.existsSync(path.join(waitingDir(mediaDir), file))) fs.writeFileSync(path.join(waitingDir(mediaDir), notes(file)), JSON.stringify(s), { mode: 0o600 });
 }
 export function keepShot(mediaDir: string, photo: PreparedPhoto, s: Omit<Shot, 'read'>): string {
   const dir = waitingDir(mediaDir);
@@ -154,7 +168,8 @@ export function shotBytes(mediaDir: string, file: string): Buffer | null {
 }
 export function dropShot(mediaDir: string, file: string): void {
   if (!SHOT.test(file)) return;
-  for (const f of [file, notes(file)]) fs.rmSync(path.join(waitingDir(mediaDir), f), { force: true });
+  const pics = Object.values(loadShot(mediaDir, file)?.web?.pics ?? {}).filter((f): f is string => !!f && WAITING.test(f));
+  for (const f of [file, notes(file), ...pics]) fs.rmSync(path.join(waitingDir(mediaDir), f), { force: true });
 }
 /** Snapshots and web-find pictures whose form was never saved: gone after 24 hours. */
 export function dropAbandoned(mediaDir: string, now: number): number {
@@ -162,7 +177,7 @@ export function dropAbandoned(mediaDir: string, now: number): number {
   let files: string[]; try { files = fs.readdirSync(dir); } catch { return 0; }
   for (const f of files) {
     if (!/^(web|shot)-[0-9a-f-]{36}\.\w+$/.test(f)) continue;
-    try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > WAITING_MS) { fs.rmSync(path.join(dir, f), { force: true }); n++; } } catch { /* taken by a save meanwhile */ }
+    try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > WAITING_MS) { if (SHOT.test(f)) dropShot(mediaDir, f); else fs.rmSync(path.join(dir, f), { force: true }); n++; } } catch { /* taken by a save meanwhile */ }
   }
   return n;
 }

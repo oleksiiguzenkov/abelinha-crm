@@ -1098,4 +1098,26 @@ ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 }
 .shot-top { gap: 10px; }
 .shot-match { font: 600 20px/1.3 var(--serif); }
+/* the product found in online shops: its sizes, where the price is from, the shop's photo beside hers (src/web/views/webOffers.ts) */
+[data-web-say] { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+[data-web-say][data-state="running"] strong::before { content: ''; display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { [data-web-say][data-state="running"] strong::before { animation-duration: 2.4s; } }
+[data-web-say] .btn { margin-top: 6px; }
+:is([data-web-offers], [data-web-pics], .web-src):empty, [data-web-offers]:not(:has(fieldset)) { display: none; }
+.offers { display: flex; flex-direction: column; gap: 6px; scroll-margin-top: 12px; }
+.offers legend { font: 600 20px/1.3 var(--serif); margin-bottom: 8px; padding: 0; }
+.offers label.pick { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; border: 1px solid var(--line); color: var(--cocoa); font-weight: 700; }
+.offers label.pick input { flex: none; margin: 0; }
+.offers label.pick span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.web-src { margin: 0; } .web-src a { color: var(--honey-ink); font-weight: 700; display: inline-block; padding: 4px 0; }
+.pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 480px; }
+.pics figure { margin: 0; padding: 6px 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.pics figure.on { border-color: var(--honey); box-shadow: inset 0 0 0 1px var(--honey); }
+.pics img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; }
+.pics figcaption { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; font-size: 14px; font-weight: 700; text-align: center; }
+.pics figure:not(.on) figcaption svg { display: none; }
+.pics .btn { grid-column: 1 / -1; }
+.shot-top:has(.pics) .web-chosen .pic { display: none; }
+body:has(.pics.taken) .shot-own { display: none; }
+@media (scripting: none) { .js-btn, .pics .btn { display: none; } }
 label.shot-own { flex-wrap: nowrap; } .shot-own input { flex: none; }

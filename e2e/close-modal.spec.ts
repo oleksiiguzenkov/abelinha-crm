@@ -43,7 +43,7 @@ test('order close modal', async ({ page }) => {
   await page.locator('a[data-dialog="close-dlg"]').first().click();
   await page.locator('#close-dlg').getByRole('link', { name: 'Скасувати' }).click();
   await expect(page.locator('#close-dlg')).toBeHidden();
-  expect(new URL(page.url()).pathname).toBe(`/orders/${id}`);
+  await expect.poll(() => new URL(page.url()).pathname).toBe(`/orders/${id}`);
   // close with a real weight and unexpected costs
   await page.locator('a[data-dialog="close-dlg"]').first().click();
   await page.getByLabel('Реальна вага, кг').fill('1,6');
@@ -86,7 +86,7 @@ test('push link opens modal', async ({ page }) => {
   expect(await focusInside(page)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.locator('#close-dlg')).toBeHidden();
-  expect(new URL(page.url()).pathname).toBe(`/orders/${id}`);
+  await expect.poll(() => new URL(page.url()).pathname).toBe(`/orders/${id}`);
 });
 
 test('merged cake modal', async ({ page }) => {
