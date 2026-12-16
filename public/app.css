@@ -1098,18 +1098,30 @@ ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 }
 .shot-top { gap: 10px; }
 .shot-match { font: 600 20px/1.3 var(--serif); }
-/* the product found in online shops: its sizes, where the price is from, the shop's photo beside hers (src/web/views/webOffers.ts) */
-[data-web-say] { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-[data-web-say][data-state="running"] strong::before { content: ''; display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
-@media (prefers-reduced-motion: reduce) { [data-web-say][data-state="running"] strong::before { animation-duration: 2.4s; } }
-[data-web-say] .btn { margin-top: 6px; }
-:is([data-web-offers], [data-web-pics], .web-src):empty, [data-web-offers]:not(:has(fieldset)) { display: none; }
-.offers { display: flex; flex-direction: column; gap: 6px; scroll-margin-top: 12px; }
-.offers legend { font: 600 20px/1.3 var(--serif); margin-bottom: 8px; padding: 0; }
-.offers label.pick { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; border: 1px solid var(--line); color: var(--cocoa); font-weight: 700; }
-.offers label.pick input { flex: none; margin: 0; }
-.offers label.pick span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.web-src { margin: 0; } .web-src a { color: var(--honey-ink); font-weight: 700; display: inline-block; padding: 4px 0; }
+.shot-say { display: flex; flex-direction: column; gap: 2px; }
+/* «Схоже в Lidl» and «Знайти фото в інтернеті» (src/web/views/photoFind.ts): cards with a picture, the taken one beside hers */
+.find { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; }
+.find:not(:has([data-find-body], .pcards, .pics)), .find > div:empty, :is(.find-say, .card-src):empty { display: none; }
+.find-h { font: 600 20px/1.3 var(--serif); }
+.find-say, .card-src { margin: 0; } .find-say a { display: inline-block; padding: 4px 0; }
+.find.busy .find-say::before { content: ''; display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: btnspin .7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .find.busy .find-say::before { animation-duration: 2.4s; } }
+.find .btn[aria-disabled="true"] { opacity: .5; }
+.find-q { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; } .find-q label { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: var(--muted); }
+.found > summary { font-weight: 700; } .found .pcards { margin-top: 10px; }
+.pcards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 768px) { .pcards { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); } }
+.pcards > li { display: flex; min-width: 0; }
+.pcard { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 6px 6px 8px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: var(--cocoa); font: 700 14px/1.3 var(--sans); text-align: left; cursor: pointer; }
+.pcard.on { border-color: var(--honey); box-shadow: inset 0 0 0 1px var(--honey); background: var(--honey-tint); }
+.pcard.bad { cursor: default; } .pcard.bad .pcard-pic { opacity: .4; }
+.pcard.is-busy { opacity: .6; }
+.pcard-pic { position: relative; display: block; }
+.pcard img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; background: #fff; font-size: 0; }
+.pcard-on { position: absolute; top: 6px; right: 6px; display: none; width: 28px; height: 28px; border-radius: 50%; background: var(--honey); align-items: center; justify-content: center; } .pcard.on .pcard-on { display: flex; }
+.pcard-t, .pcard-m { padding: 0 4px; overflow-wrap: anywhere; } .pcard-m { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* the shop picker: the field for a new name shows only for «Інший магазин…» */
+.store-pick:not(:has(option[value="+"]:checked)) > input { display: none; }
 .pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 480px; }
 .pics figure { margin: 0; padding: 6px 6px 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
 .pics figure.on { border-color: var(--honey); box-shadow: inset 0 0 0 1px var(--honey); }
@@ -1117,7 +1129,5 @@ ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .pics figcaption { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 6px; font-size: 14px; font-weight: 700; text-align: center; }
 .pics figure:not(.on) figcaption svg { display: none; }
 .pics .btn { grid-column: 1 / -1; }
-.shot-top:has(.pics) .web-chosen .pic { display: none; }
-body:has(.pics.taken) .shot-own { display: none; }
-@media (scripting: none) { .js-btn, .pics .btn { display: none; } }
+main:has(.find .pics) .shot-top .web-chosen .pic, body:has(.pics) .shot-own { display: none; }
 label.shot-own { flex-wrap: nowrap; } .shot-own input { flex: none; }

@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
-import { ORIGIN, SMALL, file, form, jpegOf, reads, size } from './photo-kit.ts';
+import { ORIGIN, SMALL, file, form, jpegOf, pickStore, reads, size } from './photo-kit.ts';
 
 // «Сфотографувати товар» (owner 2026-12-16): a shot in the shop → the AI reads it → she checks and saves.
 const shot = (page: Page) => page.locator('form[data-shot=new] input[type=file]');
 const SNAP = '.shot-top .web-chosen img';
 async function addProduct(page: Page, name: string, price = '2,19'): Promise<string> {
   await page.goto('/prices/new');
-  const f = form(page); await f.name.fill(name); await f.pack.fill('250'); await f.price.fill(price); await f.store.fill('Continente'); await f.save.click();
+  const f = form(page); await f.name.fill(name); await f.pack.fill('250'); await f.price.fill(price); await pickStore(page, 'Continente'); await f.save.click();
   await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
   return new URL(page.url()).pathname;
 }
@@ -171,7 +171,7 @@ test('typed values survive', async ({ page }) => {
   await shot(page).setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
   await expect(f.name).toHaveValue('Моя назва'); await expect(f.price).toHaveValue('1,11'); await expect(f.pack).toHaveValue('250');
   // another shot: what the first photo filled gives way, what she typed before either shot stays
-  await f.store.fill('Мій магазин');
+  await pickStore(page, 'Мій магазин');
   await reads(page, { nameUk: 'Інший товар', namePt: '', packQty: 500, packPriceEur: 4.99, unitPriceEur: 9.98 });
   await shot(page).setInputFiles(SMALL); await expect(f.pack).toHaveValue('500'); await expect(f.store).toHaveValue('Мій магазин'); await expect(f.price).toHaveValue('1,11'); await expect(f.name).toHaveValue('Моя назва');
   // a first shot that could not be read, then a retake

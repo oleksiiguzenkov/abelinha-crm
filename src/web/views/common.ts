@@ -16,7 +16,9 @@ export const TOASTS: Record<string, string> = {
   erased: 'Дані клієнта стерто', revoked: 'Пристрій відʼєднано', password: 'Пароль змінено', imported: 'Імпорт завершено', synced: 'Lidl Plus перевірено',
   hidden: 'Чат приховано', shown: 'Чат знову видно', added: 'Додано', read: 'Усе прочитано', login_sent: 'Код надіслано', connected: 'Підключення збережено',
   merged_bake: 'Обʼєднано в один торт', sent: 'Надіслано', lidl_lists: 'Списки Lidl Plus завантажено',
-  added_no_photo: 'Додано, але знімок не зберігся — сфотографуйте товар ще раз', saved_no_photo: 'Збережено, але знімок не зберігся — сфотографуйте товар ще раз',
+  added_no_photo: 'Додано, але знімок не зберігся — сфотографуйте товар ще раз', saved_no_photo: 'Збережено, але фото не зберіглося — оберіть або зробіть його ще раз',
+  added_my_photo: 'Додано. Обране фото вже недоступне, тому збережено ваш знімок', saved_my_photo: 'Збережено. Обране фото вже недоступне, тому збережено ваш знімок',
+  photo_search_on: 'Пошук фото підключено', photo_search_off: 'Пошук фото вимкнено',
 };
 
 export interface Shell { title: string; active: string; body: Raw | Raw[]; toast?: string; error?: boolean; fab?: boolean; banners?: Raw[] }

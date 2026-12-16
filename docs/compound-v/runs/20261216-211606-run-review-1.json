@@ -1,0 +1,78 @@
+{
+  "snapshot": "d5ea85dae1e5df2fd48ae0470f73f0370b4b2e57",
+  "summary": "Ship after the shop-name fixes: the request is met. AI only reads, pictures come from a button search, found pictures replace hers, and the shop is picked; a 390 px Chromium run of shot, search, take and save worked. No path was found that leaks the service key or overwrites a product photo. Open: two shop-name rules, a deleted price that returns after an unreadable tag, and two narrow picture cases. Not run: Playwright suites, WebKit, live SerpApi.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: config, start-up and secrets defaults are unchanged; the new key has no default",
+    "6 skipped: login and sessions are unchanged",
+    "7",
+    "8",
+    "9 skipped: one owner account; mixing one product's picture into another was tried under probe 2"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Two shops that differ only by web ending are merged: «Amazon.com» is stored as «Amazon.es»",
+      "evidence": "src/domain/stores.ts:36 storeKey() cuts .pt/.com/.es/.eu before comparing. With a product at Amazon.es, storeFor('Amazon.com') returned 'Amazon.es' (so did 'amazon'). The spec lists only case, accents, spaces, punctuation and legal tails as ignorable and says different shops must not be merged. High comes from the review floor for a normaliser that rewrites a valid value; the practical reach is small (online shops with two national sites), and no name now in production (Lidl, Continente, Partyval) is affected.",
+      "reproduce": "cd /tmp/tmp.d2gfYLvQaY/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep '>>' | grep Amazon",
+      "file": "src/domain/stores.ts",
+      "line_start": 34,
+      "line_end": 39,
+      "confidence": 0.9,
+      "recommendation": "Ignore the web ending only when one of the two names has none (Partyval.pt = Partyval); when both names carry an ending, the endings must be equal. Add Amazon.es/Amazon.com to lookalikes_stay_apart."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A common shop written with a space and a branch, or after «Loja», stays a separate shop",
+      "evidence": "src/domain/stores.ts:32. 'Mini Preço' gives Minipreço and 'Minipreço Setúbal' gives Minipreço, but 'Mini Preço Setúbal' and 'Inter Marché Setúbal' are kept as typed: a joined key is compared only with the first word or the whole name. 'Loja Lidl' is also kept; the previous rule (any name containing «lidl») stored it as Lidl, so it now falls out of the Lidl group that «Відправити в Lidl Plus» sends. KIND (line 25) has «магазин» but not its Portuguese word «loja». Row A36 promises spaces and branch words are both ignored.",
+      "reproduce": "cd /tmp/tmp.d2gfYLvQaY/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep '>>' | grep -E 'Mini|Inter|Loja'",
+      "file": "src/domain/stores.ts",
+      "line_start": 25,
+      "line_end": 33,
+      "confidence": 0.85,
+      "recommendation": "Also compare the brand key with the joined first 2 and 3 words, keeping the existing «Al di Là» exception, and add loja/lojas to KIND. Add these spellings to one_spelling_per_shop."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "A price she deleted comes back from the Lidl card when the price tag cannot be read",
+      "evidence": "src/web/routes/catalog.ts:743 calls takeCard() again after every tag shot. Card taken (1,65), price cleared by her, tag unreadable: the answer says «Ціну на знімку не видно…» yet carries card.v.price '1,65' with «Ціна з Lidl.», and app.js puts it in the form. The deleted test deleted_value_stays_deleted covered this rule for the old offers; no new test replaces it for Lidl cards. The same call refills any other card field that was cleared (read from the code, only price was run).",
+      "reproduce": "cd /tmp/tmp.d2gfYLvQaY/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p2.test.ts 2>&1 | grep '>>' | grep 'cleared price'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 742,
+      "line_end": 745,
+      "confidence": 0.85,
+      "recommendation": "After a tag, re-apply only card fields that still stood in the posted form (b[k] === net[k]); leave a field she emptied empty. Port deleted_value_stays_deleted to tests/lidlCards.test.ts."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Deleting a product during its picture search leaves the result, and the next new product can show those cards",
+      "evidence": "src/domain/photoSearch.ts:92 writes find-<id>.json after the request even when the product is gone (change() at 39-43 never checks). products.id has no AUTOINCREMENT (src/db/migrations.ts:43), so the newest id is reused. Observed: «Масло» (id 1) deleted during the search, new «Цукор» got id 1 and its page showed 12 cards and the words «Масло Portugal». Needs a delete within the search time of the newest product; nothing is saved without a tap.",
+      "reproduce": "cd /tmp/tmp.d2gfYLvQaY/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep '>>' | grep 'search del'",
+      "file": "src/domain/photoSearch.ts",
+      "line_start": 83,
+      "line_end": 93,
+      "confidence": 0.9,
+      "recommendation": "For a listed product, skip the late write when getProduct() no longer finds it (here and in takePicture), and call dropKept() for the id in createProduct's route or store created_at with the result."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "If the taken picture can no longer be found, the product is saved with no photo although her snapshot is still there",
+      "evidence": "src/web/routes/catalog.ts:779 returns null whenever photo_pick is set but unknown. The save answered t=added_no_photo, photo_url was null, the snapshot file was still on disk, and sending the form again with photo_pick empty did not attach it because the snapshot is already marked as saved. Likely route: a form opened before this deploy with a shop photo taken (the old form also posts photo_pick, kept in notes the new code does not read). That route is an inference; the save itself was run with an old-style notes file.",
+      "reproduce": "cd /tmp/tmp.d2gfYLvQaY/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p1.test.ts 2>&1 | grep '>>' | grep -E 'old pick|resend'",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 776,
+      "line_end": 781,
+      "confidence": 0.7,
+      "recommendation": "When takenPicture() finds nothing, fall back to shotBytes() so the snapshot is kept as the photo, or return the form with «Оберіть ще раз» before saving."
+    }
+  ]
+}

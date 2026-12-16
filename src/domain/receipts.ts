@@ -2,7 +2,8 @@
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
 import type { AiClient } from '../ai/client.ts';
-import { DomainError, listProducts, getProduct, createProduct, type Product, canonicalStore } from './catalog.ts';
+import { DomainError, listProducts, getProduct, createProduct, type Product } from './catalog.ts';
+import { storeFor } from './stores.ts';
 import { isValidDate, daysBetween } from '../lib/time.ts';
 import { cleanText } from './orders.ts';
 
@@ -15,17 +16,13 @@ export const OTHER_STORES = 'Інші й онлайн';
 
 export interface Store { id: number; name: string; online: number }
 export function listStores(db: DB): Store[] { return db.prepare('SELECT id, name, online FROM stores ORDER BY name COLLATE NOCASE').all() as Store[]; }
-export { canonicalStore } from './catalog.ts';
+export { canonicalStore } from './stores.ts';
 
-/** Adds a shop the first time a receipt names it (case-insensitive), returns its canonical name. */
+/** Adds a shop the first time a receipt names it, returns its one spelling. */
 export function ensureStore(db: DB, name: string, online: boolean, now: number): string {
-  const n = canonicalStore(cleanText(name, 40, 'store').replace(/\s+/g, ' '));
+  const n = storeFor(db, cleanText(name, 40, 'store'));
   if (!n) return 'Інше';
-  // SQLite NOCASE folds ASCII only: compare in JS so «MINIPREÇO» = «Minipreço»
-  const key = n.toLocaleLowerCase('pt');
-  const ex = (db.prepare('SELECT name FROM stores').all() as { name: string }[]).find((x) => x.name.toLocaleLowerCase('pt') === key);
-  if (ex) return ex.name;
-  db.prepare('INSERT INTO stores(name, online, created_at) VALUES (?,?,?)').run(n, online ? 1 : 0, now);
+  db.prepare('INSERT INTO stores(name, online, created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(n, online ? 1 : 0, now);
   return n;
 }
 export function storeGroup(db: DB, store: string): string {
@@ -65,7 +62,7 @@ export function createDraft(db: DB, d: { source: string; externalId?: string | n
   return tx(db, () => {
     if (d.externalId && db.prepare('SELECT 1 FROM receipts WHERE external_id = ?').get(d.externalId)) return 0;
     const products = listProducts(db);
-    const store = canonicalStore(d.store.trim().slice(0, 40));
+    const store = storeFor(db, d.store.trim().slice(0, 40));
     const fees = d.lines.filter((l) => l.isFee).reduce((t, l) => t + l.priceCents, 0);
     const id = Number(db.prepare('INSERT INTO receipts(source, external_id, store, purchased_at, file_path, total_cents, created_at, online, fees_cents) VALUES (?,?,?,?,?,?,?,?,?)')
       .run(d.source, d.externalId ?? null, store, d.date && isValidDate(d.date) ? d.date : null, d.filePath ?? null, d.totalCents, now, d.online ? 1 : 0, fees).lastInsertRowid);
@@ -120,7 +117,7 @@ export function editDraft(db: DB, id: number, e: { store?: string; date?: string
   tx(db, () => {
     const { r } = getReceipt(db, id);
     if (r.status !== 'draft') throw new DomainError('applied', 'Чек уже застосовано', 409);
-    if (e.store !== undefined) db.prepare('UPDATE receipts SET store = ? WHERE id = ?').run(canonicalStore(cleanText(e.store, 40, 'store')), id);
+    if (e.store !== undefined) db.prepare('UPDATE receipts SET store = ? WHERE id = ?').run(storeFor(db, cleanText(e.store, 40, 'store')), id);
     if (e.date !== undefined) {
       if (!isValidDate(e.date)) throw new DomainError('date', 'Вкажіть дату чека', 400, 'date');
       db.prepare('UPDATE receipts SET purchased_at = ? WHERE id = ?').run(e.date, id);

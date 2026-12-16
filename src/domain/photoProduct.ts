@@ -7,10 +7,12 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { DB } from '../db/index.ts';
 import type { ProductPhotoT } from '../ai/client.ts';
-import { listProducts, getProduct, canonicalStore, type Product } from './catalog.ts';
-import { listStores, ptNameFor } from './receipts.ts';
+import { listProducts, getProduct, type Product } from './catalog.ts';
+import { ptNameFor } from './receipts.ts';
+import { storeFor } from './stores.ts';
 import type { PreparedPhoto } from './productPhotos.ts';
-import type { WebFound } from './webOffers.ts';
+import type { Kept } from './photoSearch.ts';
+import type { LidlCandidate } from '../integrations/lidlSite.ts';
 import { num, parseEur } from '../lib/money.ts';
 
 export type Unit = 'g' | 'ml' | 'pcs';
@@ -29,6 +31,8 @@ export const UNREAD: Reading = { status: 'failed', several: false, name: '', nam
 
 /** One line of plain text: no control or text-direction characters, at most n characters. */
 export const clean = (s: string, n: number) => [...s.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/[\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim()].slice(0, n).join('').trim();
+/** «Fermento Royal (113 g)» → «Fermento Royal»: the size has its own field. */
+export const noSize = (s: string) => s.replace(/[\s,(–-]*(?:\d+\s*[xх×]\s*)?\d+(?:[.,]\d+)?\s*(?:г|гр|кг|мл|л|шт|g|gr|kg|ml|cl|l|un)\.?\)?(?![\p{L}\p{N}])/giu, '').trim();
 export const cents = (eur: number | null) => { if (eur === null || !Number.isFinite(eur)) return null; const c = Math.round(eur * 100); return c >= 1 && c <= 1_000_000 ? c : null; };
 export const key = (s: string) => s.replace(/\s+/g, ' ').trim().toLocaleLowerCase('uk');
 
@@ -53,14 +57,10 @@ export function readingFrom(db: DB, a: ProductPhotoT): Reading {
   if (low !== null && price === low) price = null;
   const cheaper = low !== null && (price === null || low < price) ? { cents: low, why: a.condition as 'card' | 'quantity' } : null;
   if (!unit) pack = null;
-  const r: Reading = { status: 'ok', several: a.several, name: clean(a.nameUk, 120), namePt: clean(a.namePt, 120), unit, pack, priceCents: price, store: knownStore(db, clean(a.store, 40)), loose: a.soldLoose, cheaper, doubt, matchId: null };
+  const r: Reading = { status: 'ok', several: a.several, name: clean(a.nameUk, 120), namePt: clean(a.namePt, 120), unit, pack, priceCents: price, store: storeFor(db, clean(a.store, 40)), loose: a.soldLoose, cheaper, doubt, matchId: null };
   if (!r.name && !r.namePt && !pack && price === null) return { ...r, status: 'blank' };
   r.matchId = findMatch(db, r, a.productId);
   return r;
-}
-export function knownStore(db: DB, name: string): string {
-  const n = canonicalStore(name);
-  return listStores(db).find((s) => key(s.name) === key(n))?.name ?? n;
 }
 /** The product this one clearly is: the same Portuguese name or the same name in the same unit, else the one the AI named. */
 export function findMatch(db: DB, r: Pick<Reading, 'name' | 'namePt' | 'unit'>, aiId: number | null): number | null {
@@ -128,9 +128,11 @@ export const waitingDir = (mediaDir: string) => path.join(mediaDir, 'lidl-cache'
 const notes = (file: string) => file.replace(/\.\w+$/, '.json');
 
 /** typed = what she wrote herself; read = what photos put into the form (a retake may replace only these) */
-export interface Shot { reading: Reading; typed: Partial<FormValues>; read: Partial<FormValues>; /** what the internet search found (webOffers.ts) */ web?: WebFound }
+export interface Shot { reading: Reading; typed: Partial<FormValues>; read: Partial<FormValues>;
+  /** the Lidl goods shown for it (lidlCards.ts); undefined = not looked for yet */ lidl?: LidlCandidate[];
+  /** pictures found on the internet, and the downloaded ones (photoSearch.ts) */ photos?: Kept }
 const readingOnly = (f: Filled): Partial<FormValues> => Object.fromEntries(f.filled.map((k) => [k, f.v[k]]));
-/** What the internet filled into this form (hidden field `net`): such a value gives way to a photo, a price tag or another choice. */
+/** What a Lidl card filled into this form (hidden field `net`): such a value gives way to a photo, a price tag or another card. */
 export function netOf(b: Record<string, string | undefined>): Partial<FormValues> {
   let o: unknown; try { o = JSON.parse(b.net || '{}'); } catch { return {}; }
   if (!o || typeof o !== 'object') return {};
@@ -168,15 +170,15 @@ export function shotBytes(mediaDir: string, file: string): Buffer | null {
 }
 export function dropShot(mediaDir: string, file: string): void {
   if (!SHOT.test(file)) return;
-  const pics = Object.values(loadShot(mediaDir, file)?.web?.pics ?? {}).filter((f): f is string => !!f && WAITING.test(f));
+  const pics = Object.values(loadShot(mediaDir, file)?.photos?.pics ?? {}).filter((f): f is string => !!f && WAITING.test(f));
   for (const f of [file, notes(file), ...pics]) fs.rmSync(path.join(waitingDir(mediaDir), f), { force: true });
 }
-/** Snapshots and web-find pictures whose form was never saved: gone after 24 hours. */
+/** Snapshots, found pictures and kept searches whose form was never saved: gone after 24 hours. */
 export function dropAbandoned(mediaDir: string, now: number): number {
   const dir = waitingDir(mediaDir); let n = 0;
   let files: string[]; try { files = fs.readdirSync(dir); } catch { return 0; }
   for (const f of files) {
-    if (!/^(web|shot)-[0-9a-f-]{36}\.\w+$/.test(f)) continue;
+    if (!/^((web|shot)-[0-9a-f-]{36}\.\w+|find-\d+\.json)$/.test(f)) continue;
     try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > WAITING_MS) { if (SHOT.test(f)) dropShot(mediaDir, f); else fs.rmSync(path.join(dir, f), { force: true }); n++; } } catch { /* taken by a save meanwhile */ }
   }
   return n;

@@ -20,17 +20,21 @@ export function jpegOf(w: number, h: number, orientation = 1): Buffer {
 export const file = (buffer: Buffer, name = 'IMG_0001.jpg', mimeType = 'image/jpeg') => ({ name, mimeType, buffer });
 export const SMALL = file(jpegOf(120, 90));
 export const form = (page: Page) => ({ name: page.locator('#f-name textarea, textarea[name=name]'), unit: page.locator('#f-unit'), pack: page.locator('input[name=pack]'), price: page.locator('input[name=price]'), store: page.locator('#f-store'), save: page.getByRole('button', { name: 'Зберегти', exact: true }) });
-export const size = (page: Page, sel: string) => page.locator(sel).evaluate(async (e: HTMLImageElement) => { await e.decode(); return [e.naturalWidth, e.naturalHeight]; });
-/** What the shop search finds for the next photo, and how many searches were paid for so far. */
-export async function finds(page: Page, next: Record<string, unknown> | 'fail' | 'hang') {
-  expect((await page.request.post('/__test/offers', { headers: { origin: ORIGIN }, data: { next } })).ok()).toBe(true);
+/** Picks a shop; a name that is not in the list goes through «Інший магазин…». */
+export async function pickStore(page: Page, name: string) {
+  const s = page.locator('#f-store');
+  if (await s.locator('option').evaluateAll((o, n) => o.some((x) => (x as HTMLOptionElement).value === n), name)) { await s.selectOption(name); return; }
+  await s.selectOption('+'); await page.locator('#f-store-new').fill(name);
 }
-export const searches = async (page: Page) => ((await (await page.request.get('/__test/offers')).json()) as { searches: number }).searches;
-/** [size in g, price, shop, page] */
-export const offers = (rows: [number, number | null, string, string?][], over: Record<string, unknown> = {}) => ({ nameUk: 'Розпушувач тіста Royal', namePt: 'Fermento em Pó Royal',
-  offers: rows.map(([packQty, priceEur, store, page]) => ({ title: 'Royal', unit: 'g', packQty, priceEur, store, productUrl: `https://shop.example.pt/${page ?? `p${packQty}`}` })), ...over });
-/** the owner's tin: the size is not in the photo */
-export const TIN = { nameUk: 'Розпушувач Royal', namePt: 'Royal', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' };
-export const ROYAL: [number, number | null, string][] = [[80, 1.89, 'Continente'], [80, 1.29, 'Auchan'], [113, 2.34, 'Continente'], [113, 1.59, 'Auchan'], [226, 4.39, 'Continente'], [226, 2.99, 'Auchan']];
-export const row = (page: Page, text: string) => page.locator('[data-web-offers] label', { hasText: text });
-export const found = (page: Page) => page.locator('[data-web-say][data-state=found]');
+/** The picture search: the key on «Підключення» and how the fake service behaves. */
+export const FAKE_KEY = 'fake-photo-search-key-0001';
+const ORIG = Array.from({ length: 14 }, (_x, i) => ({ title: `Фото ${i + 1}`, source: ['Continente', 'Auchan', 'Royal', 'Pingo Doce', 'El Corte Inglés', 'Mercado da Virtude', 'Made in Market'][i % 7], link: 'https://x.example.pt/', thumbnail: `https://img.example.pt/t/${i + 1}.png`, original: `https://img.example.pt/f/${i + 1}.png`, original_width: 600, original_height: 450 }));
+export async function images(page: Page, state: Record<string, unknown> = {}) {
+  const r = await page.request.post('/__test/images', { headers: { origin: ORIGIN }, data: { mode: 'ok', key: FAKE_KEY, delayMs: 0, results: ORIG, ...state } }); expect(r.ok()).toBe(true);
+}
+export const spent = async (page: Page) => ((await (await page.request.get('/__test/images')).json()) as { searches: number }).searches;
+export async function keyOn(page: Page) { await images(page); const r = await page.request.post('/more/connections/photo-search', { headers: { origin: ORIGIN }, form: { photoKey: FAKE_KEY } }); expect(r.ok()).toBe(true); }
+export async function keyOff(page: Page) { await page.request.post('/more/connections/photo-search/off', { headers: { origin: ORIGIN } }); }
+export const cards = (page: Page) => page.locator('[data-find-body] .pcard');
+export const lidlCards = (page: Page) => page.locator('[data-lidl-cards] .pcard');
+export const size = (page: Page, sel: string) => page.locator(sel).evaluate(async (e: HTMLImageElement) => { await e.decode(); return [e.naturalWidth, e.naturalHeight]; });

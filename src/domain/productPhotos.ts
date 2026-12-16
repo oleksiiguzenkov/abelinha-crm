@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DB } from '../db/index.ts';
 import { DomainError, getProduct, deleteProduct, type Product } from './catalog.ts';
 import { ptNameFor } from './receipts.ts';
+import { forgetProduct } from './photoSearch.ts';
 import { kvGet, kvSet, secretGet } from './kv.ts';
 import { lidlConfig, normalizeStoreId } from './lidlSend.ts';
 import { packFromText, detailPrice, LidlShoppingError, type LidlShoppingApi } from '../integrations/lidlShopping.ts';
@@ -106,24 +107,24 @@ function siteFailed(d: PhotoDeps, e: LidlSiteError) {
 function paused(d: PhotoDeps): boolean { const s = siteStatus(d.db); return !!s?.pausedUntil && s.pausedUntil > d.now(); }
 
 /** Downloads the candidate's image and stores the match; an own photo stays the shown photo (only the Lidl match changes). */
-async function applyMatch(d: PhotoDeps, id: number, c: LidlCandidate, cands: LidlCandidate[]): Promise<void> {
+async function applyMatch(d: PhotoDeps, id: number, c: LidlCandidate, cands: LidlCandidate[], linkOnly = false): Promise<void> {
   const before = mustProduct(d.db, id);
-  const own = before.photo_source === 'own';
+  const own = linkOnly || before.photo_source === 'own';
   const file = own ? null : await d.lidl.image(c.image, { lidlPlus: !!c.plusId }).then((img) => writePhoto(d.mediaDir, id, img.bytes, img.ext));
   let old: string | null = null;
   const done = d.db.transaction(() => {
     const p = getProduct(d.db, id);
     if (!p) return false;
-    const keepOwn = p.photo_source === 'own';
-    d.db.prepare('UPDATE products SET lidl_url = ?, lidl_title = ?, lidl_candidates = ?, lidl_checked_at = ?, photo_off = 0, lidl_plus_id = ? WHERE id = ?')
-      .run(c.url, c.title, JSON.stringify(cands), d.now(), c.plusId ?? null, id);
+    const keepOwn = linkOnly || p.photo_source === 'own';
+    d.db.prepare('UPDATE products SET lidl_url = ?, lidl_title = ?, lidl_candidates = ?, lidl_checked_at = ?, photo_off = CASE WHEN ? THEN photo_off ELSE 0 END, lidl_plus_id = ? WHERE id = ?')
+      .run(c.url, c.title, JSON.stringify(cands), d.now(), linkOnly ? 1 : 0, c.plusId ?? null, id);
     if (!keepOwn && file) {
       old = p.photo_url;
       d.db.prepare('UPDATE products SET photo_url = ?, photo_source = ? WHERE id = ?').run(file, c.plusId ? 'lidlplus' : 'lidl', id);
     }
     return true;
   }).immediate();
-  if (done && c.plusId) fillPlusPrice(d.db, id, c.priceCents, c.pack, d.now());
+  if (done && c.plusId && !linkOnly) fillPlusPrice(d.db, id, c.priceCents, c.pack, d.now());
   if (!done || (file && mustOwnRace(d.db, id, file))) removePhotoFile(d.mediaDir, file);
   if (old && old !== file) removePhotoFile(d.mediaDir, old);
 }
@@ -192,11 +193,12 @@ async function plusFind(d: PhotoDeps, p: Product): Promise<FindResult> {
   }
 }
 
-/** A product picked from the Lidl Plus search on «Новий продукт»: its Portuguese name, Lidl Plus id and photo. */
-export async function adoptPlusCandidate(d: PhotoDeps, id: number, c: LidlCandidate): Promise<void> {
+/** A product picked from the Lidl Plus search on «Новий продукт»: its Portuguese name, Lidl Plus id and photo.
+ *  `linkOnly`: a card taken on a snapshot's form; its photo, price and pack were already saved as the form showed them. */
+export async function adoptPlusCandidate(d: PhotoDeps, id: number, c: LidlCandidate, linkOnly = false): Promise<void> {
   d.db.prepare(`INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, 'Lidl', ?, NULL) ON CONFLICT DO NOTHING`).run(id, c.title.slice(0, 120));
   d.db.prepare('UPDATE products SET plus_checked_at = ? WHERE id = ?').run(d.now(), id);
-  try { await applyMatch(d, id, c, [c]); }
+  try { await applyMatch(d, id, c, [c], linkOnly); }
   catch (e) { log('lidlplus_adopt_photo_failed', { product: id, err: (e as Error).message }); d.db.prepare('UPDATE products SET plus_checked_at = NULL WHERE id = ?').run(id); }
 }
 
@@ -225,6 +227,7 @@ export function deleteProductWithPhoto(d: Pick<PhotoDeps, 'db' | 'mediaDir'>, id
   const p = getProduct(d.db, id);
   deleteProduct(d.db, id);
   if (p) removePhotoFile(d.mediaDir, p.photo_url);
+  forgetProduct(d.mediaDir, id);
 }
 
 export interface PreparedPhoto { bytes: Buffer; ext: 'png' | 'jpg' | 'webp'; orientation: number }

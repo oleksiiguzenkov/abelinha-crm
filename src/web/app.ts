@@ -44,9 +44,9 @@ export interface AppDeps {
   web?: { fetchFn?: typeof fetch; resolve?: import('../integrations/webShop.ts').Resolve };
   /** how long a shop snapshot waits for the AI before its form opens unfilled (default 40 s) */
   photoLimitMs?: number;
-  /** the same for its search in online shops (default 90 s), and how long one request waits for it before the page asks again (default 20 s) */
-  webLimitMs?: number;
-  webHoldMs?: number;
+  /** the picture search (SerpApi; tests and fakes mode pass fakeImages), its time limit (default 30 s), how long one request waits for
+   *  it before the page asks again (default 20 s), and the limit of the free Lidl lookup (default 10 s) */
+  photoSearch?: { fetchFn?: typeof fetch; limitMs?: number; holdMs?: number; lidlMs?: number };
 }
 export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean; lidl: LidlSite; lidlPlus: () => LidlShoppingApi }
 

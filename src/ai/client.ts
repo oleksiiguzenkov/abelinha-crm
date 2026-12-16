@@ -50,20 +50,6 @@ export const ProductPhotoOut = z.object({
   store: z.string(), productId: z.number().int().nullable(),
 });
 export type ProductPhotoT = z.infer<typeof ProductPhotoOut>;
-/** The photographed product in Portuguese online shops (owner 2026-12-16: «найти товар в интернете и взять оттуда все его реквизиты»):
- *  one offer per pack size and shop. likely = the index of the size printed on the photographed pack, else null. */
-export const WebOffersOut = z.object({
-  found: z.boolean(), nameUk: z.string(), namePt: z.string(),
-  offers: z.array(z.object({ title: z.string(), unit: z.enum(['g', 'ml', 'pcs']), packQty: z.number().nullable(), priceEur: z.number().nullable(), store: z.string(), productUrl: z.string() })),
-  likely: z.number().int().nullable(), photoPages: z.array(z.string()),
-});
-export type WebOffersT = z.infer<typeof WebOffersOut>;
-export interface WebOffersInput {
-  /** one line: what the first look read on the photo */
-  read: string;
-  turn?: 0 | 90 | 180 | 270;
-  signal?: AbortSignal;
-}
 export interface ProductPhotoInput {
   /** the pack (first shot) or its price tag (second shot) */
   look: 'pack' | 'tag';
@@ -120,8 +106,6 @@ export interface AiClient {
   webProduct(query: string): Promise<WebProductT>;
   /** One shop snapshot (a pack, a shelf, a price tag) → what is readable on it. */
   productPhoto(image: Buffer, mime: string, i: ProductPhotoInput): Promise<ProductPhotoT>;
-  /** The same snapshot → that product's sizes and prices in Portuguese online shops, with the web search tool. */
-  webOffers(image: Buffer, mime: string, i: WebOffersInput): Promise<WebOffersT>;
 }
 
 
@@ -204,18 +188,6 @@ export class FakeAi implements AiClient {
     if (next === 'hang') return new Promise((_ok, no) => { i.signal?.addEventListener('abort', () => no(new Error('fake_ai_timeout'))); });
     return { kind: 'product', several: false, nameUk: 'Масло вершкове Mimosa', namePt: 'Mimosa Manteiga com Sal 250g', unit: 'g', packQty: 250, soldLoose: false,
       packPriceEur: 2.59, unitPriceEur: 10.36, conditionalPriceEur: null, condition: 'none', store: 'Continente', productId: null, ...next };
-  }
-  /** the next search answers, oldest first ('fail', 'hang' as above; delayMs = answers later); none left = nothing found */
-  offers: ((Partial<WebOffersT> & { delayMs?: number }) | 'fail' | 'hang')[] = [];
-  offerInputs: { image: Buffer; mime: string; i: WebOffersInput }[] = [];
-  async webOffers(image: Buffer, mime: string, i: WebOffersInput): Promise<WebOffersT> {
-    this.use('websearch', i.read); this.offerInputs.push({ image, mime, i });
-    const next = this.offers.shift() ?? { found: false };
-    if (next === 'fail') throw new Error('fake_ai_failed');
-    if (next === 'hang') return new Promise((_ok, no) => { i.signal?.addEventListener('abort', () => no(new Error('fake_ai_timeout'))); });
-    const { delayMs, ...a } = next;
-    if (delayMs) await new Promise((ok) => setTimeout(ok, delayMs));
-    return { found: true, nameUk: '', namePt: '', offers: [], likely: null, photoPages: [], ...a };
   }
   async translateIn(text: string): Promise<TranslateInT> {
     this.use('translate', text);

@@ -21,6 +21,7 @@ export function value(html: string, name: string): string {
   const un = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const main = html.slice(html.indexOf('class="card pad stack"'));
   if (name === 'unit') return /<select id="f-unit"[\s\S]*?<option value="(\w*)" selected/.exec(main)?.[1] ?? '';
+  if (name === 'store') return un(/<select id="f-store"[\s\S]*?<\/select>/.exec(main)?.[0].match(/<option value="([^"]*)" selected/)?.[1] ?? '');
   const area = new RegExp(`<textarea[^>]*name="${name}"[^>]*>([^<]*)<`).exec(main);
   if (area) return un(area[1]).trim();
   const tagText = new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(main)?.[0];

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { pickStore } from './photo-kit.ts';
 
 // Product photos from lidl.pt (fakes mode answers from tests/fixtures/lidl), own photo, «Без фото»; design shots (A29–A32, A36, A51).
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -7,7 +8,7 @@ async function newProduct(page: Page, name: string, store: string): Promise<stri
   await page.goto('/prices/new');
   await page.getByLabel('Назва українською').fill(name);
   await page.getByLabel('Упаковка').fill('250');
-  await page.getByLabel('Магазин').fill(store);
+  await pickStore(page, store);
   await page.getByRole('button', { name: 'Зберегти' }).click();
   await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);
   return new URL(page.url()).pathname;
@@ -117,7 +118,7 @@ test('photo zoom: hover peek and lightbox without leaving the list', async ({ pa
   await page.goto('/prices/new');
   await page.getByLabel('Назва українською').fill('Кориця зум');
   await page.getByLabel('Упаковка').fill('30');
-  await page.getByLabel('Магазин').fill('Lidl');
+  await pickStore(page, 'Lidl');
   await page.locator('form button[type=submit]').last().click();
   await page.setInputFiles('#photo input[type=file]', { name: 'p.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.locator('#photo')).toContainText('Своє фото');
@@ -155,7 +156,7 @@ test('new product: Ukrainian name + space lists Lidl products; a pick fills the 
   await item.click();
   await expect(page.getByLabel('Упаковка')).toHaveValue('30');
   await expect(page.getByLabel('Ціна упаковки, €')).toHaveValue('0,78');
-  await expect(page.getByLabel('Магазин')).toHaveValue('Lidl');
+  await expect(page.getByLabel('Магазин', { exact: true })).toHaveValue('Lidl');
   await page.screenshot({ path: '.tmp/shots/lidl-picked.png' });
   await page.locator('form button[type=submit]').last().click();
   await expect(page).toHaveURL(/\/prices\/\d+\?t=added/);

@@ -21,6 +21,8 @@ export interface FakeLidlState {
   requests: FakeLidlRequest[];
   /** the store's assortment answered by the catalog search (raw result objects) */
   catalog: Record<string, unknown>[];
+  /** what the real search answered on 2026-12-16, by the first word of the question; such a word is not looked up in `catalog` */
+  measured: Record<string, Record<string, unknown>[]>;
   /** the public shop directory (raw objects); null answers 503 */
   stores: Record<string, unknown>[] | null;
 }
@@ -32,6 +34,7 @@ export function freshFakeState(): FakeLidlState {
       { id: 'list-casa', title: 'Casa', items: [] },
     ],
     favoriteStore: 'PT1234', token: 'ok', api: 'ok', dropWrites: false, validAccess: new Set(), issued: 0, requests: [],
+    measured: structuredClone(MEASURED),
     stores: [
       { storeKey: 'PT1234', name: 'Setúbal - São Julião', address: 'Avenida de Moçambique 4B', postalCode: '2900-082', locality: 'Setúbal', isTest: false },
       { storeKey: 'PT4321', name: 'Aveiro - Esgueira', address: 'Avenida da Europa 458', postalCode: '3800-034', locality: 'Aveiro', isTest: false },
@@ -49,6 +52,13 @@ export function freshFakeState(): FakeLidlState {
   };
 }
 
+const good = (n: number, brand: string, title: string, size: string, price: number) => ({ id: `77000000000${String(n).padStart(2, '0')}_PT`, title, brand, subtitles: ['1 kg = 1.00', size], imageUrl: `https://mam.cdn.schwarz/m/77000${n}_m.png`, productLine: 'Food', price });
+const MEASURED: FakeLidlState['measured'] = {
+  oliveira: [good(1, 'OLIVEIRA DA SERRA', 'Azeite Virgem Extra', '750ml', 3.79), good(2, 'MOURA', 'Azeite Virgem Extra DOP', '750ml', 5.99), good(3, 'Chaparro', 'Azeite Virgem Extra', '750ml', 4.49)],
+  sondey: [good(11, 'Sondey', 'Bolachas com Canela', '470g', 1.59), good(12, 'Milbona', 'Molho Béchamel', '200ml', 0.65), good(13, 'Milbona', 'Queijo Gouda Ralado', '200g', 1.69), good(14, 'MIMOSA', 'Nata Cremosa', '200ml', 1.09)],
+  milbona: [good(21, 'Milbona', 'Iogurte Grego de Morango', '4x125g', 1.65), good(22, 'Milbona', 'Iogurte Grego Natural', '1kg', 2.49), good(23, 'Milbona', 'Iogurte Líquido Morango', '4x180g', 1.35), good(24, 'NESTLÉ', 'Kéfir Morango', '500g', 1.99), good(25, 'Milbona', 'Manteiga com Sal', '250g', 1.99), good(26, 'Milbona', 'Manteiga sem Sal', '250g', 1.99)],
+  royal: [good(31, 'Belbake', 'Fermento em Pó', '6x16g', 0.49), good(32, 'Milbona', 'Queijo Fundido para Barrar', '200g', 0.99)],
+};
 const json = (status: number, body: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fetch: typeof fetch; state: FakeLidlState } {
@@ -101,6 +111,7 @@ export function fakeLidlShopping(state: FakeLidlState = freshFakeState()): { fet
           price: { price: c.price, priceWithoutDeposit: c.price, deposit: null, symbol: '€', annotations: subs, annotationsWithoutDeposit: subs }, productLine: c.productLine });
       }
       const q = (new URL(url).searchParams.get('q') ?? '').toLowerCase();
+      const known = state.measured[q.split(' ')[0]]; if (known) return json(200, { results: known });
       return json(200, { results: state.catalog.filter((c) => String(c.title).toLowerCase().includes(q.split(' ')[0])) });
     }
     const m = /\/v5\/lists\/([^/?]+)$/.exec(url);

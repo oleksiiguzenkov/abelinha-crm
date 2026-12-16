@@ -12,7 +12,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_CANDIDATES = 6;
 
 /** `plusId`: a Lidl Plus catalog product (its image lives on the Lidl Plus CDN, its url is a lidl.pt search link). */
-export interface LidlCandidate { title: string; url: string; image: string; pack: string | null; plusId?: string; priceCents?: number | null }
+export interface LidlCandidate { title: string; url: string; image: string; pack: string | null; plusId?: string; priceCents?: number | null; /** as the Lidl Plus catalogue names it; '' = it names none */ brand?: string }
 export type LidlFailure = 'http' | 'blocked' | 'layout' | 'network' | 'image';
 export class LidlSiteError extends Error {
   name = 'LidlSiteError';

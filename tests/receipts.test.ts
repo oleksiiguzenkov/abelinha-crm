@@ -177,13 +177,13 @@ test('stores_grow_from_receipts', async () => {
   const id = createDraft(db, { source: 'upload', store: 'Minipreço Setúbal', date: '2026-12-09', totalCents: 119,
     lines: [{ raw: 'NATAS 200ML', name: 'Вершки 35%', priceCents: 119, packQty: 200, baseUnit: 'ml', isIngredient: true, productId: cream }] }, NOW);
   applyReceipt(db, id, NOW);
-  assert.ok(listStores(db).some((s) => s.name === 'Minipreço Setúbal'), 'a new shop is added from the receipt');
+  assert.ok(listStores(db).some((s) => s.name === 'Minipreço'), 'a new shop is added from the receipt, under its one spelling');
   // same shop, other case: no duplicate
   const id2 = createDraft(db, { source: 'upload', store: 'MINIPREÇO SETÚBAL', date: '2026-12-10', totalCents: 119,
     lines: [{ raw: 'NATAS 200ML', name: 'Вершки 35%', priceCents: 119, packQty: 200, baseUnit: 'ml', isIngredient: true, productId: cream }] }, NOW);
   applyReceipt(db, id2, NOW);
-  assert.equal(listStores(db).filter((s) => s.name.toLowerCase() === 'minipreço setúbal').length, 1);
-  assert.equal(getProduct(db, cream)!.store, 'Minipreço Setúbal');
+  assert.equal(listStores(db).filter((s) => /minipre/i.test(s.name)).length, 1);
+  assert.equal(getProduct(db, cream)!.store, 'Minipreço');
   assert.equal(storeGroup(db, 'Lidl'), 'Lidl');
   assert.equal(storeGroup(db, 'Minipreço Setúbal'), 'Інші й онлайн');
 });
@@ -290,7 +290,7 @@ test('lidl_branch_name_is_the_chain', async () => {
   const { createDraft, applyReceipt, canonicalStore } = await import('../src/domain/receipts.ts');
   const { freshDb, NOW } = await import('./helpers.ts');
   assert.equal(canonicalStore('LIDL & Cia - Setubal - Sao Juliao'), 'Lidl');
-  assert.equal(canonicalStore('Continente Modelo'), 'Continente Modelo');
+  assert.equal(canonicalStore('Continente Modelo'), 'Continente');
   const db = freshDb();
   const rid = createDraft(db, { source: 'upload', store: 'LIDL & Cia - Setubal - Sao Juliao', date: '2026-12-10', totalCents: null, lines: [{ raw: 'CHANTILLY', name: 'Збиті вершки', priceCents: 159, packQty: 200, baseUnit: 'g', isIngredient: true, productId: null }] }, NOW);
   applyReceipt(db, rid, NOW);

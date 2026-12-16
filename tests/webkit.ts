@@ -14,6 +14,9 @@ import { processOutbox } from '../src/domain/outbox.ts';
 import { LidlSite } from '../src/integrations/lidlSite.ts';
 import { fixtureFetch, TINY_PNG, type FixtureLog } from '../src/integrations/lidlFixtures.ts';
 import { fakeWebShop } from '../src/integrations/webShop.ts';
+import { fakeImages, FAKE_KEY, type FakeImagesState } from '../src/integrations/imageSearch.ts';
+import { secretSet } from '../src/domain/kv.ts';
+import { deriveKey } from '../src/lib/crypto.ts';
 import type { DB } from '../src/db/index.ts';
 import { fakeLidlShopping, type FakeLidlState } from '../src/integrations/lidlShoppingFake.ts';
 import { JevHttp } from '../src/ai/jev.ts';
@@ -28,8 +31,10 @@ export interface Web {
   lidlLog: FixtureLog; mediaDir: string;
   /** the fake Lidl Plus shopping-list server the app talks to */
   lidlPlus: FakeLidlState;
-  /** every page and picture asked from the fake web shop */
+  /** every picture and page asked from the fake web */
   shopUrls: string[];
+  /** the fake picture search service; `images: true` stores its key */
+  images: FakeImagesState;
   /** the fake Jev server, when the app was built with a Jev key (`web({ jev: true })`) */
   jev: FakeJevState | null;
   get(url: string): Promise<{ status: number; body: string; headers: Record<string, unknown> }>;
@@ -42,7 +47,7 @@ function enc(form: Record<string, string | number | string[]>): string {
   return p.toString();
 }
 
-export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch; jev?: boolean; photoLimitMs?: number; webLimitMs?: number; webHoldMs?: number } = {}): Promise<Web> {
+export async function web(o: { login?: boolean; now?: number; env?: Record<string, string>; lidlFetch?: typeof fetch; jev?: boolean; photoLimitMs?: number; images?: boolean; photoSearch?: { limitMs?: number; holdMs?: number; lidlMs?: number } } = {}): Promise<Web> {
   const db = freshDb();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abw-'));
   const now = () => o.now ?? NOW;
@@ -55,13 +60,15 @@ export async function web(o: { login?: boolean; now?: number; env?: Record<strin
   const mediaDir = path.join(dir, 'media');
   const lidlPlus = fakeLidlShopping();
   const webShop = fakeWebShop(TINY_PNG);
+  const fi = fakeImages();
+  if (o.images) secretSet(db, deriveKey(cfg.appSecret, 'secrets'), 'photo_search_key', FAKE_KEY, now());
   const fj = o.jev ? fakeJev() : null;
   const jev = fj ? new JevHttp(db, fj.state.key, now, fj.fetch) : null;
   const app = await buildApp({ db, cfg, ai, jev, lidl, paths: { dataDir: dir, mediaDir, ledger: path.join(dir, 'erasures.jsonl') }, now, onQueued: () => { void processOutbox(db, now); },
-    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} }, web: webShop, photoLimitMs: o.photoLimitMs, webLimitMs: o.webLimitMs, webHoldMs: o.webHoldMs });
+    lidlPlusFetch: lidlPlus.fetch, lidlPlusClock: { now, sleep: async () => {} }, web: webShop, photoLimitMs: o.photoLimitMs, photoSearch: { ...o.photoSearch, fetchFn: fi.fetch } });
   await app.ready();
   const w: Web = {
-    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, shopUrls: webShop.urls, jev: fj?.state ?? null,
+    db, app, ai, fakes, cookie: '', dir, lidlLog, mediaDir, lidlPlus: lidlPlus.state, shopUrls: webShop.urls, images: fi.state, jev: fj?.state ?? null,
     async get(url) { const r = await app.inject({ method: 'GET', url, headers: { cookie: w.cookie } }); return { status: r.statusCode, body: r.body, headers: r.headers }; },
     async post(url, form, po = {}) {
       const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', cookie: po.cookie ?? w.cookie };

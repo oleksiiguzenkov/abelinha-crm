@@ -119,7 +119,7 @@ export function parseCatalog(v: unknown): LidlCandidate[] {
     const subs = Array.isArray(o.subtitles) ? o.subtitles.filter((s): s is string => typeof s === 'string') : [];
     const pack = subs.find((s) => !s.includes('=')) ?? null;
     const priceCents = typeof o.price === 'number' && Number.isFinite(o.price) && o.price > 0 && o.price < 10000 ? Math.round(o.price * 100) : null;
-    out.push({ title, url: `https://www.lidl.pt/q/search?q=${encodeURIComponent(title)}#lp-${encodeURIComponent(o.id)}`, image: img.toString(), pack: pack ? pack.slice(0, 40) : null, plusId: o.id.slice(0, 64), priceCents });
+    out.push({ title, url: `https://www.lidl.pt/q/search?q=${encodeURIComponent(title)}#lp-${encodeURIComponent(o.id)}`, image: img.toString(), pack: pack ? pack.slice(0, 40) : null, plusId: o.id.slice(0, 64), priceCents, brand: brand.slice(0, 60) });
     if (out.length >= 12) break;
   }
   return out;

@@ -19,6 +19,8 @@ import { channels, channelInfo } from '../../channels/registry.ts';
 import { verifyInstagramSignature, parseInstagramWebhook } from '../../channels/adapters.ts';
 import { ingest } from '../../domain/sync.ts';
 import { secretSet, secretGet, kvGet, kvSet } from '../../domain/kv.ts';
+import { SerpApiImages, ImageSearchError } from '../../integrations/imageSearch.ts';
+import { searchState, noteSearchState } from '../../domain/photoSearch.ts';
 import { encrypt, sha256 } from '../../lib/crypto.ts';
 import { saveSubscription } from '../../jobs/push.ts';
 import { budgetState } from '../../ai/budget.ts';
@@ -288,6 +290,20 @@ ${has ? html`<form method="post" action="/more/connections/jev/check" class="inl
 ${err ? html`<span class="err" id="e-jev">${err.message}</span>` : ''}
 ${!has || st?.status === 'error' ? techDetails(false, html`<p class="small muted" style="margin:0">${has ? html`Код помилки: <code>${st?.err ?? ''}</code>. Ключ на сервері: <code>TYPESAFE_API_KEY</code>.` : html`Ключ TypeSafe AI задається на сервері: <code>TYPESAFE_API_KEY</code>.`}</p>`) : ''}</div>`;
   };
+  /** «Пошук фото в інтернеті»: the key of the picture search service (SerpApi). It is stored encrypted and never shown again. */
+  const photoSearchCard = (errors: FieldErr[]) => {
+    const has = !!secretGet(db, ctx.secretKey, 'photo_search_key'); const st = has ? searchState(db)?.status ?? 'ok' : null;
+    const form = html`<form method="post" action="/more/connections/photo-search" class="stack">${field({ name: 'photoKey', label: has ? 'Новий ключ' : 'Ключ', type: 'password', autocomplete: 'off', errors, hint: 'Після збереження ключ більше не показується.' })}${button('Зберегти', { kind: has ? '' : 'primary' })}</form>`;
+    const steps = html`<ol class="isteps small"><li>Відкрийте <a href="https://serpapi.com/users/sign_up" target="_blank" rel="noopener noreferrer">сторінку реєстрації SerpApi</a> і створіть безкоштовний обліковий запис.</li><li>Підтвердьте пошту й телефон, якщо сайт попросить.</li><li>Відкрийте <a href="https://serpapi.com/manage-api-key" target="_blank" rel="noopener noreferrer">сторінку з ключем</a>, скопіюйте ключ і вставте його сюди.</li></ol>`;
+    return html`<div class="card pad stack" id="photo-search">
+<div class="between"><strong>Пошук фото в інтернеті</strong>${st === null ? chip('не підключено') : st === 'key' ? chip('ключ не підходить', 'alert') : st === 'quota' ? chip('пошуки закінчилися', 'alert') : chip('працює', 'ok')}</div>
+<p class="small ${st === 'key' || st === 'quota' ? '' : 'muted'}" style="margin:0">${st === null ? 'Щоб замінити невдале фото товару гарним з інтернету. Безкоштовно 250 пошуків на місяць.'
+      : st === 'key' ? 'Сервіс пошуку не прийняв ключ. Вставте новий ключ або приберіть старий.'
+      : st === 'quota' ? 'Безкоштовні пошуки на цей місяць закінчилися. Коли почнеться новий місяць, пошук запрацює сам.'
+      : 'Кнопка «Знайти фото в інтернеті» є на сторінці кожного товару. Назовні йде лише назва товару.'}</p>
+${has && st !== 'key' ? html`<details ${errors.some((e) => e.field === 'photoKey') ? raw('open') : ''}><summary>Замінити ключ</summary>${steps}${form}</details>` : html`${steps}${form}`}
+${has ? html`<div class="conn-off">${postButton('/more/connections/photo-search/off', 'Прибрати', { kind: 'danger', sm: true, confirm: 'Прибрати ключ? Кнопка пошуку фото зникне.' })}</div>` : ''}</div>`;
+  };
   const connectionsPage = async (errors: FieldErr[] = [], input: { listId?: string; storeId?: string } = {}) => {
     if (lidlListsCache(db)) await loadLidlStores(db, ctx.lidlPlus(), ctx.now(), { onlyIfMissing: true });
     const rows = new Map((db.prepare('SELECT id, status, last_error, connected_at FROM channels').all() as { id: string; status: string; last_error: string | null; connected_at: number | null }[]).map((r) => [r.id, r]));
@@ -336,6 +352,7 @@ ${field({ name: 'selfId', label: 'ID Instagram-акаунта', errors, optional
 <p class="small muted" style="margin:0">Webhook: <code>${ctx.cfg.publicOrigin}/webhooks/instagram</code></p>`)}`)}
 </div>`)}
 ${section('ШІ', jevCard(errors))}
+${section('Фото товарів', photoSearchCard(errors))}
 ${section('Lidl Plus', html`<div class="card pad stack" id="lidl">
 <div class="between"><strong>Lidl Plus</strong>${lidlState === 'expired' ? chip('потрібно увійти знову', 'alert') : lidlState === 'ok' ? chip('працює', 'ok') : lidlState === 'saved' ? chip('підключено') : chip('не підключено')}</div>
 <p class="small ${lidlState === 'expired' ? '' : 'muted'}" style="margin:0">${lidlState === 'expired' ? 'Lidl Plus більше не впускає CRM: чеки й ціни не оновлюються самі. Доступ поновлює той, хто налаштовував CRM. Ціни поки можна вводити вручну або з фото чека.'
@@ -400,6 +417,23 @@ ${lidlListCard(errors, input)}`)}`;
     dropAccessToken(db, ctx.secretKey); // the next request logs in with the new token (A21)
     kvSet(db, 'lidl', { ...kvGet<Record<string, unknown>>(db, 'lidl', {}), status: 'saved' }, ctx.now());
     return see(reply, '/more/connections?t=connected');
+  });
+  app.post('/more/connections/photo-search', async (req, reply) => {
+    const key = String(body(req).photoKey ?? '').trim();
+    const no = async (message: string, status: number) => sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage([{ field: 'photoKey', message }]) }), status);
+    if (!/^[\w-]{16,200}$/.test(key)) return no('Вставте ключ повністю', 400);
+    let left: number | null;
+    try { left = (await new SerpApiImages(key, ctx.photoSearch?.fetchFn).check(AbortSignal.timeout(15_000))).left; }
+    catch (e) {
+      const why = e instanceof ImageSearchError ? e.why : 'failed'; log('photo_search_key_refused', { code: why });
+      return why === 'key' ? no('Ключ не підійшов. Скопіюйте його ще раз.', 400) : no('Не вдалося перевірити ключ. Спробуйте трохи пізніше.', 502);
+    }
+    secretSet(db, ctx.secretKey, 'photo_search_key', key, ctx.now()); noteSearchState(db, left === 0 ? 'quota' : 'ok', ctx.now());
+    return see(reply, '/more/connections?t=photo_search_on#photo-search');
+  });
+  app.post('/more/connections/photo-search/off', async (_req, reply) => {
+    secretSet(db, ctx.secretKey, 'photo_search_key', null, ctx.now());
+    return see(reply, '/more/connections?t=photo_search_off#photo-search');
   });
   const lidlPage = async (reply: Rep, errors: FieldErr[], status: number, input: { listId?: string; storeId?: string } = {}) =>
     sendHtml(reply, shell(db, { title: 'Підключення', active: 'more', error: true, body: await connectionsPage(errors, input) }), status);

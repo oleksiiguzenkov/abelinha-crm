@@ -1,0 +1,25 @@
+{
+  "snapshot": "18c74ce78eb3d95c8d1109cd899eb564fc97114a",
+  "summary": "Ship after one small fix in app.js. F1, F2, F4 and F5 are fixed, each with a test in the tree; F3 is fixed on the server and for a price cleared before the tag shot, but a price she types or clears while the tag is being read is still overwritten by the Lidl card's. No regression found in re-saved shop names, the Lidl Plus group, deleting a product with a photo and an order, or an existing own photo; the unit suite is green. Not run: the Playwright suites (port 3999 in use), WebKit, live services.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5"
+  ],
+  "findings": [
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Still open in the browser: a price she types or clears while the tag is being read is replaced by the Lidl card's old price",
+      "evidence": "public/app.js:619 calls photoFind.putCard(d.card) without the check that line 616 makes for d.fill (el.value !== before[n]), and putCard (541-546) writes all five fields; line 614 stops only when the tag had a readable price. The tag form is not locked while it waits. Observed in Chromium at 390 px with the tag answer delayed 0.9 s and an unreadable tag: card 1,65, she typed 9 during the reading, and the field went back to 1,65; clearing it during the reading also brought 1,65 back. Nothing tells her the price was changed. The part reported in round 1 (price cleared before the tag shot) is fixed and tested by deleted_value_stays_deleted. The round-1 tree did the same, so this is a remaining part of F3 and not a new regression.",
+      "reproduce": "cd /tmp/tmp.W62SAKi310/tree && (bash .review-probes/server.sh > .review-probes/server.log 2>&1 &) ; sleep 8; bash scripts/n22.sh node .review-probes/b2.mjs | grep 'during the reading'  # then stop the process on port 4055",
+      "file": "public/app.js",
+      "line_start": 612,
+      "line_end": 620,
+      "confidence": 0.95,
+      "recommendation": "When any of FORM_FIELDS changed since `before`, do not apply d.card as it is: skip it, or ask again with the current form as the card tap does at line 552. If fields are skipped one by one, drop them from `net` too. Add the case to e2e/photo-lidl.spec.ts with a delayed tag answer."
+    }
+  ]
+}

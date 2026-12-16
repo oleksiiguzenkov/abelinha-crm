@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DB } from '../db/index.ts';
+import { storeFor } from './stores.ts';
 import type { Video } from './videos.ts';
 
 export class DomainError extends Error {
@@ -103,20 +104,17 @@ export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pc
 export function getProduct(db: DB, id: number): Product | undefined { return db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Product | undefined; }
 export function listProducts(db: DB): Product[] { return db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all() as Product[]; }
 
-/** A Lidl branch name («LIDL & Cia - Setubal - Sao Juliao», from a receipt or typed) is the chain «Lidl»: the shopping list
- *  groups by it and «Відправити в Lidl Plus» sends only the «Lidl» group (owner 2026-12-13: the button was missing).
- *  Same rule as migration 18 (any name containing «lidl»). */
-export function canonicalStore(name: string): string {
-  return /lidl/i.test(name) ? 'Lidl' : name;
-}
+/** The shopping list groups by the shop and «Відправити в Lidl Plus» sends only the «Lidl» group, so a name is stored in one spelling only. */
+export { canonicalStore } from './stores.ts';
 
 export function createProduct(db: DB, p: { name: string; base_unit: 'g' | 'ml' | 'pcs'; pack_qty: number; store: string; price_cents: number | null; price_date?: string | null; photo_url?: string | null; group_name?: string }, now = Date.now()): number {
+  const store = storeFor(db, p.store);
   return db.transaction(() => {
     const id = Number(db.prepare('INSERT INTO products(name, base_unit, pack_qty, store, price_cents, price_date, photo_url, group_name, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(p.name, p.base_unit, p.pack_qty, canonicalStore(p.store), p.price_cents, p.price_date ?? null, p.photo_url ?? null, p.group_name ?? 'Інше', now).lastInsertRowid);
+      .run(p.name, p.base_unit, p.pack_qty, store, p.price_cents, p.price_date ?? null, p.photo_url ?? null, p.group_name ?? 'Інше', now).lastInsertRowid);
     if (p.price_cents !== null && p.price_date) {
       db.prepare('INSERT INTO price_history(product_id, price_cents, pack_qty, store, purchased_at, created_at) VALUES (?,?,?,?,?,?)')
-        .run(id, p.price_cents, p.pack_qty, canonicalStore(p.store), p.price_date, now);
+        .run(id, p.price_cents, p.pack_qty, store, p.price_date, now);
     }
     return id;
   })();
@@ -126,6 +124,7 @@ export function createProduct(db: DB, p: { name: string; base_unit: 'g' | 'ml' |
 export function updateProduct(db: DB, id: number, p: { name?: string; base_unit?: 'g' | 'ml' | 'pcs'; pack_qty?: number; store?: string; price_cents?: number | null; group_name?: string; not_bought?: boolean }, today: string, now = Date.now()): void {
   const cur = getProduct(db, id);
   if (!cur) throw new DomainError('not_found', 'Продукт не знайдено', 404);
+  const store = storeFor(db, p.store ?? cur.store);
   db.transaction(() => {
     const priceChanged = p.price_cents !== undefined && p.price_cents !== cur.price_cents;
     const packChanged = p.pack_qty !== undefined && p.pack_qty !== cur.pack_qty;
@@ -133,12 +132,12 @@ export function updateProduct(db: DB, id: number, p: { name?: string; base_unit?
     // a new unit: the amount at home was in the old one (3 шт is not 3 г), so it is cleared (review F4)
     const unitChanged = p.base_unit !== undefined && p.base_unit !== cur.base_unit;
     db.prepare(`UPDATE products SET name=?, base_unit=?, unit_guessed=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=?, home_qty=? WHERE id=?`).run(
-      p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.base_unit !== undefined ? 0 : cur.unit_guessed ?? 0, p.pack_qty ?? cur.pack_qty, canonicalStore(p.store ?? cur.store), p.price_cents === undefined ? cur.price_cents : p.price_cents,
+      p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.base_unit !== undefined ? 0 : cur.unit_guessed ?? 0, p.pack_qty ?? cur.pack_qty, store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
       p.group_name ?? cur.group_name, p.not_bought === undefined ? cur.not_bought : p.not_bought ? 1 : 0,
       priceChanged || packChanged ? today : cur.price_date, unitChanged ? null : cur.home_qty ?? null, id);
     if ((priceChanged || packChanged) && (p.price_cents ?? cur.price_cents) !== null) {
       db.prepare('INSERT INTO price_history(product_id, price_cents, pack_qty, store, purchased_at, created_at) VALUES (?,?,?,?,?,?)')
-        .run(id, p.price_cents ?? cur.price_cents, p.pack_qty ?? cur.pack_qty, (p.store ?? cur.store) + ' · вручну', today, now);
+        .run(id, p.price_cents ?? cur.price_cents, p.pack_qty ?? cur.pack_qty, `${store} · вручну`, today, now);
     }
   })();
 }

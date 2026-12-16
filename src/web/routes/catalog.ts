@@ -7,24 +7,30 @@ import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, wantsJson,
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, photoShot, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
-import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, canonicalStore, type Product } from '../../domain/catalog.ts';
+import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
+import { storeFor, withStore } from '../../domain/stores.ts';
 import { parseVideos, loadVideos, linkText, MAX_VIDEOS, TOO_MANY_VIDEOS } from '../../domain/videos.ts';
 import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
-import { isLidlPlusHost, type LidlCandidate } from '../../integrations/lidlSite.ts';
+import { isLidlPlusHost, sniffImage, type LidlCandidate } from '../../integrations/lidlSite.ts';
 import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, storeOwnPhoto, preparePhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES, type PreparedPhoto } from '../../domain/productPhotos.ts';
-import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts, keepShot, loadShot, typedIn, noteRead, netOf, findMatch, saveNotes, shotBytes, dropShot, shotProduct, markShotSaved, waitingDir, SHOT, WAITING, FORM_FIELDS, type Reading, type Filled, type FormValues } from '../../domain/photoProduct.ts';
-import { searchable, searchOffers, offerPicture, foundFor, takenPicture, webFill, photoOnly, withoutNet, position, hold, type WebFill, type WebFound } from '../../domain/webOffers.ts';
-import { offersList, offerSource, photoOffer, TAKE, BACK } from '../views/webOffers.ts';
+import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts, keepShot, loadShot, typedIn, noteRead, netOf, shotBytes, dropShot, shotProduct, markShotSaved, waitingDir, SHOT, WAITING, FORM_FIELDS, type Reading, type Filled, type FormValues, type Shot } from '../../domain/photoProduct.ts';
+import { searchPhotos, searching, foundFor, cardAt, takePicture, takenPicture, unusable, dropKept, productHolder, shotQuery, productQuery, hold, type PhotoSearchDeps } from '../../domain/photoSearch.ts';
+import { findLidlCards, lidlAsks, takeCard, keepCard, strayPrice, sameAsCard, withoutNet, type Taken } from '../../domain/lidlCards.ts';
+import { photoFindBody, photoPair, lidlCards, foundSays, SAYS, BACK, FORM } from '../views/photoFind.ts';
+import { storePicker } from '../views/storePicker.ts';
+import { SerpApiImages } from '../../integrations/imageSearch.ts';
+import { packFromText } from '../../integrations/lidlShopping.ts';
+import { secretGet } from '../../domain/kv.ts';
 import { loadRecipe, quote } from '../../domain/pricing.ts';
 import { getSettings } from '../../domain/settings.ts';
 import {
-  draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, listStores, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
+  draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
 } from '../../domain/receipts.ts';
 import { periodRange, shoppingList, setMark, setHome, ALL_TO, ALL_HOME, PERIODS, type ShopList } from '../../domain/shopping.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
 import { sniff, IMAGE_OR_PDF, MIME, AUDIO } from '../security.ts';
-import { productPhoto } from '../../integrations/webShop.ts';
+import { productPhoto, safeGet, MAX_WEB_IMAGE_BYTES } from '../../integrations/webShop.ts';
 import { fmtNeed } from '../views/orders.ts';
 import { eur, parseEur, num } from '../../lib/money.ts';
 import { localDate, ukDayShort, isValidDate } from '../../lib/time.ts';
@@ -88,11 +94,15 @@ export function productInput(b: Record<string, string>, o: { prefix?: string; cr
   if (!name) throw new DomainError('name', 'Вкажіть назву', 400, k('name'));
   if (charCount(name) > PRODUCT_NAME_MAX && !(o.current && name === oneLine(o.current.name))) throw new DomainError('name', `Назва до ${PRODUCT_NAME_MAX} символів`, 400, k('name'));
   if (hasControl(name)) throw new DomainError('name', 'Назва без службових символів', 400, k('name'));
-  return { name, unit, pack, price, store: (b[k('store')] ?? '').trim().slice(0, 40) || o.defaultStore };
+  const store = (b[k('store')] ?? '').trim().slice(0, 40);
+  if (!store && b.store_other === '1') throw new DomainError('store', 'Впишіть назву магазину', 400, k('store'));
+  return { name, unit, pack, price, store: store || o.defaultStore };
 }
 
 export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
+  /** A posted product form; the shop is the picked or the typed one. */
+  const posted = (req: Req) => withStore(body(req));
   const today = () => localDate(ctx.now());
 
   // ---------- Recipes
@@ -384,51 +394,77 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
 <div class="hstack sticky-actions"><label class="pickall"><input type="checkbox" data-pick-all> Вибрати всі</label>${button('Видалити вибрані', { kind: 'danger', attrs: 'data-bulk-btn' })}</div></form>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new' }))}`;
     return sendHtml(reply, shell(db, { title: 'Ціни продуктів', active: 'more', body: body2, toast: qs.t }));
   });
-  const productForm = (reply: Rep, p: Product | null, errors: FieldErr[], status = 200, v: Record<string, string> = {}, toast?: string, say?: ShotSay) => {
-    const stores = listStores(db);
+  const productForm = (reply: Rep, p: Product | null, errors: FieldErr[], status = 200, v: Record<string, string> = {}, toast?: string, say?: ShotSay, note: { find?: string | Raw; card?: string } = {}) => {
     // a snapshot waits for this form: it is shown on top and saved with the product
     const shot = SHOT.test(v.web_pick ?? '') && loadShot(ctx.paths.mediaDir, v.web_pick) ? v.web_pick : '';
-    const part = shot ? webPart(p, v) : null; const fill = part?.fill ?? null; const web = part?.web;
-    // the price tag wins over a price from the internet, so its button stays beside one
+    const notes = shot ? loadShot(ctx.paths.mediaDir, shot) : null; const took = !!pictureIn(p, shot, v);
+    // the price tag wins over a price from a Lidl card, so its button stays beside one
     const tag = !!shot && ((!!v.price && v.price === netOf(v).price) || (p ? (v.price ?? '') === storedValues(p).price && !say?.priced : !(v.price ?? '').trim()));
-    if (part && web && !say?.final) say = webSay(part, p, v, say);
-    const sayBlock = say || part ? html`<span class="grow" role="status" ${part ? raw(`data-web-say data-state="${web?.state ?? 'idle'}"`) : ''}>${sayText(say ?? SNAPSHOT)}</span>` : '';
-    const took = part && takenPicture(ctx.paths.mediaDir, shot, v.photo_pick);
+    const sayBlock = say ? html`<span class="grow shot-say" role="status" data-shot-say>${sayText(say)}</span>` : '';
+    const lidl = notes ? lidlCards(notes.lidl, v.lidl ?? '', lidlSmall) : '';
+    const find = photoFind(p, shot, v, note.find);
+    const store = v.store_other === '1' && !v.store ? '+' : v.store === undefined ? p?.store ?? 'Lidl' : v.store === p?.store ? v.store : storeFor(db, v.store);
     const hist = p ? priceHistory(db, p.id) : [];
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}
-${shot ? html`<div class="stack shot-top"><div class="lidl-chosen web-chosen"><span class="pic"><img src="/prices/web-pick/${shot}" alt="Ваш знімок" data-zoom="Ваш знімок"></span>${sayBlock || html`<span class="grow">${sayText(SNAPSHOT)}</span>`}</div>
-${part ? html`<div data-web-pics>${picsOf(p, v)}</div><template data-web-wait>${sayText(searchingSay(part))}</template>` : ''}
+${shot ? html`<div class="stack shot-top"><div class="lidl-chosen web-chosen"><span class="pic"><img src="/prices/web-pick/${shot}" alt="Ваш знімок" data-zoom="Ваш знімок"></span>${sayBlock || html`<span class="grow shot-say" role="status" data-shot-say>${sayText(took ? { head: 'Ваш знімок', lines: [] } : SNAPSHOT)}</span>`}</div>
 ${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', camera: 'Сфотографувати ще раз', busy: 'Читаю упаковку…', errors, jsOnly: true })}</div>`
       : html`${say ? html`<div class="banner warn">${sayBlock}</div>` : ''}${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', camera: 'Сфотографувати товар', busy: 'Читаю упаковку…', errors, jsOnly: true })}`}<div class="cols">
-<form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack" ${part ? raw('data-web-form') : ''}>${errorSummary(errors)}${part ? html`<div data-web-offers>${fill && web ? offersList(web, fill) : ''}</div>` : ''}
+<form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack" id="pform">${shot || find ? raw(ENTER_SAVES) : ''}${errorSummary(errors)}
+${shot ? html`<div class="find" data-lidl-cards ${notes && !notes.lidl && lidlAsks(notes.reading) && secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? raw('data-look') : ''}>${lidl}</div>${find}` : ''}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p || shot ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p || shot ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
-${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}${part ? html`<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="photo_pick" value="${took ? took.at : ''}">${p ? html`<input type="hidden" name="photo_was" value="${p.photo_url ?? ''}">` : ''}` : ''}`
-      : p ? '' : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
+${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}">`
+      : p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
 <div class="webfind" data-web-find hidden><p class="small muted">Немає в Lidl? Надиктуйте або напишіть, що шукати (марка, вага), — знайду в португальських інтернет-магазинах і заповню форму.</p>
 <div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
 <p class="small" data-web-status role="status" aria-live="polite"></p><div data-web-card></div></div>`}
 <div class="grid2"><div class="field"><label for="f-unit">Одиниця</label><select id="f-unit" name="unit" ${p ? raw('aria-describedby="f-unit-h"') : ''}>${shot && !v.unit ? html`<option value="" selected>Оберіть</option>` : ''}${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${(v.unit ?? p?.base_unit) === u ? raw('selected') : ''}>${u === 'g' ? 'грами' : u === 'ml' ? 'мілілітри' : 'штуки'}</option>`)}</select>${p ? html`<span class="small muted" id="f-unit-h">Кількості в рецептах не перераховуються — перевірте їх після зміни</span>` : ''}${errors.some((e) => e.field === 'unit') ? html`<span class="err" id="e-unit">${errors.find((e) => e.field === 'unit')!.message}</span>` : ''}</div>
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${UNIT_LABEL[p.base_unit]}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
-<div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${v.store ?? p?.store ?? 'Lidl'}"><datalist id="stores">${stores.map((s) => html`<option value="${s.name}"></option>`)}</datalist></div></div>
-${part ? html`<p class="small web-src" data-web-src>${fill && web && sourceHolds(fill, v) ? offerSource(web, fill) : ''}</p>` : ''}
+${storePicker(db, { value: store, errors })}</div>${shot || find ? html`<input type="hidden" name="photo_pick" value="${took ? v.photo_pick : ''}">${p ? html`<input type="hidden" name="photo_was" value="${v.photo_was ?? localPhoto(p.photo_url) ?? ''}">` : ''}` : ''}
+${shot ? html`<p class="small card-src" role="status" data-card-src>${note.card ?? (v.price && v.price === netOf(v).price ? CARD_PRICE : '')}</p>` : ''}
 ${shot && p && p.photo_source !== 'own' ? html`<label class="hstack shot-own"><input type="checkbox" name="shot_photo" value="1" ${v.shot_photo === '1' ? raw('checked') : ''}><span>Зробити цей знімок фотографією продукту</span></label>` : ''}
 ${tag ? photoShot({ id: 'tag', kind: 'tag', action: '/prices/tag', name: 'tag', camera: 'Сфотографувати цінник', busy: 'Читаю цінник…', errors }) : ''}
-${button('Зберегти', { kind: 'primary' })}${part ? webNoJs(part, p, v) : ''}${tag || !p ? html`<noscript>${tag ? button('Прочитати цінник', { formaction: '/prices/tag', attrs: 'formenctype="multipart/form-data"' }) : html`<label class="field">Фото товару<input type="file" name="photo" accept="image/*" capture="environment"></label>`}${p ? '' : button(tag ? 'Це фото товару' : 'Надіслати фото товару', { formaction: '/prices/shot', attrs: 'formenctype="multipart/form-data"' })}</noscript>` : ''}</form>
-${p ? html`<div class="stack">${photoSection(p, errors)}
+${button('Зберегти', { kind: 'primary' })}${tag || !p ? html`<noscript>${tag ? button('Прочитати цінник', { formaction: '/prices/tag', attrs: 'formenctype="multipart/form-data"' }) : html`<label class="field">Фото товару<input type="file" name="photo" accept="image/*" capture="environment"></label>`}${p ? '' : button(tag ? 'Це фото товару' : 'Надіслати фото товару', { formaction: '/prices/shot', attrs: 'formenctype="multipart/form-data"' })}</noscript>` : ''}</form>
+${p ? html`<div class="stack">${photoSection(p, errors, shot ? '' : find)}
 ${section('Назви в чеках', names.length ? html`<ul class="list small">${names.map((n) => html`<li class="row"><span class="grow" lang="pt"><strong>${n.pt_name}</strong></span><span class="muted">${n.store}</span></li>`)}</ul>` : html`<p class="small muted">Зʼявляться після першого чека з цим продуктом.</p>`)}
 ${section('Історія цін', hist.length ? html`<ul class="list small">${hist.map((h) => html`<li class="row"><span class="grow">${ukDayShort(h.purchased_at)} · ${h.store}${h.pt_name ? html` · <span lang="pt" class="muted">${h.pt_name}</span>` : ''}</span><span class="num">${eur(h.price_cents)}</span></li>`)}</ul>` : html`<p class="small muted">Історії ще немає.</p>`)}
 ${postButton(`/prices/${p.id}/delete`, 'Видалити продукт', { kind: 'danger', sm: true, confirm: 'Видалити продукт?' })}</div>` : ''}</div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + (p ? p.name : 'Новий продукт'), active: 'more', body: body2, error: errors.length > 0, toast }), status);
   };
-  const photoSection = (p: Product, errors: FieldErr[]) => {
+  /** Enter in a field saves: the cards and the search stand before «Зберегти», and a browser presses the form's first button. */
+  const ENTER_SAVES = '<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Зберегти продукт</button>';
+  const CARD_PRICE = 'Ціна з Lidl.';
+  const lidlSmall = (u: string) => `/prices/lidl-img?u=${encodeURIComponent(u.replace('Resize%3D%28768%29', 'Resize%3D%28384%29'))}`;
+  const imageSearch = () => { const key = secretGet(db, ctx.secretKey, 'photo_search_key'); return key ? new SerpApiImages(key, ctx.photoSearch?.fetchFn) : null; };
+  const searchDeps = (): PhotoSearchDeps => ({ db, mediaDir: ctx.paths.mediaDir, now: ctx.now, images: imageSearch(), web: ctx.web, lidl: ctx.lidl, limitMs: ctx.photoSearch?.limitMs });
+  const holderOf = (p: Product | null, shot: string) => shot || (p ? productHolder(p.id) : '');
+  const pictureIn = (p: Product | null, shot: string, v: Record<string, string>) => holderOf(p, shot) ? takenPicture(ctx.paths.mediaDir, holderOf(p, shot), v.photo_pick) : null;
+  /** The photo that a taken one replaces: the snapshot, or the listed product's photo. */
+  const pairOf = (p: Product | null, shot: string, v: Record<string, string>): Raw | '' => {
+    const took = pictureIn(p, shot, v); if (!took) return '';
+    const own = p?.photo_source === 'own' && localPhoto(p.photo_url); const mine = own || (shot ? `/prices/web-pick/${shot}` : localPhoto(p?.photo_url));
+    const hers = !!own || !!shot;
+    return photoPair({ mine, mineLabel: hers ? 'Ваше фото' : 'Теперішнє фото', back: !mine ? 'Не брати це фото' : hers ? BACK : 'Повернути теперішнє фото', taken: took.name, save: !shot });
+  };
+  const findBody = (p: Product | null, shot: string, v: Record<string, string>) => {
+    const of = holderOf(p, shot); return photoFindBody({ of, found: foundFor(searchDeps(), of), taken: pictureIn(p, shot, v)?.key ?? null, bad: unusable(ctx.paths.mediaDir, of), words: v.photo_q });
+  };
+  /** The search and the taken picture; nothing at all without a key (a picture taken before the key went away stays). */
+  const photoFind = (p: Product | null, shot: string, v: Record<string, string>, say?: string | Raw): Raw | '' => {
+    if (!p && !shot) return '';
+    const on = !!secretGet(db, ctx.secretKey, 'photo_search_key'); const pair = pairOf(p, shot, v); if (!on && !pair && !shot) return '';
+    const f = on ? foundFor(searchDeps(), holderOf(p, shot)) : undefined;
+    return html`<div class="find" data-find data-state="${f?.state ?? 'idle'}"><div data-find-pics>${pair}</div><p class="small find-say" role="status" data-find-say>${say || (pair ? '' : foundSays(f))}</p>${on ? html`<div data-find-body>${findBody(p, shot, v)}</div>` : ''}</div>`;
+  };
+  const photoSection = (p: Product, errors: FieldErr[], find: Raw | '') => {
     const cands = candidatesOf(p);
     const state = p.photo_source === 'own' ? 'Своє фото' : p.photo_off ? 'Без фото — шукається лише кнопкою' : p.photo_source === 'lidl' ? 'Фото з lidl.pt' : p.photo_url ? 'Фото з Lidl Plus' : 'Фото ще немає';
     return section('Фото', html`<div class="card pad stack" id="photo">
 <div class="prodphoto">${productThumb(p.photo_url, p.name, 'lg')}<div class="grow stack" style="gap:4px"><strong data-photo-state>${state}</strong>
 ${p.lidl_title && p.lidl_url ? html`<span class="small muted lidl-t">${p.lidl_plus_id ? 'Lidl Plus' : 'lidl.pt'}: <a href="${p.lidl_url}" target="_blank" rel="noopener noreferrer" lang="pt">${p.lidl_title}</a></span>` : html`<span class="small muted">lidl.pt показує не весь асортимент — частина товарів без фото.</span>`}</div></div>
 <div class="hstack wrap">${postButton(`/prices/${p.id}/photo/find`, 'Знайти фото', { sm: true })}${p.photo_url ? postButton(`/prices/${p.id}/photo/none`, 'Без фото', { sm: true, kind: 'ghost' }) : ''}</div>
+${find}
 ${cands.length ? html`<details ${errors.some((e) => e.field === 'url') ? raw('open') : ''}><summary class="small">Це не той товар — інші результати (${cands.length})</summary>
 <form method="post" action="/prices/${p.id}/photo/choose" class="stack" style="margin-top:10px" id="f-url"><fieldset class="field"><legend class="sr-only">Оберіть товар Lidl</legend><div class="cands">
 ${cands.map((c, i) => html`<label class="pick"><input type="radio" name="url" value="${c.url}" ${c.url === p.lidl_url || (!p.lidl_url && i === 0) ? raw('checked') : ''}><strong class="small" lang="pt">${c.title}</strong>${c.pack ? html`<span class="small muted" lang="pt">${c.pack}</span>` : ''}${c.url === p.lidl_url ? chip('зараз') : ''}</label>`)}</div></fieldset>
@@ -451,8 +487,7 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     const r = await lidlSearchByName(db, ctx.ai, plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), String(q(req).q ?? ''), ctx.now());
     if (typeof r === 'string') return reply.code(r === 'failed' ? 502 : 200).send({ error: r, items: [] });
     // the list shows the 384 px version (a 768 px PNG is ~600 KB; owner 2026-12-14: «где изображения?» while 12 loaded); saving keeps 768
-    const small = (u: string) => u.replace('Resize%3D%28768%29', 'Resize%3D%28384%29');
-    return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: `/prices/lidl-img?u=${encodeURIComponent(small(c.image))}` })) });
+    return reply.send({ pt: r.pt, items: r.items.map((c) => ({ id: c.plusId, title: c.title, pack: c.pack, priceCents: c.priceCents ?? null, image: c.image, img: lidlSmall(c.image) })) });
   });
   // ---------- «Знайти в інтернеті» (owner 2026-12-14: «надиктовал параметры и получил заполненную форму»; model: gpt-6-luna)
   // the owner's words (typed, or a voice note transcribed) → the AI's web search → one shop product; its photo waits in
@@ -490,7 +525,7 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     const pack = r.packQty && r.packQty > 0 && r.packQty <= 1_000_000 ? Math.round(r.packQty * 100) / 100 : null;
     const price = r.priceEur && r.priceEur > 0 && r.priceEur < 10000 ? Math.round(r.priceEur * 100) : null;
     return reply.send({ found: true, transcript, name: r.nameUk.trim().slice(0, 120), namePt: r.namePt.trim().slice(0, 120), unit: r.unit, pack, priceCents: price,
-      store: r.store.trim().slice(0, 40), url: productUrl, note: r.note.trim().slice(0, 300), pick });
+      store: storeFor(db, r.store.trim().slice(0, 40)), url: productUrl, note: r.note.trim().slice(0, 300), pick });
   });
   app.get('/prices/web-pick/:file', { exposeHeadRoute: false }, async (req, reply) => {
     const f = webPickPath(String((req.params as { file: string }).file));
@@ -499,10 +534,9 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     catch { return reply.code(404).send(''); }
   });
   // ---------- «Сфотографувати товар» (owner 2026-12-16: «Вариант с ИИ - лучше»): shot → the AI reads it → the form, filled; only «Зберегти» writes
-  interface ShotSay { head: string; lines: (string | Raw)[]; /** the reading gave this product a price: no tag shot is needed */ priced?: boolean; /** an answer to what she just did: the search has nothing to add */ final?: boolean }
+  interface ShotSay { head: string; lines: (string | Raw)[]; /** the reading gave this product a price: no tag shot is needed */ priced?: boolean }
   const sayText = (s: ShotSay) => html`<strong>${s.head}</strong>${s.lines.map((l) => html`<span class="small">${l}</span>`)}`;
   const SNAPSHOT: ShotSay = { head: 'Ваш знімок', lines: ['Збережеться разом із продуктом.'] };
-  const SEARCHING: ShotSay = { head: 'Шукаю цей товар в інтернеті…', lines: ['Це до пів хвилини. Можна не чекати: впишіть самі або збережіть так.'] };
   const photoError = (status: number) => status === 413 ? 'Фото завелике — до 8 МБ' : 'Не вдалося прочитати файл — оберіть фото ще раз';
   const TURN: Record<number, 90 | 180 | 270> = { 3: 180, 4: 180, 5: 90, 6: 90, 7: 270, 8: 270 };
   /** One AI call; a failure or the time limit gives an empty reading, never an error page. */
@@ -552,149 +586,106 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     if (r.pack === null) lines.push(`Розмір упаковки на фото не видно — перевірте, що це ${packSaid(f.v)}.`);
     return { head: f.filled.includes('price') ? 'Нову ціну вписано — натисніть «Зберегти»' : f.v.price === was.price ? `Ціна не змінилась: ${was.price} €` : 'Ваша ціна залишилась', lines, priced: true };
   };
-  // ---------- the product's offers in online shops (domain/webOffers.ts): the search runs by itself after the shot, nothing waits for it
-  interface WebPart { file: string; r: Reading; typed: Partial<FormValues>; read: Partial<FormValues>; web: WebFound | undefined; was: FormValues | undefined; fill: WebFill | null; /** a listed product with the found name, when the photo alone did not show it */ same: Product | null }
-  const searchDeps = () => ({ db, ai: ctx.ai, mediaDir: ctx.paths.mediaDir, web: ctx.web, limitMs: ctx.webLimitMs });
-  /** What the search knows about the snapshot of this form; null where there is nothing to search for. */
-  const webPart = (p: Product | null, b: Record<string, string>): WebPart | null => {
-    const s = loadShot(ctx.paths.mediaDir, b.web_pick); if (!s || !searchable(s.reading)) return null;
-    const web = foundFor(ctx.paths.mediaDir, b.web_pick); const was = p ? storedValues(p) : undefined;
-    // the match she has already answered «Ні, додати як новий» to is not asked again
-    const id = !p && web?.state === 'found' ? findMatch(db, { name: web.name, namePt: web.namePt, unit: s.reading.unit ?? web.size?.unit ?? null }, null) : null;
-    return { file: b.web_pick, r: s.reading, typed: s.typed, read: s.read, web, was, fill: web?.state === 'found' ? webFill(formValues(b), netOf(b), s, web, position(b.offer), was, b.pick === '1') : null,
-      same: id !== null && id !== s.reading.matchId ? getProduct(db, id) ?? null : null };
-  };
-  /** The form with what was found put in. */
-  const withFound = (b: Record<string, string>, part: WebPart | null): Record<string, string> => part?.fill
-    ? { ...b, ...part.fill.v, net: JSON.stringify({ ...part.fill.gone, ...part.fill.net }), offer: String(part.fill.mark ?? ''), web_pt: part.web?.namePt || b.web_pt || '' } : b;
-  /** The line about the source is true only while the form shows what came from there. */
-  const sourceHolds = (f: WebFill, v: Record<string, string>) => (f.rows.length > 0 && f.mark === null) || FORM_FIELDS.some((k) => k !== 'name' && f.net[k] && v[k] === f.net[k]);
   /** A listed product's form as a snapshot opens it: what she typed on «Новий продукт», and what a price tag said there. */
-  const onListed = (was: FormValues, s: Pick<WebPart, 'r' | 'typed' | 'read'>): FormValues => {
-    const tagged = s.r.priceCents === null && s.read.price ? s.read : {};
+  const onListed = (was: FormValues, s: Shot): FormValues => {
+    const tagged = s.reading.priceCents === null && s.read.price ? s.read : {};
     const v = { ...was };
     for (const k of ['unit', 'pack', 'price', 'store'] as const) { const x = s.typed[k] || tagged[k]; if (x) v[k] = x; }
     return v;
   };
   const nameNote = (was: FormValues, typed: Partial<FormValues>) => typed.name && typed.name !== was.name ? [`Вашу назву «${typed.name}» не вписано: у списку цей продукт уже має назву.`] : [];
-  const firstSay = (part: WebPart): ShotSay => {
-    const f = fillForm(part.was ? onListed(part.was, part) : formValues(part.typed), part.r, part.was);
-    if (!part.was) return newSay(part.r, f);
-    const s = editSay(part.r, f, part.was); return { ...s, lines: [...s.lines, ...nameNote(part.was, part.typed)] };
+  // ---------- Lidl cards and found pictures (domain/lidlCards.ts, domain/photoSearch.ts): nothing is taken without a tap, nothing is saved before «Зберегти»
+  /** Whose form this is; null when its snapshot is gone, saved already, or its product was deleted. */
+  const formOf = (b: Record<string, string>): { p: Product | null; shot: string; s: Shot | null; of: string } | null => {
+    const p = /^\d{1,9}$/.test(b.product ?? '') ? getProduct(db, Number(b.product)) ?? null : null; if (b.product && !p) return null;
+    if (!b.web_pick) return p ? { p, shot: '', s: null, of: productHolder(p.id) } : null;
+    const s = shotProduct(db, b.web_pick) ? null : loadShot(ctx.paths.mediaDir, b.web_pick); return s && { p, shot: b.web_pick, s, of: b.web_pick };
   };
-  /** While it searches; a price that is already there from the photo stays said. */
-  const searchingSay = (part: WebPart): ShotSay => {
-    if (!photoOnly(part.r, part.was)) return SEARCHING;
-    const s = firstSay(part); return { head: 'Шукаю фото цього товару в інтернеті…', lines: [`${s.head}.`.replace(/»\.$/, '».'), ...s.lines] };
-  };
-  const webSay = (part: WebPart, p: Product | null, b: Record<string, string>, first?: ShotSay): ShotSay => {
-    const s = foundSay(part, b, first);
-    return part.same ? { head: `Схоже, це вже є: ${part.same.name}`, lines: [html`<button type="button" class="btn sm js-btn" data-action="web-same">${sameLabel(part)}</button>`, 'Або додайте як новий.', `${s.head}${/[».]$/.test(s.head) ? '' : '.'}`, ...s.lines] } : s;
-  };
-  const sameLabel = (part: WebPart) => part.r.priceCents !== null ? 'Так, оновити ціну' : 'Так, відкрити його';
-  const foundSay = (part: WebPart, b: Record<string, string>, first?: ShotSay): ShotSay => {
-    const { web, r, was, fill } = part; const v = formValues(b);
-    const f = fillForm(was ? onListed(was, part) : formValues(part.typed), r, was);
-    if (web!.state === 'running') return searchingSay(part);
-    if (web!.state !== 'found' || !fill) {
-      const s = first ?? firstSay(part);
-      return { ...s, lines: [...s.lines, web!.state === 'none' ? 'В інтернеті цей товар не знайшовся.' : 'Пошук в інтернеті не вдався.',
-        html`<button type="button" class="btn sm js-btn" data-action="web-again" data-try="${web!.tries}">Шукати ще раз</button>`] };
-    }
-    const only = photoOnly(r, was);
-    if (only && parseEur(v.price) === parseEur(f.v.price)) return first ?? firstSay(part);
-    const notes = only ? [] : priceLines(r, f, packSaid(was ?? v));
-    if (was) notes.push(...nameNote(was, part.typed));
-    if (fill.kept) notes.push(fill.kept === 'photo' ? 'Ціну залишено з фото.' : 'Вашу ціну залишено.');
-    if (fill.rows.length && fill.mark === null) return { head: 'Знайшли цей товар в інтернеті', lines: ['Оберіть нижче свою упаковку — решта впишеться сама.', ...notes] };
-    if (fill.otherSizes) notes.unshift(`Упаковки ${packSaid(v)} в інтернеті не знайшлося, є лише інші.`);
-    if (was) {
-      if (!v.price.trim()) return { head: 'Ціну не вписано', lines: [...notes, 'Впишіть її самі або сфотографуйте цінник.'] };
-      if (v.price === was.price) return part.read.price === v.price || fill.net.price === undefined && fill.choice !== null && web!.offers[fill.choice].priceCents !== null && !fill.kept ? { head: `Ціна не змінилась: ${was.price} €`, lines: notes }
-        : { head: 'Нову ціну не вписано', lines: [...notes, 'Впишіть її самі або сфотографуйте цінник.'] };
-      if (v.store !== was.store) notes.unshift(`Магазин: був ${was.store}, стане ${v.store}.`);
-      return { head: 'Нову ціну вписано — натисніть «Зберегти»', lines: [was.price ? `Було ${was.price} €, стане ${v.price} €.` : `Ціна: ${v.price} €.`, ...notes] };
-    }
+  const lidlAt = (s: Shot | null, at: string | undefined): LidlCandidate | undefined => /^[0-3]$/.test(at ?? '') ? s?.lidl?.[Number(at)] : undefined;
+  const gone = (reply: Rep, json: boolean, b: Record<string, string>) => json ? reply.code(410).send({ state: 'gone', say: sayText(GONE).s })
+    : productForm(reply, /^\d{1,9}$/.test(b.product ?? '') ? getProduct(db, Number(b.product)) ?? null : null, [], 410, b, undefined, GONE);
+  /** What is still missing once a card is in the form. */
+  const cardSay = (p: Product | null, v: FormValues): ShotSay => {
+    const was = p && storedValues(p);
+    if (was) return v.price === was.price || !v.price.trim() ? { head: 'Перевірте й натисніть «Зберегти»', lines: [] }
+      : { head: 'Нову ціну вписано — натисніть «Зберегти»', lines: [was.price ? `Було ${was.price} €, стане ${v.price} €.` : `Ціна: ${v.price} €.`, ...(v.pack !== was.pack ? [`Упаковка: було ${packSaid(was)}, стане ${packSaid(v)}.`] : []), ...(v.store !== was.store ? [`Магазин: був ${was.store}, стане ${v.store}.`] : [])] };
     const miss = FORM_FIELDS.filter((k) => !v[k].trim()).map((k) => FIELD_WORD[k]);
-    if (!miss.length) return { head: 'Перевірте й натисніть «Зберегти»', lines: notes };
-    return { head: `Залишилось вписати: ${miss.join(', ')}`, lines: [...notes, v.price.trim() ? 'Впишіть самі.' : 'Впишіть самі або сфотографуйте цінник.'] };
+    return miss.length ? { head: `Залишилось вписати: ${miss.join(', ')}`, lines: v.price.trim() ? [] : ['Ціну можна сфотографувати на ціннику.'] } : { head: 'Перевірте й натисніть «Зберегти»', lines: [] };
   };
-  /** Both photos side by side, once the shop's one is here. A taken photo stays until another one takes its place. */
-  const picsOf = (p: Product | null, b: Record<string, string>): Raw | '' => {
-    const part = webPart(p, b); if (!part) return '';
-    const took = takenPicture(ctx.paths.mediaDir, part.file, b.photo_pick);
-    const now = part.fill && part.fill.pic !== null ? takenPicture(ctx.paths.mediaDir, part.file, String(part.fill.pic)) : null;
-    const pic = took ?? now;
-    return pic ? photoOffer({ at: pic.at, mine: (p?.photo_source === 'own' && localPhoto(p.photo_url)) || `/prices/web-pick/${part.file}`, shop: `/prices/web-pick/${pic.name}`, taken: !!took }) : '';
+  const cardSrc = (t: Taken, c: LidlCandidate): string => {
+    const pk = packFromText(c.pack);
+    return t.left === 'photo' ? 'Ціну залишено з фото.' : t.left === 'typed' ? 'Вашу ціну залишено.' : t.left === 'none' ? 'Lidl не показує ціни цього товару. Впишіть її самі або сфотографуйте цінник.'
+      : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.net.price ? CARD_PRICE : '';
   };
-  /** The same steps as plain buttons. They stand after «Зберегти», so Enter saves. */
-  const webNoJs = (part: WebPart, p: Product | null, b: Record<string, string>): Raw => {
-    const to = (label: string, name = '', value = '') => button(label, { formaction: '/prices/shot/web', attrs: 'formnovalidate', ...(name ? { name, value } : {}) });
-    const { web, fill } = part; const took = takenPicture(ctx.paths.mediaDir, part.file, b.photo_pick);
-    const pic = fill?.pic ?? null; const can = !took && pic !== null && takenPicture(ctx.paths.mediaDir, part.file, String(pic));
-    return html`<noscript>${!web || web.state === 'running' ? to('Знайти в інтернеті') : web.state !== 'found' ? to('Шукати ще раз', 'again', String(web.tries)) : ''}${fill?.rows.length ? to('Вписати обрану упаковку', 'pick', '1') : ''}${took ? to(BACK, 'photo_take', '') : can ? to(TAKE, 'photo_take', String(pic)) : ''}${part.same ? button(sameLabel(part), { formaction: '/prices/shot/same', attrs: 'formnovalidate' }) : ''}</noscript>`;
-  };
-  /** Everything app.js puts in place when the search is over, a row is tapped or the price tag is read. */
-  const webAnswer = (part: WebPart, p: Product | null, b: Record<string, string>) => {
-    const v = withFound(b, part); const { web, fill } = part;
-    return { state: web?.state ?? 'idle', say: String(sayText(webSay(part, p, v)).s),
-      ...(fill && web ? { v: formValues(v), net: v.net, pt: v.web_pt, offers: offersList(web, fill).s, mark: fill.mark ?? '', src: offerSource(web, fill).s, pic: fill.pic } : {}) };
-  };
-  const webForm = (b: Record<string, string>) => {
-    const p = /^\d{1,9}$/.test(b.product ?? '') ? getProduct(db, Number(b.product)) ?? null : null;
-    const file = SHOT.test(b.web_pick ?? '') ? b.web_pick : '';
-    return { p, file, part: file && !shotProduct(db, file) && !(b.product && !p) ? webPart(p, b) : null };
-  };
-  // The search for the snapshot of a form, and the choice of an offer (its position). One paid search per snapshot: the same request
-  // again joins the running one or gets the kept result. A long wait is cut into pieces, because an iPhone drops a silent request.
-  app.post('/prices/shot/web', async (req, reply) => {
-    const b = body(req); const json = wantsJson(req); const { p, file, part } = webForm(b);
-    if (!part) return json ? reply.code(410).send({ state: 'gone', say: sayText(GONE).s }) : productForm(reply, p, [], 410, b, undefined, { ...GONE, final: true });
-    await hold(searchOffers(searchDeps(), file, position(b.again)), json ? ctx.webHoldMs ?? 20_000 : (ctx.webLimitMs ?? 90_000) + 5000);
-    const now = webPart(p, b);
-    if (!now) return json ? reply.code(410).send({ state: 'gone', say: sayText(GONE).s }) : productForm(reply, p, [], 410, b, undefined, { ...GONE, final: true });
-    if (json) return reply.send(webAnswer(now, p, b));
-    if (b.photo_take !== undefined) b.photo_pick = b.photo_take;
-    if (now.fill && now.fill.pic !== null) await hold(offerPicture(searchDeps(), file, now.fill.pic), ctx.webHoldMs ?? 20_000);
-    return productForm(reply, p, [], 200, withFound(b, now));
+  // The free Lidl lookup, asked by the page itself; the form never waits for it.
+  app.post('/prices/shot/lidl', async (req, reply) => {
+    const b = posted(req); const f = formOf(b); if (!f?.s) return gone(reply, wantsJson(req), b);
+    await findLidlCards({ db, mediaDir: ctx.paths.mediaDir, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), limitMs: ctx.photoSearch?.lidlMs }, f.shot);
+    if (!wantsJson(req)) return productForm(reply, f.p, [], 200, b);
+    return reply.send({ html: String(lidlCards(loadShot(ctx.paths.mediaDir, f.shot)?.lidl, b.lidl ?? '', lidlSmall)) });
   });
-  /** «Схоже, це вже є» said after the search: the listed product opens with the same snapshot, its paid result and what she wrote. */
-  app.post('/prices/shot/same', async (req, reply) => {
-    const b = body(req); const { p, file, part } = webForm(b); const s = part && loadShot(ctx.paths.mediaDir, file);
-    if (!part || !s) return productForm(reply, p, [], 410, b, undefined, { ...GONE, final: true });
-    if (!part.same) return productForm(reply, p, [], 200, withFound(b, part));
-    saveNotes(ctx.paths.mediaDir, file, { ...s, typed: typedIn(ctx.paths.mediaDir, b) });
-    const took = takenPicture(ctx.paths.mediaDir, file, b.photo_pick);
-    return see(reply, `/prices/${part.same.id}?shot=${file}${took ? `&photo=${took.at}` : ''}`);
+  // «Знайти фото в інтернеті»: only a tap gets here. `wait` = the page asks for the search that is already running (a phone drops a long
+  // silent request), it never starts one.
+  app.post('/prices/photo/search', async (req, reply) => {
+    const b = posted(req); const json = wantsJson(req); const f = formOf(b); if (!f) return gone(reply, json, b);
+    const d = searchDeps(); const words = oneLine(b.photo_q ?? (f.s ? shotQuery(f.s.reading, oneLine(b.name)) : productQuery(db, f.p!)));
+    let say: string | Raw = ''; const holdMs = ctx.photoSearch?.holdMs ?? 20_000;
+    if (charCount(words) > 400) return json ? reply.code(400).send({ error: SAYS.words }) : productForm(reply, f.p, [], 400, b);
+    if (!d.images) say = SAYS.key;
+    else if (b.wait === '1') await hold(searching(f.of), holdMs);
+    else if (!words) say = SAYS.words;
+    else await hold(searchPhotos({ ...d, images: d.images }, f.of, words), json ? holdMs : (ctx.photoSearch?.limitMs ?? 30_000) + 1000);
+    if (f.shot && !loadShot(ctx.paths.mediaDir, f.shot)) return gone(reply, json, b);
+    const { photo_q: _typed, ...rest } = b; const v = say ? b : rest; const now = foundFor(d, f.of); say ||= foundSays(now);
+    if (!json) return productForm(reply, f.p, [], 200, v, undefined, undefined, { find: say });
+    return reply.send({ state: now?.state ?? 'idle', html: String(findBody(f.p, f.shot, v)), say: String(html`${say}`) });
   });
-  /** «Зберегти» while a found value no longer belongs to the size or row in the form (no JavaScript, or an old page): nothing is
-   *  saved, the form comes back with what does belong. */
+  /** A tap on a card (its place, never an address), or «Повернути моє фото». */
+  app.post('/prices/photo/take', async (req, reply) => {
+    const b = posted(req); const json = wantsJson(req); const f = formOf(b); if (!f) return gone(reply, json, b);
+    const answer = (state: 'ok' | 'bad' | 'stale', say: string, over: Record<string, string> = {}, card?: { t: Taken; c: LidlCandidate }) => {
+      const v: Record<string, string> = { ...b, ...over };
+      const top = card && cardSay(f.p, card.t.v);
+      if (!json) return productForm(reply, f.p, [], state === 'stale' ? 409 : 200, v, undefined, top, { find: say, card: card && cardSrc(card.t, card.c) });
+      return reply.code(state === 'stale' ? 409 : 200).send({ state, say, pick: v.photo_pick ?? '', on: pictureIn(f.p, f.shot, v)?.key ?? '', pics: String(pairOf(f.p, f.shot, v)),
+        ...(card ? { card: { v: card.t.v, net: v.net, lidl: v.lidl, src: cardSrc(card.t, card.c), say: String(sayText(top!)) } } : {}) });
+    };
+    if (b.take === 'mine') return answer('ok', '', { photo_pick: '' });
+    const card = cardAt(searchDeps(), f.of, b.take ?? ''); if (!card) return answer('stale', SAYS.stale);
+    const name = await takePicture(searchDeps(), f.of, card); const pick: Record<string, string> = name ? { photo_pick: name } : {};
+    if (!card.lidl) return name ? answer('ok', 'Нове фото стоїть у формі. Натисніть «Зберегти».', pick) : answer('bad', SAYS.bad);
+    const at = card.key.slice(1); const c = lidlAt(f.s, at)!;
+    const t = takeCard(formValues(b), netOf(b), f.s!.read, c, f.p ? storedValues(f.p) : undefined);
+    return answer('ok', name ? '' : 'Фото товару не завантажилося, решту вписано.', { ...pick, ...t.v, net: JSON.stringify(t.net), lidl: at }, { t, c });
+  });
+  /** A small picture of a found card, through our server: the shop's or search service's address never reaches the browser. */
+  app.get('/prices/photo/small/:of/:key', { exposeHeadRoute: false }, async (req, reply) => {
+    const { of, key } = req.params as { of: string; key: string };
+    const card = SHOT.test(of) || /^p\d{1,9}$/.test(of) ? cardAt(searchDeps(), of, key) : null; if (!card?.image) return reply.code(404).send('');
+    return cachedPicture(reply, card.image.thumbnail, async () => {
+      const { bytes } = await safeGet(card.image!.thumbnail, 'image/webp,image/png,image/jpeg;q=0.9', MAX_WEB_IMAGE_BYTES, ctx.web); const ext = sniffImage(bytes);
+      if (!ext) throw new DomainError('photo', 'not a picture'); return { bytes, ext };
+    });
+  });
+  /** «Зберегти» while the price of a Lidl card stands beside another pack: nothing is saved, the form comes back without that price. */
   const strayFound = (reply: Rep, b: Record<string, string>) => {
-    const { p, part } = webForm(b); const net = netOf(b); const v = formValues(b);
-    const now = part?.fill?.v; if (!now || !(['unit', 'pack', 'price', 'store'] as const).some((k) => v[k].trim() && v[k] === net[k] && now[k] !== v[k])) return null;
-    return productForm(reply, p, [], 409, withFound(b, part), undefined, { head: 'Ще не збережено: ціна була за іншу упаковку', lines: [`Тепер у формі те, що підходить до упаковки ${packSaid(now)}. Перевірте й натисніть «Зберегти».`], final: true });
+    const f = formOf(b); const v = formValues(b); const { price, ...net } = netOf(b); const c = lidlAt(f?.s ?? null, b.lidl);
+    if (!f || !strayPrice(v, { ...net, price }, c)) return null; const pk = packFromText(c!.pack)!;
+    return productForm(reply, f.p, [], 409, { ...b, price: '', net: JSON.stringify(net) }, undefined, { head: 'Ще не збережено: ціна була за іншу упаковку', lines: [`У Lidl ціна за ${fmtNeed(pk.qty, pk.unit)}. Впишіть ціну за ${packSaid(v)} або збережіть без ціни.`] });
   };
-  /** The shop's picture for the offer in the form. */
-  app.post('/prices/shot/photo', async (req, reply) => {
-    const b = body(req); const { p, file, part } = webForm(b); const at = position(b.pic);
-    if (!part || at === null) return reply.code(410).send({ state: 'gone' });
-    await hold(offerPicture(searchDeps(), file, at), ctx.webHoldMs ?? 20_000);
-    const pics = foundFor(ctx.paths.mediaDir, file)?.pics ?? {};
-    if (!(at in pics) && part.web?.state === 'found' && (at === -1 ? part.web.pages.length : part.web.offers[at])) return reply.send({ state: 'running' });
-    const pic = takenPicture(ctx.paths.mediaDir, file, String(at));
-    return reply.send({ state: pic ? 'found' : 'none', at, html: pic ? photoOffer({ at, mine: (p?.photo_source === 'own' && localPhoto(p.photo_url)) || `/prices/web-pick/${file}`, shop: `/prices/web-pick/${pic.name}`, taken: !!takenPicture(ctx.paths.mediaDir, file, b.photo_pick) }).s : '' });
-  });
   const GONE: ShotSay = { head: 'Цього знімка вже немає', lines: ['Він чекає добу. Сфотографуйте товар ще раз.'] };
   app.post('/prices/shot', async (req, reply) => {
     const json = wantsJson(req);
-    const refuse = (status: number, message: string, v: Record<string, string> = {}) => json ? reply.code(status).send({ error: message }) : productForm(reply, null, [{ field: 'photo', message }], status, v);
+    const refuse = (status: number, message: string, v: Record<string, string> = {}) => json ? reply.code(status).send({ error: message }) : productForm(reply, null, [{ field: 'photo', message }], status, withStore(v));
     const up = await readUpload(req, MAX_OWN_BYTES);
     if ('error' in up) return refuse(up.error, photoError(up.error), up.fields);
     let photo: PreparedPhoto;
     try { photo = await preparePhoto(up.buf); } catch (e) { const f = fieldErrors(e, 'photo'); return refuse(f.status, f.errors[0].message, up.fields); }
     // what she typed on «Новий продукт», before this shot or any earlier one, comes along and wins over the reading
-    const typed = typedIn(ctx.paths.mediaDir, up.fields);
-    const url = `/prices/new?shot=${keepShot(ctx.paths.mediaDir, photo, { reading: await readPhoto(photo, 'pack'), typed })}`;
+    const typed = typedIn(ctx.paths.mediaDir, withStore(up.fields));
+    const file = keepShot(ctx.paths.mediaDir, photo, { reading: await readPhoto(photo, 'pack'), typed }); const url = `/prices/new?shot=${file}`;
+    // without JavaScript nobody asks for the Lidl cards later
+    if (!json) await hold(findLidlCards({ db, mediaDir: ctx.paths.mediaDir, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), limitMs: ctx.photoSearch?.lidlMs }, file), 5000);
     return json ? reply.send({ url }) : see(reply, url);
   });
   const shotForm = (reply: Rep, file: string, asNew: boolean) => {
@@ -706,27 +697,27 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     if (match) return matchPage(reply, file, s.reading, match);
     const f = fillForm(formValues(s.typed), s.reading);
     const v = { ...f.v, web_pick: file, web_pt: s.reading.namePt };
-    return productForm(reply, null, [], 200, withFound(v, webPart(null, v)), undefined, newSay(s.reading, f));
+    return productForm(reply, null, [], 200, v, undefined, newSay(s.reading, f));
   };
   /** The product is in the CRM already: her choice, nothing is changed or merged here. */
   const matchPage = (reply: Rep, file: string, r: Reading, p: Product) => sendHtml(reply, shell(db, { title: 'Схоже, це вже є', active: 'more', body: html`${topbar('Новий продукт', { back: '/prices' })}
 <div class="card pad stack narrow"><div class="lidl-chosen web-chosen"><span class="pic"><img src="/prices/web-pick/${file}" alt="Ваш знімок" data-zoom="Ваш знімок"></span><span class="grow"><strong>${r.name || r.namePt}</strong><span class="small muted">${[r.pack && r.unit ? fmtNeed(r.pack, r.unit) : '', r.store, r.priceCents !== null ? eur(r.priceCents) : 'ціни не видно'].filter(Boolean).join(' · ')}</span></span></div>
 <h2 class="shot-match">Схоже, це вже є: ${p.name}</h2><div class="prodphoto">${productThumb(p.photo_url, p.name, 'md')}<span class="grow"><strong>${p.name}</strong><br><span class="small muted">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store} · ${p.price_cents === null ? 'без ціни' : eur(p.price_cents)}</span></span></div>
 ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, відкрити його', { href: `/prices/${p.id}?shot=${file}`, kind: 'primary', block: true })}${button('Ні, додати як новий', { href: `/prices/new?shot=${file}&new=1`, block: true })}</div>` }));
-  const shotOnProduct = (reply: Rep, p: Product, file: string, photo = '') => {
+  const shotOnProduct = (reply: Rep, p: Product, file: string) => {
     if (SHOT.test(file) && shotProduct(db, file)) return see(reply, `/prices/${p.id}`);
     const s = loadShot(ctx.paths.mediaDir, file);
     if (!s) return productForm(reply, p, [], 200, {}, undefined, GONE);
     const was = storedValues(p);
-    const f = fillForm(onListed(was, { r: s.reading, typed: s.typed, read: s.read }), s.reading, was); const first = editSay(s.reading, f, was);
-    const v = { ...f.v, web_pick: file, photo_pick: photo, shot_photo: p.photo_off ? '' : '1' };
-    return productForm(reply, p, [], 200, withFound(v, webPart(p, v)), undefined, { ...first, lines: [...first.lines, ...nameNote(was, s.typed)] });
+    const f = fillForm(onListed(was, s), s.reading, was); const first = editSay(s.reading, f, was);
+    const v = { ...f.v, web_pick: file, shot_photo: p.photo_off ? '' : '1' };
+    return productForm(reply, p, [], 200, v, undefined, { ...first, lines: [...first.lines, ...nameNote(was, s.typed)] });
   };
   /** The second shot, of the price tag: fills what is still empty. The picture itself is not kept. */
   app.post('/prices/tag', async (req, reply) => {
     const json = wantsJson(req);
     const up = await readUpload(req, MAX_OWN_BYTES);
-    const b = up.fields;
+    const b = withStore(up.fields);
     const p = /^\d{1,9}$/.test(b.product ?? '') ? getProduct(db, Number(b.product)) ?? null : null;
     const refuse = (status: number, message: string) => json ? reply.code(status).send({ error: message }) : productForm(reply, p, [{ field: 'tag', message }], status, b);
     if ('error' in up) return refuse(up.error, photoError(up.error));
@@ -734,7 +725,7 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     try { photo = await preparePhoto(up.buf); } catch (e) { const f = fieldErrors(e, 'tag'); return refuse(f.status, f.errors[0].message); }
     let r = await readPhoto(photo, 'tag', [b.name, b.web_pt, b.pack && b.unit ? `${b.pack} ${b.unit}` : ''].filter(Boolean).join(', '));
     const was = p ? storedValues(p) : undefined;
-    // what the internet filled gives way to the tag; what the tag does not say comes back from the same offer below
+    // what a Lidl card filled gives way to the tag; what the tag does not say comes back from the same card below
     const net = netOf(b); const from = withoutNet(formValues(b), net, loadShot(ctx.paths.mediaDir, b.web_pick)?.read ?? {}, was);
     if (r.pack === null && net.pack) r = { ...r, unit: null };
     const f = fillForm(from, r, was);
@@ -748,37 +739,47 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     if (priced && p && f.filled.includes('pack')) lines.push(`Упаковка: було ${packSaid(was!)}, стане ${packSaid(f.v)}.`);
     if (priced && p && f.filled.includes('store')) lines.push(`Магазин: був ${was!.store}, стане ${f.v.store}.`);
     const pt = !p && !b.web_pt?.trim() ? r.namePt : '';
-    const b2: Record<string, string> = { ...b, ...f.v, net: JSON.stringify(Object.fromEntries(Object.entries(net).filter(([k]) => !(b[k] ?? '').trim()))), ...(pt ? { web_pt: pt } : {}) }; const part = SHOT.test(b.web_pick ?? '') ? webPart(p, b2) : null;
-    if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) }, ...(part?.fill ? { web: webAnswer(part, p, b2) } : {}) });
-    return productForm(reply, p, [], 200, withFound(b2, part), undefined, { head: head || lines.shift() || '', lines, priced, final: true });
+    const s = loadShot(ctx.paths.mediaDir, b.web_pick); const c = lidlAt(s, b.lidl);
+    const t = c && s ? keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, f.filled)) : null; const v = t?.v ?? f.v;
+    if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) },
+      ...(t ? { card: { v, net: JSON.stringify(t.net), lidl: b.lidl, src: cardSrc(t, c!), say: String(sayText(cardSay(p, v))) } } : {}) });
+    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: t ? cardSrc(t, c!) : undefined });
   });
   /** «Зберегти» on a form opened from a snapshot: one product per snapshot, however many times the form is sent. */
   const saveFromShot = async (reply: Rep, b: Record<string, string>, x: ReturnType<typeof productInput>) => {
     const file = b.web_pick;
     const done = shotProduct(db, file);
     if (done) {
-      const same = done.name === x.name && done.base_unit === x.unit && done.pack_qty === x.pack && done.price_cents === x.price && done.store === canonicalStore(x.store);
+      const same = done.name === x.name && done.base_unit === x.unit && done.pack_qty === x.pack && done.price_cents === x.price && done.store === x.store;
       if (same) return see(reply, `/prices/${done.id}?t=added`);
       return productForm(reply, done, [], 409, { ...formValues(b) }, undefined, { head: `Цей знімок уже збережено: ${done.name}`, lines: ['Ваші зміни вписано нижче. Натисніть «Зберегти», щоб змінити цей продукт.'] });
     }
-    const photo = photoFor(file, b);
+    const photo = photoFor(file, b); const card = cardOf(b, x);
     const pt = oneLine(b.web_pt).slice(0, 120);
     const id = db.transaction(() => {
       const pid = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
-      if (pt) db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING').run(pid, canonicalStore(x.store), pt);
+      if (pt) db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING').run(pid, x.store, pt);
       markShotSaved(db, file, pid, ctx.now());
       return pid;
     })();
-    return see(reply, `/prices/${id}?t=${takeShot(id, file, photo) ? 'added' : 'added_no_photo'}`);
+    const kept = takeShot(id, file, photo); if (card) await adoptPlusCandidate(photoDeps(), id, card, true);
+    return see(reply, `/prices/${id}?t=added${!kept ? '_no_photo' : photo?.instead ? '_my_photo' : ''}`);
   };
-  type Photo = Pick<PreparedPhoto, 'bytes' | 'ext'>;
+  /** The Lidl card she took, when the saved product still is that one: it gets the Lidl link, as from the Lidl search of the form. */
+  const cardOf = (b: Record<string, string>, x: { store: string; unit?: string; pack: number }, unit = x.unit) => {
+    const c = lidlAt(SHOT.test(b.web_pick ?? '') && !shotProduct(db, b.web_pick) ? loadShot(ctx.paths.mediaDir, b.web_pick) : null, b.lidl);
+    return c && sameAsCard({ store: x.store, unit, pack: x.pack }, c) ? c : null;
+  };
+  type Photo = Pick<PreparedPhoto, 'bytes' | 'ext'>; type PhotoSaid = 'saved' | 'saved_my_photo' | 'saved_no_photo';
   const extOf = (f: string) => path.extname(f).slice(1) as PreparedPhoto['ext'];
-  /** The photo the form shows as the product's: the shop's one when she took it, else her snapshot. */
-  const photoFor = (file: string, b: Record<string, string>): Photo | null => {
+  const takenPhoto = (file: string, b: Record<string, string>): Photo | null => {
     const took = takenPicture(ctx.paths.mediaDir, file, b.photo_pick);
-    if (took) try { return { bytes: fs.readFileSync(path.join(waitingDir(ctx.paths.mediaDir), took.name)), ext: extOf(took.name) }; } catch { return null; }
-    const bytes = b.photo_pick ? null : shotBytes(ctx.paths.mediaDir, file);
-    return bytes && { bytes, ext: extOf(file) };
+    try { return took && { bytes: fs.readFileSync(took.path), ext: extOf(took.name) }; } catch { return null; }
+  };
+  /** The photo the form shows as the product's: the picture she took, else her snapshot (`instead` = the taken picture is gone). */
+  const photoFor = (file: string, b: Record<string, string>): (Photo & { instead?: boolean }) | null => {
+    const took = takenPhoto(file, b); if (took) return took;
+    const bytes = shotBytes(ctx.paths.mediaDir, file); return bytes && { bytes, ext: extOf(file), instead: !!b.photo_pick };
   };
   const takeShot = (id: number, file: string, photo: Photo | null): boolean => {
     if (!photo) return false;
@@ -786,33 +787,47 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     catch (e) { log('shot_photo_failed', { err: errCode(e) }); return false; }
   };
   /** An existing product opened from a snapshot and saved: the shop's photo she took, or the snapshot if she left it ticked and
-   *  there is no own photo, becomes its photo. An own photo added meanwhile elsewhere stays. False only when a wanted photo could not be kept. */
-  const shotPhotoFor = (id: number, b: Record<string, string>): boolean => {
+   *  there is no own photo, becomes its photo. An own photo added meanwhile elsewhere stays. Returns the word for the list: what was saved. */
+  const shotPhotoFor = (id: number, b: Record<string, string>): PhotoSaid => {
     const file = b.web_pick;
-    if (shotProduct(db, file)) return true; // the same form sent again
+    if (shotProduct(db, file)) return 'saved'; // the same form sent again
     const now = getProduct(db, id); const own = now?.photo_source === 'own';
     const wanted = b.photo_pick ? !own || now?.photo_url === b.photo_was : b.shot_photo === '1' && !own;
-    const photo = wanted ? photoFor(file, b) : null;
+    let photo = wanted ? photoFor(file, b) : null;
+    // the taken picture is gone: her snapshot never replaces a photo she already had, unless she ticked it
+    if (photo?.instead && now?.photo_url && (own || b.shot_photo !== '1')) photo = null;
     markShotSaved(db, file, id, ctx.now());
-    if (!wanted) { dropShot(ctx.paths.mediaDir, file); return true; }
-    return takeShot(id, file, photo);
+    if (!wanted) { dropShot(ctx.paths.mediaDir, file); return 'saved'; }
+    return !takeShot(id, file, photo) ? 'saved_no_photo' : photo?.instead ? 'saved_my_photo' : 'saved';
+  };
+  /** A listed product saved with a found picture, without a snapshot. An own photo added meanwhile elsewhere stays. */
+  const foundPhotoFor = (id: number, b: Record<string, string>): boolean => {
+    if (!b.photo_pick) return true;
+    const of = productHolder(id); const now = getProduct(db, id); const took = takenPicture(ctx.paths.mediaDir, of, b.photo_pick);
+    if (now?.photo_source === 'own' && now.photo_url !== b.photo_was) { dropKept(ctx.paths.mediaDir, of); return true; }
+    if (!took) return false;
+    try { storeOwnPhoto(photoDeps(), id, { bytes: fs.readFileSync(took.path), ext: extOf(took.name) }); dropKept(ctx.paths.mediaDir, of); return true; }
+    catch (e) { log('found_photo_failed', { err: errCode(e) }); return false; }
   };
   app.get('/prices/lidl-img', { exposeHeadRoute: false }, async (req, reply) => {
     let u: URL; try { u = new URL(String(q(req).u ?? '')); } catch { return reply.code(400).send(''); }
     if (u.protocol !== 'https:' || !isLidlPlusHost(u.hostname)) return reply.code(400).send('');
+    return cachedPicture(reply, u.toString(), () => ctx.lidl.image(u.toString(), { lidlPlus: true }));
+  });
+  const cachedPicture = async (reply: Rep, address: string, download: () => Promise<{ bytes: Buffer; ext: string }>) => {
     // a disk cache (media/lidl-cache, newest 400 files): a repeated search shows its pictures at once
     const dir = path.join(ctx.paths.mediaDir, 'lidl-cache');
-    const key = createHash('sha256').update(u.toString()).digest('hex').slice(0, 32);
+    const key = createHash('sha256').update(address).digest('hex').slice(0, 32);
     const send = (bytes: Buffer, ext: string) => reply.header('Content-Type', ext === 'jpg' ? 'image/jpeg' : `image/${ext}`).header('Cache-Control', 'private, max-age=604800').header('X-Content-Type-Options', 'nosniff').send(bytes);
     for (const ext of ['png', 'jpg', 'webp']) {
       try { return send(fs.readFileSync(path.join(dir, `${key}.${ext}`)), ext); } catch { /* not cached */ }
     }
     try {
-      const img = await ctx.lidl.image(u.toString(), { lidlPlus: true });
+      const img = await download();
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         fs.writeFileSync(path.join(dir, `${key}.${img.ext}`), img.bytes, { mode: 0o600 });
-        const files = fs.readdirSync(dir).filter((f) => !/^(web|shot)-/.test(f)); // a picture waiting for its form is not a cached one
+        const files = fs.readdirSync(dir).filter((f) => !/^(web|shot|find)-/.test(f)); // a picture waiting for its form is not a cached one
         if (files.length > 400) {
           files.map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.t - b.t).slice(0, files.length - 400)
             .forEach((x) => fs.rmSync(path.join(dir, x.f), { force: true }));
@@ -820,13 +835,14 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
       } catch (e) { log('lidl_img_cache_failed', { err: errCode(e) }); }
       return send(img.bytes, img.ext);
     } catch { return reply.code(502).send(''); }
-  });
-  app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); if (q(req).shot) return shotOnProduct(reply, p, q(req).shot, q(req).photo); return productForm(reply, p, [], 200, {}, q(req).t); });
+  };
+  app.get('/prices/:id', async (req, reply) => { const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404); if (q(req).shot) return shotOnProduct(reply, p, q(req).shot); return productForm(reply, p, [], 200, {}, q(req).t); });
+  const one = <T extends { store: string }>(x: T): T => ({ ...x, store: storeFor(db, x.store) });
   app.post('/prices', async (req, reply) => {
-    const b = body(req);
+    const b = posted(req);
     { const pk = plusPick(b); if (pk && !String(b.name ?? '').trim()) b.name = ukNameFor(db, pk.title, b.plus_q); }
     try {
-      const x = productInput(b, { create: true, defaultStore: 'Інше' });
+      const x = one(productInput(b, { create: true, defaultStore: 'Інше' }));
       if (SHOT.test(b.web_pick ?? '')) return strayFound(reply, b) ?? await saveFromShot(reply, b, x);
       const id = createProduct(db, { name: x.name, base_unit: x.unit!, pack_qty: x.pack, store: x.store, price_cents: x.price, price_date: x.price !== null ? today() : null }, ctx.now());
       const pick = plusPick(b);
@@ -844,14 +860,16 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
   });
   app.post('/prices/:id', async (req, reply) => {
     const p = getProduct(db, idParam(req)); if (!p) throw new DomainError('not_found', 'Продукт не знайдено', 404);
-    const b = body(req);
+    const b: Record<string, string> = { ...posted(req), product: String(p.id) };
     try {
-      const x = productInput(b, { defaultStore: 'Інше', current: p });
-      if (SHOT.test(b.web_pick ?? '')) { const back = strayFound(reply, { ...b, product: String(p.id) }); if (back) return back; }
+      const x = one(productInput(b, { defaultStore: 'Інше', current: p }));
+      if (SHOT.test(b.web_pick ?? '')) { const back = strayFound(reply, b); if (back) return back; }
       // switched from шт to г/мл with the pack left at «1»: a 1 g pack is never meant, 1 kg / 1 l is
       const pack = x.unit !== p.base_unit && x.unit !== 'pcs' && x.pack === 1 && p.pack_qty === 1 ? 1000 : x.pack;
       updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now());
-      return seeBack(reply, b.back, '/prices', SHOT.test(b.web_pick ?? '') && !shotPhotoFor(p.id, b) ? 'saved_no_photo' : 'saved');
+      const card = cardOf(b, { store: x.store, pack }, x.unit ?? p.base_unit); const said: PhotoSaid = SHOT.test(b.web_pick ?? '') ? shotPhotoFor(p.id, b) : foundPhotoFor(p.id, b) ? 'saved' : 'saved_no_photo';
+      if (card) await adoptPlusCandidate(photoDeps(), p.id, card, true);
+      return seeBack(reply, b.back, '/prices', said);
     }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
@@ -957,7 +975,7 @@ ${!l.skipped && !l.product_id ? html`<label class="small"><input type="checkbox"
 <span class="num">${eur(l.price_cents)}</span>${draft ? (l.skipped ? button('Це інгредієнт', { sm: true, name: 'unskip', value: String(l.id), kind: 'ghost' }) : button('Пропустити', { sm: true, name: 'skip', value: String(l.id), kind: 'ghost' })) : ''}</div>`;
     const body2 = html`${topbar(r.store || 'Чек', { back: '/receipts', sub: r.status === 'draft' ? 'Перевірте й застосуйте' : r.status === 'applied' ? 'Застосовано' : 'Скасовано' })}
 <form method="post" action="/receipts/${id}" class="stack">${errorSummary(errors)}
-<div class="card pad grid3"><div class="field"><label for="f-store">Магазин</label><input id="f-store" name="store" list="stores" value="${r.store}" ${draft ? '' : raw('disabled')}><datalist id="stores">${listStores(db).map((s) => html`<option value="${s.name}"></option>`)}</datalist></div>
+<div class="card pad grid3">${storePicker(db, { value: r.store, errors, disabled: !draft })}
 ${field({ name: 'date', label: 'Дата', type: 'date', value: r.purchased_at ?? '', errors, attrs: draft ? '' : 'disabled' })}
 <div class="stat"><span class="label">Сума</span><strong>${r.total_cents === null ? '—' : eur(r.total_cents)}</strong>${r.online ? chip('онлайн-замовлення') : ''}</div></div>
 ${section(`Продукти (${used.length})`, html`<div class="list">${used.map(lineRow)}</div>`)}
@@ -968,8 +986,9 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
   };
   app.get('/receipts/:id', async (req, reply) => receiptPage(req, reply, idParam(req)));
   app.post('/receipts/:id', async (req, reply) => {
-    const id = idParam(req); const b = body(req);
+    const id = idParam(req); const b = posted(req);
     try {
+      if (b.store_other === '1' && !b.store) throw new DomainError('store', 'Впишіть назву магазину', 400, 'store');
       const { lines } = getReceipt(db, id);
       const edits = lines.filter((l) => !l.is_fee).map((l) => {
         const e: { id: number; productId?: number | null; skipped?: boolean; addNew?: boolean } = { id: l.id };
