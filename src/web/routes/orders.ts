@@ -1,11 +1,12 @@
 // Today, orders (list, calendar, new, card, edit, status, prepay, close, cancel, delete) and AI proposals.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { type Ctx, body, q, idParam, sendHtml, see, wantsJson, type Rep } from '../app.ts';
+import { type Ctx, body, q, idParam, sendHtml, see, seeBack, wantsJson, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, installHint, type FieldErr } from '../ui.ts';
-import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals } from '../views/orders.ts';
+import { appInstalled } from '../auth.ts';
+import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, withDecorNote, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals } from '../views/orders.ts';
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
@@ -80,7 +81,7 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
     const body = html`${topbar(ukDayLong(today), { logo: true, sub: hello, right: button(html`${icon('bell', 18)}<span class="sr-only">Сповіщення</span>`, { href: '/notifications', kind: 'ghost', sm: true }) })}
 <h1 class="sr-only">Сьогодні — найближчі замовлення</h1>
 ${load.over ? banner('warn', `Тиждень перевантажено: ${kg(load.grams)} при нормі ${s.weeklyNormKg} кг.`) : ''}
-${installHint()}
+${appInstalled(db, ctx.now()) ? '' : installHint()}
 <div class="cols">
 <div class="stack">
 ${props.length ? section('Пропозиції ШІ', html`<div class="stack">${props.map(propCard)}</div>`) : ''}
@@ -311,7 +312,7 @@ ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`
   app.post('/orders/:id/delete', async (req, reply) => {
     const id = idParam(req);
     deleteOrder(db, id, Number(body(req).version));
-    return see(reply, '/orders?t=deleted');
+    return seeBack(reply, body(req).back, '/orders', 'deleted');
   });
 
   // ---------- Cancel
@@ -381,7 +382,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
       const o = mustOrder(db, p.order_id); const a = JSON.parse(p.payload) as AgreementT;
       const v = valsFromOrder(db, o);
       if (a.weightKg) v.weight = String(a.weightKg).replace('.', ','); if (a.dueDate) v.dueDate = a.dueDate; if (a.dueTime) v.dueTime = a.dueTime;
-      if (a.decorEur !== null) { v.decor = String(a.decorEur).replace('.', ','); if (a.decorLabel) v.decorLabel = a.decorLabel; }
+      if (a.decorEur !== null) { v.decor = String(a.decorEur).replace('.', ','); v.notes = withDecorNote(v.notes, a.decorLabel); }
       return changePage(reply, p, o, v, []);
     }
     const i = proposalInput(db, p); const chat = chatById(db, p.chat_id);
@@ -429,11 +430,11 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
   });
   app.post('/proposals/:id/snooze', async (req, reply) => {
     const p = getProposal(db, idParam(req)); snoozeProposal(db, idParam(req), ctx.now());
-    return see(reply, p ? `/chats/${p.chat_id}?t=snoozed` : '/?t=snoozed');
+    return seeBack(reply, body(req).back, p ? `/chats/${p.chat_id}` : '/', 'snoozed');
   });
   app.post('/proposals/:id/reject', async (req, reply) => {
     const p = getProposal(db, idParam(req)); rejectProposal(db, idParam(req), ctx.now());
-    return see(reply, p ? `/chats/${p.chat_id}?t=rejected` : '/?t=rejected');
+    return seeBack(reply, body(req).back, p ? `/chats/${p.chat_id}` : '/', 'rejected');
   });
 
   registerBakes(app, ctx);

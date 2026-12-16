@@ -175,17 +175,17 @@ test('no-JS preview shows weight error', async ({ browser }) => {
   await ctx.close();
 });
 
-test('no markup text in the action bar; client and packaging share a row', async ({ page }) => {
+test('no markup text in the action bar; packaging and decor share a row', async ({ page }) => {
   // regression (owner screenshot 2026-12-13): noscript content showed as raw «<button …>Порахувати</button>» text
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/orders/new');
   const bar = page.locator('.sticky-actions');
   await expect(bar).toBeVisible();
   expect(await bar.innerText()).not.toMatch(/<button|Порахувати/);
-  const client = await page.getByLabel('Клієнт').boundingBox();
   const pack = await page.getByLabel('Упаковка, €').boundingBox();
-  expect(Math.abs(client!.y - pack!.y), 'same row on desktop').toBeLessThan(4);
-  expect(pack!.x).toBeGreaterThan(client!.x + client!.width - 1);
+  const decor = await page.getByLabel('Декор, €').boundingBox();
+  expect(Math.abs(decor!.y - pack!.y), 'same row on desktop').toBeLessThan(4);
+  expect(decor!.x).toBeGreaterThan(pack!.x + pack!.width - 1);
 });
 
 test('no «Від 15,00 €» under decor', async ({ page }) => {

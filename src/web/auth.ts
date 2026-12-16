@@ -102,6 +102,17 @@ export function listDevices(db: DB) {
     WHERE d.revoked_at IS NULL AND d.trusted_at IS NOT NULL GROUP BY d.id_hash ORDER BY last_seen DESC`).all() as { id_hash: string; label: string; trusted_at: number; created_at: number; last_seen: number | null }[];
 }
 
+const INSTALLED_MS = 60 * 86400_000;
+/** The Home Screen app was opened on this device. */
+export function markInstalled(db: DB, deviceHash: string, now: number): void {
+  db.prepare('UPDATE devices SET installed_at = ? WHERE id_hash = ?').run(now, deviceHash);
+}
+/** The app is on a Home Screen: opened from its icon in the last 60 days, on a device that is still allowed in. Safari on the
+ *  same iPhone may be another device here (its own cookies), so any one counts; the steps always stay in «Налаштування». */
+export function appInstalled(db: DB, now: number): boolean {
+  return !!db.prepare('SELECT 1 FROM devices WHERE installed_at > ? AND revoked_at IS NULL').get(now - INSTALLED_MS);
+}
+
 /** Revoking a device ends its sessions at once (A73). */
 export function revokeDevice(db: DB, deviceHash: string, now: number): void {
   tx(db, () => {

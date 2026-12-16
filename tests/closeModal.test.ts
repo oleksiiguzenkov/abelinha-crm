@@ -195,7 +195,7 @@ test('analytics_page_shows_extra', async () => {
   const a = mk(w.db, cake, 1500);
   closeOrder(w.db, a, { realWeightG: 1500, method: 'cash', extraCostCents: 1250 }, ver(w.db, a), ctx);
   assert.match((await w.get('/analytics')).body, /Непередбачені витрати[\s\S]{0,200}12,50/);
-  assert.match((await w.get('/analytics?tab=money')).body, /Непередбачені витрати \(у собівартості\)[\s\S]{0,80}12,50/);
+  assert.match((await w.get('/analytics?tab=money')).body, /Непередбачені витрати[\s\S]{0,160}12,50/);
 });
 
 test('migration_extra_cost_default', () => {

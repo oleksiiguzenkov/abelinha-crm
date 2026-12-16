@@ -5,12 +5,13 @@ import { devices, expect, type Browser, type BrowserContext, type CDPSession, ty
 const { defaultBrowserType: _engine, ...IPHONE } = devices['iPhone 13'];
 export const ORIGIN = 'http://localhost:3999';
 
-export async function phone(browser: Browser, o: { installed?: boolean; signedIn?: boolean; ua?: string; width?: number; js?: boolean; reducedMotion?: 'reduce' } = {}): Promise<{ ctx: BrowserContext; page: Page }> {
+export async function phone(browser: Browser, o: { installed?: boolean; signedIn?: boolean; ua?: string; width?: number; js?: boolean; reducedMotion?: 'reduce'; tells?: boolean } = {}): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext({
     ...IPHONE, baseURL: ORIGIN, locale: 'uk-UA', timezoneId: 'Europe/Lisbon', javaScriptEnabled: o.js ?? true, reducedMotion: o.reducedMotion,
     storageState: o.signedIn === false ? { cookies: [], origins: [] } : '.tmp/e2e-state.json',
     ...(o.ua ? { userAgent: o.ua } : {}), ...(o.width ? { viewport: { width: o.width, height: 664 } } : {}),
   });
+  if (!o.tells) await ctx.route('**/installed', (r) => r.fulfill({ status: 204 })); // would hide the card for every later test
   if (o.installed) await ctx.addInitScript(() => { Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }); });
   return { ctx, page: await ctx.newPage() };
 }

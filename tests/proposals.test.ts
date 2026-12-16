@@ -208,3 +208,19 @@ test('slice_words_make_ordinary_proposal', async () => {
   assert.equal('sliceSales' in input, false);
   assert.equal(n(db, 'SELECT COUNT(*) AS n FROM orders'), 0, 'nothing created before the owner confirms');
 });
+
+// owner 2026-12-16: «Клієнт написав з Telegram, ШІ запропонував замовлення — чи не порахує його як вручну?»
+test('ai_order_keeps_its_messenger_in_analytics', async () => {
+  const { analytics } = await import('../src/domain/analytics.ts');
+  for (const channel of ['telegram', 'whatsapp', 'instagram']) {
+    const db = freshDb(); const ai = new FakeAi(db, () => NOW);
+    const pid = (await runChat(db, ai, talk(db, channel, AGREE), { now: NOW }))!;
+    const { orderId } = confirm(db, pid);
+    const of = (id: string) => { const c = analytics(db, 'month', TODAY).chans.find((x) => x.channel === id)!; return [c.orders, c.open]; };
+    assert.equal(getOrder(db, orderId)!.channel, channel);
+    assert.deepEqual(of(channel), [0, 1], `${channel}: not closed yet, shown as open`);
+    closeOrder(db, orderId, { realWeightG: 2000, method: 'cash' }, getOrder(db, orderId)!.version, { now: NOW, today: TODAY });
+    assert.deepEqual(of(channel), [1, 0], channel);
+    assert.deepEqual(of('manual'), [0, 0], `${channel} is not counted as manual`);
+  }
+});

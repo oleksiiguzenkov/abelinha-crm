@@ -102,14 +102,13 @@ test('price_rise_hint_boundary', () => {
   assert.ok(h[0].suggestCents > h[0].priceCents);
 });
 
-test('profit_per_hour', () => {
+test('profit_per_kg', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const id = mk(db, cake, 1000, '2026-12-14');
   closeOrder(db, id, { realWeightG: 1000, method: 'cash' }, getOrder(db, id)!.version, ctx);
   const q = orderQuote(db, getOrder(db, id)!);
-  assert.equal(q.workMinutes, 30, 'assembly only, no oven');
   const row = analytics(db, 'month', TODAY).cakes.find((c) => c.cakeId === cake)!;
-  assert.equal(row.profitPerHour, Math.round(((q.priceCents - q.costCents) * 60) / q.workMinutes));
+  assert.equal('profitPerHour' in row, false, 'minutes are not asked any more, so no per-hour figure');
   assert.equal(row.profitPerKg, q.priceCents - q.costCents);
   assert.equal('oven' in analytics(db, 'month', TODAY), false, 'no oven electricity chart');
 });

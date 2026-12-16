@@ -12,7 +12,7 @@ import type { AiClient } from '../ai/client.ts';
 import type { JevClient } from '../ai/jev.ts';
 import { LidlSite, type Clock } from '../integrations/lidlSite.ts';
 import { LidlShoppingApi } from '../integrations/lidlShopping.ts';
-import { clientIp, csrfOk, securityHeaders } from './security.ts';
+import { clientIp, csrfOk, safeNext, securityHeaders } from './security.ts';
 import { sessionFor, AuthError, type Session } from './auth.ts';
 import { DomainError } from '../domain/catalog.ts';
 import { log, errCode } from '../lib/log.ts';
@@ -172,3 +172,8 @@ export function sendHtml(reply: Rep, s: string, status = 200) {
 }
 export function wantsJson(req: Req) { return (req.headers.accept ?? '').includes('application/json'); }
 export function see(reply: Rep, url: string) { return reply.redirect(url, 303); }
+/** After an action that ends a screen's work: the screen the owner came from (`back`, filled by app.js; local paths only), else `fallback`. */
+export function seeBack(reply: Rep, back: unknown, fallback: string, toast: string) {
+  const to = typeof back === 'string' && back.length <= 500 && safeNext(back) === back ? back : fallback;
+  return see(reply, `${to}${to.includes('?') ? '&' : '?'}t=${toast}`);
+}

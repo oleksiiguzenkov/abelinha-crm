@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, type Req, type Rep } from '../app.ts';
+import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
@@ -532,7 +532,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
       const x = productInput(b, { defaultStore: 'Інше', current: p });
       // switched from шт to г/мл with the pack left at «1»: a 1 g pack is never meant, 1 kg / 1 l is
       const pack = x.unit !== p.base_unit && x.unit !== 'pcs' && x.pack === 1 && p.pack_qty === 1 ? 1000 : x.pack;
-      updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return see(reply, `/prices?t=saved`);
+      updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now()); return seeBack(reply, b.back, '/prices', 'saved');
     }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
   });
@@ -553,7 +553,7 @@ ${button('Завантажити фото', { sm: true })}</form></div>`);
     const names = (kept ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 50).map((id) => getProduct(db, id)?.name).filter(Boolean) as string[];
     return names.length ? banner('warn', `Не видалено — є в рецептах: ${names.join(', ')}. Приберіть їх із рецептів або позначте «не купується».`) : '';
   };
-  app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return see(reply, '/prices?t=deleted'); });
+  app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return seeBack(reply, body(req).back, '/prices', 'deleted'); });
 
   // ---------- Product photos (lidl.pt search on demand, candidate choice, «Без фото», own photo)
   const photoDeps = () => ({ db, lidl: ctx.lidl, mediaDir: ctx.paths.mediaDir, now: ctx.now, plus: plusSearcher(db, ctx.lidlPlus(), ctx.secretKey, ctx.now), plusPrice: plusPricer(db, ctx.lidlPlus(), ctx.secretKey, ctx.now) });
