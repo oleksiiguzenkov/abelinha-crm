@@ -283,7 +283,7 @@ ${section('Замовлення', orders.length ? html`<div class="stack">${orde
 </div><div class="stack">
 <form method="post" action="/clients/${id}" class="card pad stack">${field({ name: 'name', label: 'Імʼя', value: c.name, errors })}<div class="field"><label for="f-notes">Нотатки</label><textarea id="f-notes" name="notes" rows="3" maxlength="2000">${c.notes}</textarea></div>${button('Зберегти')}</form>
 ${others.length ? html`<form method="post" action="/clients/${id}/merge" class="card pad stack" data-confirm="Обʼєднати клієнтів? Замовлення й чати перейдуть сюди."><div class="field"><label for="f-merge">Це та сама людина, що й</label><select id="f-merge" name="mergeId">${others.map((x) => html`<option value="${x.id}">${x.name}</option>`)}</select></div>${button('Обʼєднати')}</form>` : ''}
-<div class="card pad stack"><h2 class="serif">Дані клієнта (RGPD)</h2>${button('Завантажити дані (JSON)', { href: `/clients/${id}/export` })}
+<div class="card pad stack"><h2 class="serif">Дані клієнта (RGPD)</h2>${button('Зберегти дані клієнта у файл', { href: `/clients/${id}/export`, attrs: 'data-file' })}
 ${postButton(`/clients/${id}/erase`, 'Стерти клієнта', { kind: 'danger', confirm: 'Стерти імʼя, чати, повідомлення й медіа клієнта? Суми в замовленнях залишаться анонімно.' })}</div>
 </div></div>`;
     return sendHtml(reply, shell(db, { title: c.name, active: 'chats', body, toast: q(req).t, error: errors.length > 0 }), status);

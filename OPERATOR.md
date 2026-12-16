@@ -35,7 +35,7 @@ Health: `curl -s https://crm.abelinhafeliz.pt/healthz` → `{"ok":true,"db":"ok"
 | Transfers outside the EU | OpenAI (USA) under its Data Processing Addendum with Standard Contractual Clauses |
 | Retention | Chat messages not linked to an order: 24 months, then deleted. Orders and the messages linked to them: kept for bookkeeping (anonymised on erasure). AI usage records: 12 months. Login failures: 2 days. Sessions: 30 days idle / 180 days maximum. Backups: 30 days rolling. Application logs: no message text or phone numbers, only ids. |
 | Security | Single owner account: argon2id password only (the Telegram device code was removed at the owner's request, 2026-12-13); HTTPS only; CSRF and rate limits; encrypted backups; data volume private to the containers |
-| Rights | Access/export: **Клієнт → Експорт** (JSON). Erasure: **Клієнт → Стерти** or **Чат → Стерти** — removes messages and media, anonymises orders, records the erasure so a restored backup is erased again; backups age out in 30 days |
+| Rights | Access/export: **Клієнт → Зберегти дані клієнта у файл** (JSON). Erasure: **Клієнт → Стерти** or **Чат → Стерти** — removes messages and media, anonymises orders, records the erasure so a restored backup is erased again; backups age out in 30 days |
 
 ## 4. Privacy notice for clients (send or pin in chats; also on the website)
 

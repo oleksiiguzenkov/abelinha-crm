@@ -85,6 +85,9 @@ test('csv_formula_injection', () => {
   assert.ok(csv.startsWith('﻿'));
   assert.ok(csv.includes("'=cmd|calc!A1"));
   assert.equal(/;=cmd/.test(csv), false);
+  // read by a person: no internal words, the date as it is written here, a loss is a number
+  assert.ok(!/manual|closed|2026-12/.test(csv), csv);
+  assert.ok(csv.includes('14.12.2026') && csv.includes('вручну'));
 });
 
 test('price_rise_hint_boundary', () => {

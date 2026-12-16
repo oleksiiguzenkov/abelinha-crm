@@ -1,5 +1,6 @@
 // Analytics (A66–A70). Revenue and cost belong to the month of the due date; cancellations to the cancel month.
 // Everything is grouped by stable ids (client id, cake id, channel id), never by display names.
+import { STATUS_LABEL } from './orderStates.ts';
 import type { DB } from '../db/index.ts';
 import { getSettings, type Settings } from './settings.ts';
 import { orderQuote, bakeMode, type Order } from './orders.ts';
@@ -212,10 +213,13 @@ export function csvCell(v: unknown): string {
 export function analyticsCsv(db: DB, period: Period, today: string): string {
   const s = getSettings(db); const b = periodBounds(period, today);
   const names = new Map((db.prepare('SELECT id, name FROM clients').all() as { id: number; name: string }[]).map((c) => [c.id, c.name]));
-  const head = ['Замовлення', 'Місяць', 'Дата видачі', 'Клієнт', 'Канал', 'Торт', 'Вага, кг', 'Статус', 'Виручка, €', 'Собівартість, €', 'Прибуток, €'];
-  const lines = rows(db, b.from, b.to, s).map((r) => [r.o.id, r.month, r.o.due_date, r.o.client_id ? names.get(r.o.client_id) ?? '' : '', r.o.channel ?? 'manual', r.o.cake_name,
-    (r.grams / 1000).toFixed(3).replace('.', ','), r.o.status, (r.revenue / 100).toFixed(2).replace('.', ','), (r.cost / 100).toFixed(2).replace('.', ','), (r.profit / 100).toFixed(2).replace('.', ',')]);
-  return '﻿' + [head, ...lines].map((l) => l.map(csvCell).join(';')).join('\r\n') + '\r\n';
+  const head = ['Замовлення', 'Дата видачі', 'Клієнт', 'Звідки', 'Торт', 'Вага, кг', 'Статус', 'Виручка, €', 'Собівартість, €', 'Прибуток, €'];
+  const from = (c: string | null) => (c ? channels().find((x) => x.id === c)?.label ?? c : 'вручну');
+  const num = (v: number, d: number) => v.toFixed(d).replace('.', ','); // our own numbers: a minus stays a number, no guard against formulas
+  const lines = rows(db, b.from, b.to, s).map((r) => [
+    ...[r.isBake ? 'спільний торт' : `№ ${r.o.id}`, r.o.due_date.split('-').reverse().join('.'), r.o.client_id ? names.get(r.o.client_id) ?? '' : '', r.isBake ? '' : from(r.o.channel), r.o.cake_name].map(csvCell),
+    num(r.grams / 1000, 3), csvCell(STATUS_LABEL[r.o.status]), num(r.revenue / 100, 2), num(r.cost / 100, 2), num(r.profit / 100, 2)]);
+  return '﻿' + [head.map(csvCell), ...lines].map((l) => l.join(';')).join('\r\n') + '\r\n';
 }
 
 export { localDate };

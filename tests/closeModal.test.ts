@@ -186,7 +186,7 @@ test('analytics_extra_total', () => {
   assert.equal(tx.extra, 2251); assert.equal(ty.extra, 0);
   assert.equal(tx.revenue, ty.revenue, 'revenue unchanged');
   assert.equal(tx.cost, ty.cost + 2251); assert.equal(tx.profit, ty.profit - 2251);
-  const costOf = (db: DB, id: number) => analyticsCsv(db, 'month', TODAY).split('\r\n').map((l) => l.split(';')).find((c) => c[0] === String(id))![9].replace(/"/g, '');
+  const costOf = (db: DB, id: number) => analyticsCsv(db, 'month', TODAY).split('\r\n').map((l) => l.split(';')).find((c) => c[0] === `№ ${id}`)![8].replace(/"/g, '');
   assert.equal(Math.round(Number(costOf(x.db, x.a).replace(',', '.')) * 100) - Math.round(Number(costOf(y.db, y.a).replace(',', '.')) * 100), 1250, 'CSV cost includes the extra');
 });
 

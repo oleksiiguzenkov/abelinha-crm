@@ -1410,6 +1410,33 @@
     document.cookie = `${HINT}=1; path=/; max-age=34560000; samesite=lax${location.protocol === 'https:' ? '; secure' : ''}`;
   };
   if (hintClosed()) closeHint();
+  // A file opened as a page inside the installed app fills the screen with no way back (owner's screenshot, 2026-12-16):
+  // there it goes to the phone's own share sheet (save to Files, open in Numbers, send), over the page.
+  if (installed) $$('a[data-file]').forEach((a) => {
+    let file = null;
+    a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      if (a.getAttribute('aria-busy')) return;
+      const note = a.parentElement.querySelector('.file-note') || Object.assign(document.createElement('span'), { className: 'file-note small' });
+      note.setAttribute('role', 'status'); note.textContent = ''; a.after(note); a.setAttribute('aria-busy', 'true');
+      try {
+        if (!file) {
+          const r = await fetch(a.href, { credentials: 'same-origin' });
+          if (!r.ok || r.redirected) throw new Error(String(r.status));
+          const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || ''); const b = await r.blob();
+          file = new File([b], name ? name[1] : 'abelinha', { type: b.type.split(';')[0] });
+        }
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); file = null; }
+        else { const u = URL.createObjectURL(file); const l = Object.assign(document.createElement('a'), { href: u, download: file.name }); l.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); file = null; }
+      } catch (err) {
+        if (err && err.name === 'AbortError') file = null; // closed by the owner
+        // the phone wants a fresh tap when the file took long to come: it is ready now
+        else note.textContent = err && err.name === 'NotAllowedError' ? 'Файл готовий — торкніться ще раз.' : 'Не вдалося отримати файл. Спробуйте ще раз.';
+      }
+      a.removeAttribute('aria-busy');
+    });
+  });
+
   if (installed && iphone) {
     const how = $('#install-iphone'); if (how) how.hidden = true; // already done here
     // Safari cannot see the app: the app tells the server, once per launch, and the card is gone in Safari too

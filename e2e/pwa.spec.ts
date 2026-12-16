@@ -506,3 +506,33 @@ test('pwa screens', async ({ browser }) => {
   await out.page.goto('/login'); await out.page.screenshot({ path: 'test-results/design/pwa-login.png' });
   await out.ctx.close();
 });
+
+// owner's screenshot 2026-12-16: «CSV» filled the installed app with the file and left no way back
+test('a file goes to the share sheet, the app stays on its page', async ({ browser }) => {
+  for (const mode of ['ok', 'late', 'none'] as const) {
+    const { ctx, page } = await phone(browser, { installed: true });
+    await ctx.addInitScript((m) => {
+      const w = window as unknown as { shared: string[] }; w.shared = []; let first = true;
+      Object.defineProperty(navigator, 'canShare', { value: () => m !== 'none', configurable: true });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (d: { files: File[] }) => {
+        if (m === 'late' && first) { first = false; throw new DOMException('no', 'NotAllowedError'); }
+        w.shared.push(`${d.files[0].name} ${d.files[0].type} ${(await d.files[0].text()).replace("\uFEFF", "").slice(0, 10)}`);
+      } });
+    }, mode);
+    await page.goto('/analytics');
+    const b = page.getByRole('link', { name: /Таблиця замовлень/ });
+    const saved = mode === 'none' ? page.waitForEvent('download') : null;
+    await b.tap();
+    if (saved) expect((await saved).suggestedFilename()).toMatch(/^abelinha-\d{4}-\d\d\.csv$/);
+    else {
+      if (mode === 'late') { await expect(page.getByText('Файл готовий — торкніться ще раз.')).toBeVisible(); await b.tap(); }
+      await expect.poll(() => page.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual([expect.stringMatching(/^abelinha-\d{4}-\d\d\.csv text\/csv Замовлення/)]);
+      await expect(page.getByText('Файл готовий')).toHaveCount(0);
+    }
+    await expect(page).toHaveURL(/\/analytics$/);
+    await expect(page.locator('.topbar a.back')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    if (mode === 'ok') await page.screenshot({ path: 'test-results/design/pwa-file.png' });
+    await ctx.close();
+  }
+});

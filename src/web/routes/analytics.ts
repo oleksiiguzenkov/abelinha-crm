@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { type Ctx, q, sendHtml } from '../app.ts';
 import { html, type Raw } from '../../lib/html.ts';
 import { shell } from '../views/common.ts';
-import { topbar, section, button, chip, channelTag, empty, moneyLine } from '../ui.ts';
-import { analytics, analyticsCsv, type Period } from '../../domain/analytics.ts';
+import { icon, topbar, section, button, chip, channelTag, empty, moneyLine } from '../ui.ts';
+import { analytics, analyticsCsv, periodBounds, type Period } from '../../domain/analytics.ts';
 import { channelInfo } from '../../channels/registry.ts';
 import { eur, kg, pct } from '../../lib/money.ts';
 import { localDate, UK_MONTH_SHORT, UK_MONTH, ukDayShort } from '../../lib/time.ts';
@@ -82,7 +82,7 @@ ${a.dormant.length ? section('Давно не замовляли', html`<ul clas
 ${section('Свята попереду', a.peaks.length ? html`<ul class="list small">${a.peaks.map((p) => html`<li class="row"><span class="grow">${p.name}</span><span>${ukDayShort(p.date)} · торік ${p.lastYear} зам.</span></li>`)}</ul>` : html`<p class="small muted">Найближчі 90 днів без свят.</p>`)}
 ${section('Дні тижня × місяці', html`<div class="card pad scroll-x"><table class="table heat"><caption class="sr-only">Кількість замовлень за днями тижня і місяцями</caption><thead><tr><th></th>${a.heatMonths.map((m) => html`<th scope="col">${mLabel(m)}</th>`)}</tr></thead><tbody>${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((d, i) => html`<tr><th scope="row">${d}</th>${a.heat[i].map((n) => html`<td style="--h:${Math.min(1, n / 5)}">${n || ''}</td>`)}</tr>`)}</tbody></table></div>`)}`;
     }
-    const body = html`${topbar('Аналітика', { back: '/more', right: button('CSV', { href: `/analytics.csv?period=${period}`, sm: true }) })}
+    const body = html`${topbar('Аналітика', { back: '/more', right: button(html`${icon('upload', 16)} Таблиця`, { href: `/analytics.csv?period=${period}`, sm: true, attrs: 'data-file aria-label="Таблиця замовлень для Excel або Numbers"' }) })}
 <div class="seg" role="group" aria-label="Період">${[['month', 'Цей місяць'], ['prev', 'Минулий'], ['year', '12 місяців']].map(([k, l]) => html`<a href="/analytics?period=${k}&amp;tab=${tab}" class="${period === k ? 'on' : ''}">${l}</a>`)}</div>
 <div class="tabs" role="tablist">${TABS.map(([k, l]) => html`<a role="tab" aria-selected="${tab === k}" href="/analytics?period=${period}&amp;tab=${k}">${l}</a>`)}</div>
 <p class="period"><strong>${periodLabel(a.bounds.label)}</strong> · без податків</p>
@@ -92,6 +92,6 @@ ${content}`;
   app.get('/analytics.csv', async (req, reply) => {
     const qs = q(req);
     const period: Period = qs.period === 'prev' || qs.period === 'year' ? qs.period : 'month';
-    return reply.header('content-disposition', `attachment; filename="abelinha-${period}.csv"`).type('text/csv; charset=utf-8').send(analyticsCsv(db, period, localDate(ctx.now())));
+    return reply.header('content-disposition', `attachment; filename="abelinha-${periodBounds(period, localDate(ctx.now())).label.replace(' … ', '_')}.csv"`).type('text/csv; charset=utf-8').send(analyticsCsv(db, period, localDate(ctx.now())));
   });
 }

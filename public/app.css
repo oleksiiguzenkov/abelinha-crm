@@ -646,6 +646,7 @@ label.pick:has(input:checked) { background: var(--honey-tint); box-shadow: inset
 .stat .label { display: block; margin-bottom: 4px; }
 .stat strong { font-family: var(--serif); font-weight: 600; }
 .stat .chip { margin-top: 6px; }
+.grid3:has(> .stat) { row-gap: 10px; }
 .hbars li { min-height: 28px; }
 figure.chart { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); padding: 16px 16px 12px; }
 figure.chart svg { max-height: 260px; }
