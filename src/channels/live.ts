@@ -8,6 +8,7 @@ import { BUILTIN } from './registry.ts';
 import { humanSend } from './adapters.ts';
 import { encrypt, decrypt } from '../lib/crypto.ts';
 import { getSettings } from '../domain/settings.ts';
+import { keepsMessages } from '../domain/sync.ts';
 import { log, errCode } from '../lib/log.ts';
 
 export interface LiveCtx {
@@ -215,7 +216,7 @@ export async function startTelegram(base: LiveCtx, lib: () => Promise<any> = tel
     const kind0 = tgChatKind(chat, selfId);
     if (kind0 === 'skip') return null; // channels, bots, Telegram's service account, Saved Messages: never ingested
     const chatId = String(msg.chatId ?? msg.peerId?.userId ?? '');
-    if (!chatId || chatId === selfId) return null;
+    if (!chatId || chatId === selfId || !keepsMessages(ctx.db, 'telegram', chatId)) return null;
     const content = tgContent(msg);
     if (!content) return null;
     let media: IncomingMessage['media'] = null; const kind: IncomingMessage['mediaKind'] = content.kind;
@@ -293,7 +294,7 @@ export async function startWhatsApp(base: LiveCtx, lib: () => Promise<any> = () 
   const map = async (m: any, backfill: boolean): Promise<IncomingMessage | null> => {
     const jid: string = m.key?.remoteJid ?? '';
     const chatKind = waChatKind(jid);
-    if (chatKind === 'skip') return null;
+    if (chatKind === 'skip' || !keepsMessages(ctx.db, 'whatsapp', jid)) return null;
     const content = waContent(m.message);
     if (!content) return null;
     const text = content.text; const kind: IncomingMessage['mediaKind'] = content.kind; let media: IncomingMessage['media'] = null;

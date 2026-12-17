@@ -31,7 +31,7 @@ export function backfillCutoff(now: number): number {
 const MEDIA_WORD: Record<string, string> = { photo: '📷 Фото', voice: '🎤 Голосове', video: '🎬 Відео', document: '📎 Файл', sticker: 'Стікер' };
 
 export interface IngestOpts { now: number; backfill?: boolean; mediaDir?: string }
-export type IngestResult = 'inserted' | 'duplicate' | 'updated' | 'skipped_erased' | 'skipped_old';
+export type IngestResult = 'inserted' | 'duplicate' | 'updated' | 'skipped_erased' | 'skipped_hidden' | 'skipped_old';
 
 export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpts): IngestResult {
   if (o.backfill && m.sentAt < backfillCutoff(o.now)) return 'skipped_old';
@@ -65,6 +65,7 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
       }
       return 'duplicate';
     }
+    if (chat.hidden) return 'skipped_hidden'; // owner 2026-12-17: nothing new is kept from a hidden chat, neither text nor files
     let mediaPath: string | null = null;
     // a new message belongs to no order until an order is created or a change / payment is confirmed (spec 2026-12-11 §2)
     const r = db.prepare(`INSERT INTO messages(chat_id, external_id, direction, sender, text, media_kind, sent_at, backfill)
@@ -107,6 +108,10 @@ export function chatMessages(db: DB, chatId: number, limit = 200): Message[] {
 }
 export function setHidden(db: DB, chatId: number, hidden: boolean): void {
   db.prepare('UPDATE chats SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, chatId);
+}
+/** False for a hidden or erased chat: its new messages are not stored, so their files are not even downloaded. A chat not seen yet is stored. */
+export function keepsMessages(db: DB, channel: string, externalId: string): boolean {
+  return !db.prepare('SELECT 1 FROM chats WHERE channel = ? AND external_id = ? AND (hidden = 1 OR erased = 1)').get(channel, externalId);
 }
 /** Chats that may be sent to AI/STT (A33, A44): not hidden, not erased, flagged by the prefilter or tied to a client. */
 export function chatAllowsAi(c: Chat): boolean {
