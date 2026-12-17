@@ -1,0 +1,78 @@
+{
+  "snapshot": "fe28515bacda8b70c49d4f8fc1dfc9c6cf7e7d3d",
+  "summary": "The request itself is met: the Lidl name search works on a listed product's page, starts by itself on a product with no price and no shop, and a single pick saves correctly. Not ready to ship: after a second pick («Інший») the old shop's price is saved under Lidl, and a Lidl pack the browser cannot read is saved as the new price against the old pack. Lidl search results were stubbed in the browser; saving went through the real server with fakes.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: the change adds no public create, lookup or code to guess",
+    "4",
+    "5 skipped: no configuration or start-up change",
+    "6 skipped: no session or login change",
+    "7 skipped: no personal data touched",
+    "8",
+    "9 skipped: single-owner app; only checked that an unauthenticated save is refused (401)"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "After a second Lidl pick, the other shop's price is saved under Lidl",
+      "evidence": "public/app.js:1440 reads shopWas from the form, but the first pick has already set it to Lidl, so the clearing at 1450 is skipped after line 1445 restores the old price. Observed: product 40 g, 2,50 EUR, Continente; type a space in the name, tap the 30 g / 0,78 tile, tap «Інший», tap a tile with no Lidl price (or one sold in pieces), save. Saved as Lidl, 40 g, 2,50 EUR, linked to the Lidl product. Picking the same no-price tile first clears the price correctly. The same happens if she sets the shop to Lidl by hand before picking a no-price tile.",
+      "reproduce": "bash /tmp/tmp.vzP30woqdh/tree/.review-probes/repro.sh   # cases 1 and 2, see the SAVED lines",
+      "file": "public/app.js",
+      "line_start": 1440,
+      "line_end": 1450,
+      "confidence": 0.97,
+      "recommendation": "Take the shop from the product's saved state (or keep it with `stood` from before the first pick), not from the current select, and use it in both the clearing and the 'before' source."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A Lidl pack the browser cannot read: Lidl's price is saved against the old pack",
+      "evidence": "public/app.js:1441-1448: packOf returns null for a text such as «Emb. 125 g» (a form the server's packFromText accepts, tests/plusPrice.test.ts:32) or an empty pack, so the price is set and the pack is left alone. On a new product the pack is blank and the save is refused; on a listed product the old pack is there. Observed: 40 g / 2,50 EUR product, pick «Emb. 125 g · 3,33 €», save: stored as 40 g for 3,33 EUR with no warning, so recipe costs are wrong. How often the live catalogue sends such texts was not checked.",
+      "reproduce": "bash /tmp/tmp.vzP30woqdh/tree/.review-probes/repro.sh   # case 4, see the SAVED line",
+      "file": "public/app.js",
+      "line_start": 1441,
+      "line_end": 1448,
+      "confidence": 0.85,
+      "recommendation": "For a listed product, when the pack is missing or unreadable, do not fill the price (or empty the pack) and show the same kind of note as for another unit; reading packs with the server's packFromText rules would cover «Emb. 125 g»."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "After a second Lidl pick, going back to her own shop no longer returns her price and pack",
+      "evidence": "public/app.js:1453 ties the 'before' price to shopWas, which is Lidl on a second pick. Observed: 40 g / 2,50 EUR Continente product, pick 30 g, «Інший», pick 50 g, then choose Continente: price is empty and pack stays 50 g. With one pick the same step returns 40 g and 2,5. Saving then drops her price and stores Lidl's pack under Continente.",
+      "reproduce": "bash /tmp/tmp.vzP30woqdh/tree/.review-probes/repro.sh   # case 3, see the Continente line",
+      "file": "public/app.js",
+      "line_start": 1453,
+      "line_end": 1453,
+      "confidence": 0.95,
+      "recommendation": "Same fix as F1: keep the saved shop together with `stood` across picks."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "No price in Lidl: the price is cleared but the other shop's pack stays",
+      "evidence": "public/app.js:1448 decides about the pack while the old price is still in the field; line 1450 clears that price afterwards. Observed: 40 g Continente product, first pick is a 30 g tile without a price: shop Lidl, price empty, pack still 40. If she then types the shelf price, it is counted for 40 g.",
+      "reproduce": "cd /tmp/tmp.vzP30woqdh/tree && (bash .review-probes/server.sh & sleep 8; bash scripts/n22.sh node .review-probes/p.mjs; fuser -k 4077/tcp)   # case 1b",
+      "file": "public/app.js",
+      "line_start": 1448,
+      "line_end": 1450,
+      "confidence": 0.9,
+      "recommendation": "Clear the other shop's price before deciding whether to fill the pack."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "After she changes the unit herself, the pick still refuses and says the product is counted in pieces",
+      "evidence": "public/app.js:1421,1441 compare with the unit saved earlier (data-listed), not the unit now in the form. Observed: a product saved as 1 piece, unit changed to grams, pick a 30 g tile: price and pack are not filled and the note says it is counted «у штуках». Saving then stores 1000 g (the existing 1 to 1000 rule), not 30 g.",
+      "reproduce": "cd /tmp/tmp.vzP30woqdh/tree && (bash .review-probes/server.sh & sleep 8; bash scripts/n22.sh node .review-probes/p.mjs; fuser -k 4077/tcp)   # case 8",
+      "file": "public/app.js",
+      "line_start": 1441,
+      "line_end": 1457,
+      "confidence": 0.75,
+      "recommendation": "Compare the Lidl pack with the unit currently chosen in the form; the unit still never changes by a pick."
+    }
+  ]
+}

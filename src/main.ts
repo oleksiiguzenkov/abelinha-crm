@@ -53,7 +53,7 @@ async function main() {
     const { LidlSite } = await import('./integrations/lidlSite.ts');
     const { fixtureFetch } = await import('./integrations/lidlFixtures.ts');
     const { photoPass } = await import('./domain/productPhotos.ts');
-    const site = new LidlSite(db, fixtureFetch());
+    const site = new LidlSite(db, fixtureFetch(), undefined, async () => ['93.184.216.34']); // no real name lookup either: a slow one hung the tests
     const { fakeWebShop } = await import('./integrations/webShop.ts');
     const { TINY_PNG } = await import('./integrations/lidlFixtures.ts');
     web = fakeWebShop(TINY_PNG);

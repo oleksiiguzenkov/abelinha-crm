@@ -1,0 +1,35 @@
+{
+  "snapshot": "f96836b2edd127033e320161a0aafd4e4965df0e",
+  "summary": "Ship: the main faults of F1, F2 and F3 are fixed. With a hanging AI the picture search now starts after 6 s and returns pictures; the Lidl price stays after a g/ml change; the conversion line shows only when the pack was filled. Two low leftovers: an empty answer when a phone returns within 6 s (rest of F1), and a regression where a shop change turns her new unit back (F4). Every saved price matched its pack and shop in the combinations run. The Playwright suites were not run, as instructed; unit tests of the two touched modules pass.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "Rest of F1: a picture search re-asked within 6 s can still end with no result and no message",
+      "evidence": "src/web/routes/catalog.ts:670 still runs productQuery when wait=1. If the first request is still waiting for a slow translation and the re-ask gets its translation sooner, no search is running yet, so the answer is 200, state 'idle', empty text, 0 searches. The page accepts any state except 'running' as final, so the spinner stops with no pictures and no words (page part read in the code, server part run). Steps: listed product with a Cyrillic name and no kept translation, tap «Знайти фото в інтернеті», the phone drops the request after 1 s, back 1 s later, first AI call hangs, second answers at once. The main fault is fixed: with a hanging AI the search ran after 6 s (1 AI call, 1 search, pictures found), also after a dropped request when both AI calls hang.",
+      "reproduce": "cd /tmp/tmp.uvorykp2BD/tree && bash scripts/n22.sh node --import tsx .review-probes/p5.ts  # third line",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 670,
+      "line_end": 674,
+      "confidence": 0.85,
+      "recommendation": "Skip productQuery when wait=1, and keep the translation wait inside the job that searching(of) sees, so a re-ask joins it."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Regression of the F2 fix: after her change from г to мл, picking another shop silently turns the unit back",
+      "evidence": "settlePrice now counts g and ml as the same in `fits`, so when the earlier price returns with another pack, next.unit is overwritten with the old unit although she changed it. The round-1 tree kept мл with an empty price and a line why. Seen in Chromium on a listed product (г, 1000, 2,50, Continente): tap the 1.5l tile (1500 г, 1,99), change «Одиниця» to мл, pick Continente: the form becomes г / 1 000 / 2,5; picking Lidl again and saving stores г / 1500 / 1,99. The line names only the price. Same on the snapshot form of a listed product with a 500 г card, and for мл to г. Price, pack and shop stay consistent; only her unit choice is lost. When the pack numbers are equal the unit stays.",
+      "reproduce": "cd /tmp/tmp.uvorykp2BD/tree && bash scripts/n22.sh node --import tsx .review-probes/u.mts  # compares the round-1 tree with this one",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 142,
+      "line_end": 144,
+      "confidence": 0.9,
+      "recommendation": "When `to` is put back and v.unit differs from to.unit only as g/ml and is neither net.unit nor a source's unit (she changed it), keep v.unit and replace only the pack; the same in public/app.js."
+    }
+  ]
+}

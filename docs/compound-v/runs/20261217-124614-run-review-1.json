@@ -1,0 +1,54 @@
+{
+  "snapshot": "702c6a97cf9b509c92b51b81aba6be6a93f918ef",
+  "summary": "Both requests are met on the main path: a litre tile fills price and pack for a product counted in grams, the saved values, worker fill and receipt prices are right for every g/ml/pcs combination tried, and the picture search uses shop words. One weakness in the new translation step: when the AI hangs, the picture search is never started before the page gives up. Two smaller faults are in the form after a converted Lidl pick. The existing tests of the touched modules pass; the Playwright suites were not run, as instructed.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: the change adds no configuration value or secret",
+    "6 skipped: the change does not touch login or sessions",
+    "7 skipped: the change stores no personal data",
+    "8",
+    "9 skipped: single-owner app with no roles; the route without a session was checked under probe 4"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A hanging AI blocks the internet picture search: it never runs before the page gives up, and every retry starts another AI call",
+      "evidence": "src/web/routes/catalog.ts:670 awaits productQuery (groceryPt) before searchPhotos and outside holdMs. groceryPt has no own limit, so src/ai/openai.ts:135 allows 180 s. The page drops each request after 45 s (public/app.js:517) and then asks with wait=1; that request has no photo_q yet, so it runs productQuery again and hangs too. After 4 misses (about 3 minutes) it says 'Не вдалося надіслати'. The page's loop replayed at 1:100 scale against the app: 4 AI calls, 0 picture searches, page gave up. With an AI that fails at once the search worked. Also seen: if the retry's AI call returns before the first one, the answer is state 'idle' with an empty message, so the spinner stops with no result. Steps: open a listed product with a Cyrillic name, no receipt name and no kept translation, and tap «Знайти фото в інтернеті» while OpenAI does not answer.",
+      "reproduce": "cd /tmp/tmp.uFOHjkIRfS/tree && bash scripts/n22.sh node --import tsx .review-probes/p3.ts  # 'idle' case: .review-probes/p1.test.ts, last line",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 670,
+      "line_end": 676,
+      "confidence": 0.9,
+      "recommendation": "Do not compute the words when wait=1 or when there is no search key, and give the translation in productQuery a short limit (about 5-8 s) after which her own name is used."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "After a converted Lidl pick, changing the unit from г to мл removes the price and gives a false reason",
+      "evidence": "public/app.js:1441-1453 stores the card's price source only with the product's own unit, and settlePrice (public/app.js:481) compares units strictly, so г and мл do not count as equal after the pick. Seen in Chromium with a real keyboard change: product in г, tile 1.5l at 1,99 € fills 1500 / 1,99; changing «Одиниця» to мл empties the price and says 'ціна там 1,99 € лише за 1.5l, тому ціну не вписано', although the form says exactly 1500 мл, with 'Перераховано: 1 мл = 1 г.' still above it. Steps: pick the juice tile on a product counted in г, then correct its unit to мл before saving. Playwright's selectOption does not show this, because its events are untrusted. A г product with a 1kg tile also loses its price on this change; that strict comparison is older than this change.",
+      "reproduce": "cd /tmp/tmp.uFOHjkIRfS/tree && (bash .review-probes/server.sh > .review-probes/srv.log 2>&1 &) ; sleep 8; bash scripts/n22.sh node --import tsx .review-probes/ui2.ts  # first case; stop the server on 4077 afterwards",
+      "file": "public/app.js",
+      "line_start": 1441,
+      "line_end": 1474,
+      "confidence": 0.9,
+      "recommendation": "In this form's follow(), treat a change between г and мл with the same pack number as still fitting the picked card, and keep the price."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "'Перераховано: 1 мл = 1 г' is shown when nothing was converted",
+      "evidence": "public/app.js:1459 prints the line for every litre tile, even when pack and price were left alone. Seen in Chromium: Lidl product 1000 г at 2,5 €, tile 6x200ml without a price: the form keeps 1000 / 2,5 and the line still says it was converted. The line also stays after she edits the pack and the Lidl price is removed.",
+      "reproduce": "cd /tmp/tmp.uFOHjkIRfS/tree && (bash .review-probes/server.sh > .review-probes/srv.log 2>&1 &) ; sleep 8; bash scripts/n22.sh node --import tsx .review-probes/ui.ts | grep -A2 'g 1000 2,50 Lidl tile 6x200ml'",
+      "file": "public/app.js",
+      "line_start": 1459,
+      "line_end": 1459,
+      "confidence": 0.9,
+      "recommendation": "Show the line only when the pick filled the pack (net.pack is set), and remove it when follow() takes the card's price away."
+    }
+  ]
+}

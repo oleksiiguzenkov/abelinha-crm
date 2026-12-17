@@ -1,0 +1,37 @@
+{
+  "snapshot": "7901559073ae9a07fb680dd589432919aa34ac51",
+  "summary": "The round-1 reproduce steps for F1-F5 no longer fail. Two narrower cases of F1 and F3 remain, and both behave the same in the round-1 tree, so neither is a regression: the old price stays under Lidl when she sets the shop to Lidl by hand before tapping a tile that gives no price, and her own price does not return at her own shop after such a tile. On the new-product form, 40 pick/shop/price/pack sequences ended in the same state as in the round-1 tree. Lidl search results were stubbed in the browser; saving went through the real server with fakes. The Playwright suites were not run, as instructed.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Remaining case: shop set to Lidl by hand first, then a tile that gives no price: the old shop's price is saved under Lidl",
+      "evidence": "public/app.js:1444 and 1448: the shop is read from the form at the first pick, so a shop she has just changed to Lidl counts as the shop of the old price. Steps: product 40 g, 2,50 EUR, Continente; change the shop to Lidl; type in the name; tap a tile without a Lidl price; save. Observed after save: Lidl, 40 g, 2,5 EUR. In the form, a tile in pieces or with an unreadable pack also leaves 2,5 under Lidl, beside the note asking her to enter the pack and price. The two-pick steps of round 1 are fixed. Changing the shop by hand could be read as her saying the price is Lidl's; that is the owner's call.",
+      "reproduce": "bash /tmp/tmp.3UxKcGdFZf/tree/.review-probes/all.sh r2.mjs   # case S3 under NEW, see the SAVED line",
+      "file": "public/app.js",
+      "line_start": 1444,
+      "line_end": 1448,
+      "confidence": 0.8,
+      "recommendation": "For a listed product whose price field is still the saved one, take the store from the product's saved state instead of the current select."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Remaining case: after a Lidl tile that gives no price, going back to her own shop does not return her price",
+      "evidence": "public/app.js:1448 clears the price without recording that the pick cleared it (picked.gone stays '' and net has no price), so settlePrice (public/app.js:485-487) treats the empty field as hers and returns early. Steps: product 40 g, 2,50 EUR, Continente; tap a tile without a price, in pieces, or with an unreadable pack; choose Continente again; save. Observed: Continente with an empty price; after the tile without a price the pack is 30 g instead of 40. The Lidl card also stays on screen under Continente, with no line about the price. Same after two picks (30 g tile, then the tile without a price). With a tile that has a price, one or two picks now return 40 g and 2,5. Related: if she types a price after the first pick and then picks a second tile with a price, Continente gives an empty price and Lidl's 50 g pack (case S4).",
+      "reproduce": "bash /tmp/tmp.3UxKcGdFZf/tree/.review-probes/all.sh r2.mjs   # cases S1, S2 and S4 under NEW, see the back and SAVED lines",
+      "file": "public/app.js",
+      "line_start": 1448,
+      "line_end": 1452,
+      "confidence": 0.9,
+      "recommendation": "When the pick itself clears the price, set picked.gone to the marker settlePrice uses for a removed price ('1:lidl'), so a shop change puts the 'before' price and pack back; keep the saved state apart from a price typed after a pick."
+    }
+  ]
+}
