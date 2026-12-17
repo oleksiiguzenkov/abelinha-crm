@@ -27,7 +27,7 @@ The browser tests start the web process with `NODE_ENV=test ABELINHA_FAKES=1` (f
 |---|---|---|
 | `PUBLIC_ORIGIN` | yes | `https://crm.abelinhafeliz.pt` (https in production) |
 | `APP_SECRET_KEY`, `SESSION_SECRET` | yes | 32+ random chars each, different; the app refuses placeholders |
-| `OPENAI_API_KEY` | yes | the one AI key: order detection, replies and translation, receipts (photo/PDF), recipe import and speech-to-text. Models and the USD→EUR rate are set in **Ще → Налаштування** (defaults `gpt-6-luna` for detection, `gpt-6.2-sol` for the rest) |
+| `OPENAI_API_KEY` | yes | the one AI key: order detection, replies and translation, receipts (photo/PDF) and speech-to-text. Models and the USD→EUR rate are set in **Ще → Налаштування** (defaults `gpt-6-luna` for detection, `gpt-6.2-sol` for the rest) |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | yes | from my.telegram.org |
 | `OPENAI_BASE_URL` | no | default `https://api.openai.com/v1` (e.g. an EU data-residency endpoint) |
 | `STT_MODEL`, `STT_BASE_URL`, `STT_API_KEY` | no | speech-to-text overrides; default `gpt-transcribe` at OpenAI with `OPENAI_API_KEY` |

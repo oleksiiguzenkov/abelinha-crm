@@ -83,15 +83,6 @@ export const ReceiptOut = z.object({
 });
 export type ReceiptT = z.infer<typeof ReceiptOut>;
 
-export const RecipesOut = z.object({
-  recipes: z.array(z.object({
-    cakeName: z.string(), cakeId: z.number().int().nullable(), summary: z.string(),
-    bakeMinPerKg: z.number().nullable(), assemblyMinPerKg: z.number().nullable(), steps: z.array(z.string()),
-    ingredients: z.array(z.object({ name: z.string(), qtyPerKg: z.number(), unit: z.enum(['g', 'ml', 'pcs']) })),
-  })),
-});
-export type RecipesT = z.infer<typeof RecipesOut>;
-
 export interface ChatLine { dir: 'in' | 'out'; text: string; at: string }
 export interface AgreementInput { lines: ChatLine[]; catalog: { id: number; name: string; name_pt: string; unit: 'kg' | 'piece'; priceEur: number }[]; linkedOrder: string | null; /** found earlier, not confirmed yet, their messages are no longer in `lines` */ waiting?: string[]; negatives: string[]; today: string; history: boolean }
 /** lang: an ISO 639-1 code, or 'auto' = the language of the client's messages after our last outgoing one. */
@@ -110,7 +101,6 @@ export interface AiClient {
   /** «дріжджі» → «fermento»: the 1–3 word Portuguese (Portugal) supermarket term, lowercase, no brand or size. */
   groceryPt(text: string): Promise<{ pt: string }>;
   receipt(file: Buffer, mime: string, products: { id: number; name: string }[]): Promise<ReceiptT>;
-  recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT>;
   transcribe(audio: Buffer, mime: string, lang?: string): Promise<{ text: string; seconds: number }>;
   /** The owner's description (typed or dictated) → one product from a Portuguese online shop, with the web search tool. */
   webProduct(query: string): Promise<WebProductT>;
@@ -234,16 +224,6 @@ export class FakeAi implements AiClient {
         L('PAO DE FORMA', 'Хліб', 1.29, null, null, false),
       ],
     };
-  }
-  async recipes(title: string, text: string, catalog: { id: number; name: string; name_pt: string }[]): Promise<RecipesT> {
-    this.use('import', title, true);
-    const cake = catalog.find((c) => title.toLowerCase().includes(c.name.toLowerCase()));
-    const ings: RecipesT['recipes'][0]['ingredients'] = [];
-    for (const m of text.matchAll(/([\p{L} %0-9]+?)\s+(\d+)\s?(г|g|мл|ml|шт)(?!\p{L})/gu)) {
-      ings.push({ name: m[1].trim(), qtyPerKg: Number(m[2]), unit: /мл|ml/.test(m[3]) ? 'ml' : /шт/.test(m[3]) ? 'pcs' : 'g' });
-    }
-    if (!ings.length) return { recipes: [] };
-    return { recipes: [{ cakeName: cake?.name ?? title, cakeId: cake?.id ?? null, summary: title, bakeMinPerKg: 45, assemblyMinPerKg: 30, steps: ['Крок 1'], ingredients: ings }] };
   }
   /** a client voice note (ogg) is Portuguese; the owner's dictation (webm/mp4, no language: auto-detect) is Ukrainian */
   async transcribe(_a: Buffer, m: string, lang?: string) { this.use('stt', lang); return { text: lang !== 'uk' && /ogg/.test(m) ? 'Queria um bolo de 2 kg' : 'Дякую, торт буде готовий у суботу', seconds: 5 }; }

@@ -1,0 +1,114 @@
+{
+  "snapshot": "5004ff3bdd3a98b4b454bbdbdebe92ebf6b2b72f",
+  "summary": "The ChatGPT import is cleanly removed; I found nothing lost and no dead link or route. The price rule holds for shop, pack and card changes on the photo form, but not after a price-tag photo: two regressions there lose a price, and earlier F6 is still reachable. Fix F1-F3 before shipping; no blocker or high finding.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no new public create, lookup, login or code path",
+    "4",
+    "5 skipped: start-up and config values are unchanged",
+    "6 skipped: sessions are unchanged",
+    "7 skipped: no personal data added or erased",
+    "8",
+    "9 skipped: single-owner app, no roles or second user"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Regression: a price read from the tag is thrown away when it equals the product's stored price for another pack",
+      "evidence": "Listed product Continente 2,00 for 250 g; tap the Lidl card (1,65/500); photograph a tag that says 2,00 for 500 g (shop Continente or not named). The form shows an empty price and 500 g, and the line says 'його ціна 2 € лише за 250 г, тому ціну не вписано', while the tag status says 'Ціна 2,00 €. Перевірте й натисніть Зберегти'. One save stores Continente, no price, 500 g. putBack returns 'own' because the card's price stood in the posted form, so settlePrice takes the tag's 2,00 for the product's own price. Controls: a tag of 2,10 stays, and without a card 2,00/500 stays. Same without JavaScript. 586dae0: not present (it keeps and stores 2,00/500).",
+      "reproduce": "cd /tmp/tmp.A5AqE6sUB6/tree && bash scripts/n22.sh node --import tsx --test .review-probes/tag.test.ts ; read the T4 lines",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 633,
+      "line_end": 639,
+      "confidence": 0.97,
+      "recommendation": "When the tag has just given the price (f.filled has price, or `priced`), do not label it 'own' through putBack: treat it as hers or as the photo's. Add a test with a tag price equal to the stored one for another pack."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Regression: after a tag photo with no readable price, the product's own price no longer returns with its shop",
+      "evidence": "Continente 2,00/250 g: card, shop Auchan (price emptied, lidl_gone=1:auchan), photograph an unreadable tag, shop back to Continente. The price stays empty with no line, and one save replaces the stored 2,00 with no price. The page leaves lidl_gone out of the tag request (field list in public/app.js:696), the server answers gone='', and the page then counts the empty price as hers. Posting the same request with lidl_gone keeps '1:auchan' (tag.test.ts, T1). 586dae0: not present (2,00 for 250 g returns).",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/b.mts ; read block T1",
+      "file": "public/app.js",
+      "line_start": 696,
+      "line_end": 696,
+      "confidence": 0.95,
+      "recommendation": "Send lidl_gone with the tag request, and add a browser test: card, other shop, unreadable tag, home."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Earlier F6 is still open after a tag photo: the returned own price stays under another shop and is saved there",
+      "evidence": "Continente 2,00/250 g: card, shop Continente (2,00 returns, lidl_gone=own), unreadable tag, shop Auchan. The form holds Auchan / 2,00 and it is saved as Auchan 2,00. Without the tag photo the price leaves. Same missing field as F2: the server answers gone='' unless lidl_gone is posted, and 'own' when it is (tag.test.ts, T2). 586dae0: same result.",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/b.mts ; read block T2",
+      "file": "public/app.js",
+      "line_start": 696,
+      "line_end": 696,
+      "confidence": 0.95,
+      "recommendation": "The fix of F2 covers it; add this sequence to the test."
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "title": "Lidl search on a new product: Lidl's price stays and is saved after she types another pack",
+      "evidence": "New product form, pick the Lidl tile (0,78 for 30 g), type pack 333 with real key presses: the price stays 0,78 and the product is saved as Lidl 0,78 for 333 g, with no warning. The plan's rule is 'When she types another pack, the price goes at once'; the photo form does that, but shopPicked in this form returns early for everything except the shop fields. 586dae0: same fault.",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/c.mts ; read block L1",
+      "file": "public/app.js",
+      "line_start": 1451,
+      "line_end": 1461,
+      "confidence": 0.85,
+      "recommendation": "Run settlePrice here on trusted unit and pack input as well, with Lidl's picked price as a 'card' source, so that it returns with the right pack."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "The line says 'Ціна з Lidl.' under a price read from another shop's tag",
+      "evidence": "New product: card 1,65/500 at Lidl, then a tag that says 1,65 at Auchan. The form is right (1,65, Auchan, gone=photo) but the line reads 'Ціна з Lidl.'. settlePrice returned another origin with the same values, so `moved` is false and cardSrc is worked out from the old net, which still has the price. 586dae0: not present (its line names Auchan and the photo).",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/b.mts ; read block T3n",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 637,
+      "line_end": 638,
+      "confidence": 0.95,
+      "recommendation": "Use r.line whenever r.from is not what t.net says, not only when a value changed."
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "title": "Listed product: the unit in the form becomes empty when the tag's price is settled as the photo's",
+      "evidence": "Continente 2,00/250 g, card, then a tag 2,00 for 500 g at Auchan (or 1,65 for 400 g): the unit field goes from 'g' to empty, and a later line reads 'ціна з фото 1,65 € лише за 400' without a unit. fillForm records no unit for a listed product, so the photo source has unit '' and settlePrice copies it into the form. The stored unit stayed g in every save I tried. 586dae0: not present (the unit stays g).",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/c.mts ; read block T4d and T4h",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 629,
+      "line_end": 629,
+      "confidence": 0.95,
+      "recommendation": "Give the photo source the listed product's unit when the reading has none: unit = r.unit || was?.unit || ''."
+    },
+    {
+      "id": "F7",
+      "severity": "low",
+      "title": "Own shop or Lidl typed in another spelling through 'Інший магазин…': the page drops the price, then saves under that very shop",
+      "evidence": "Continente 2,00/250 g, card, other shop typed as 'континенте': the page empties the price, says Lidl's price was removed, and the first save stores Continente, no price, 500 g. 'Lidl Setúbal' is stored as Lidl with no price in the same way. The page's source list knows only the stored spellings, while the server adds the typed one (ownShop in sourcesOf). But the page has already sent 1:<shop>, which tells the server to keep the price empty. 586dae0: the page had the same gap, but the first click on save did not go through, so nothing was stored in my run.",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/b.mts ; read block P5 and P6",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 626,
+      "line_end": 626,
+      "confidence": 0.8,
+      "recommendation": "Give the page the known spellings of the own shop and of Lidl, or let the server settle again when the typed name is a spelling of a source's shop."
+    },
+    {
+      "id": "F8",
+      "severity": "low",
+      "title": "A price she emptied before tapping a card comes back when the shop changes",
+      "evidence": "Continente 2,00: she empties the price, taps the card (1,65), picks Continente: 2,00 is put in with a line that says so. The same with a price from the photo. The request's rule says that what she typed or cleared stays, and the three deliberate behaviours do not cover this; no table row does either. Visible before save. That it is unwanted is my reading of the rule. 586dae0: same.",
+      "reproduce": "Start the checkout's server on 4077 with: setsid bash /tmp/tmp.A5AqE6sUB6/tree/.review-probes/serve.sh /tmp/tmp.A5AqE6sUB6/tree & then in /tmp/tmp.A5AqE6sUB6/tree: bash scripts/n22.sh node --import tsx .review-probes/b.mts ; read block P2",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 127,
+      "line_end": 148,
+      "confidence": 0.5,
+      "recommendation": "Decide it explicitly: either remember that the price was emptied before the card, or record the return as intended and add a table row."
+    }
+  ]
+}

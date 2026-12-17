@@ -9,6 +9,7 @@ import { runChat } from '../src/domain/proposals.ts';
 import { createOrder, getOrder } from '../src/domain/orders.ts';
 import { createDraft } from '../src/domain/receipts.ts';
 import { createProduct } from '../src/domain/catalog.ts';
+import { recordUsage } from '../src/ai/budget.ts';
 import { addDays } from '../src/lib/time.ts';
 import { getBake, bakeLines } from '../src/domain/bakes.ts';
 
@@ -21,7 +22,7 @@ test('every_screen_renders', async () => {
   const client = getOrder(w.db, o)!.client_id;
   const urls = ['/', '/orders', '/orders?view=calendar', '/orders?status=all', '/orders/new', `/orders/${o}`, `/orders/${o}/edit`, `/orders/${o}/close`, `/orders/${o}/cancel`,
     `/proposals/${pid}`, '/chats', '/chats?channel=instagram', `/chats/${chat}`, '/clients', `/clients/${client}`, '/recipes', `/recipes/${cake}`, `/recipes/${cake}/edit`,
-    '/prices', '/prices?store=Lidl', '/prices?stale=1', '/prices/new', '/receipts', '/receipts/new', `/receipts/${rid}`, '/shopping', '/shopping?period=week', '/more/import',
+    '/prices', '/prices?store=Lidl', '/prices?stale=1', '/prices/new', '/receipts', '/receipts/new', `/receipts/${rid}`, '/shopping', '/shopping?period=week',
     '/analytics', '/analytics?tab=cakes', '/analytics?tab=clients', '/analytics?tab=load&period=year', '/bakes/merge', '/notifications', '/more', '/more/settings', '/more/connections', '/more/devices'];
   for (const u of urls) {
     const r = await w.get(u);
@@ -504,21 +505,29 @@ test('voice_upload_malformed_multipart_is_400', async () => {
   assert.equal(msgs(), before, 'nothing is saved');
 });
 
-test('chatgpt_import_malformed_multipart_is_400', async () => {
-  const w = await web();
-  const recipes = () => (w.db.prepare('SELECT COUNT(*) n FROM recipes').get() as { n: number }).n;
-  const before = recipes();
+test('receipt_upload_malformed_multipart_is_400', async () => {
+  const w = await web(); const drafts = () => (w.db.prepare('SELECT COUNT(*) n FROM receipts').get() as { n: number }).n;
+  const before = drafts(); const calls = w.ai.calls.length;
   for (const [label, type, body] of [
     ['no boundary', 'multipart/form-data', 'garbage'],
     ['garbage body', 'multipart/form-data; boundary=XYZ', '[{"title": "not multipart"}]'],
-    ['cut off', 'multipart/form-data; boundary=XYZ', '--XYZ\r\nContent-Disposition: form-data; name="file"; filename="conversations.json"\r\n\r\n[{"ti'],
+    ['cut off', 'multipart/form-data; boundary=XYZ', '--XYZ\r\nContent-Disposition: form-data; name="file"; filename="r.pdf"\r\n\r\n%PDF-1'],
   ] as const) {
-    const r = await rawPost(w, '/more/import', type, body);
-    assert.equal(r.status, 400, label);
-    assert.match(r.body, /Не вдалося прочитати файл/, label);
-    assert.match(r.body, /id="e-file"/, `${label}: a field error on the file`);
+    const r = await rawPost(w, '/receipts', type, body);
+    assert.equal(r.status, 400, label); assert.match(r.body, /Не вдалося прочитати файл/, label); assert.match(r.body, /id="e-file"/, `${label}: a field error on the file`);
   }
-  assert.equal(recipes(), before, 'nothing is imported');
+  assert.equal(drafts(), before, 'nothing is saved'); assert.equal(w.ai.calls.length, calls, 'nothing reaches the AI');
+});
+
+test('chatgpt_import_is_gone', async () => {
+  const w = await web(); withNapoleonRecipe(w.db);
+  for (const u of ['/more', '/recipes', '/recipes?archived=1', '/more/settings']) { const h = (await w.get(u)).body; assert.doesNotMatch(h, /ChatGPT|more\/import|conversations\.json|[Іі]мпорт/, u); }
+  const r = await w.get('/more/import'); assert.equal(r.status, 404); assert.match(r.body, /<main/, 'the usual page, not a bare error'); assert.equal(r.body.replace(/more\/import/g, ''), (await w.get('/more/nothing')).body.replace(/more\/nothing/g, ''));
+  assert.equal((await w.post('/more/import', {})).status, 404);
+  const head = /<header class="topbar">[\s\S]*?<\/header>/.exec((await w.get('/recipes')).body)![0]; assert.match(head, /<h1>Рецепти<\/h1><\/div><\/header>$/, 'no empty place where the button was');
+  // what it cost in earlier months and this one is still counted
+  recordUsage(w.db, { task: 'import', model: 'gpt-6.2-sol', inputTokens: 1, outputTokens: 1, costMicroEur: 2_000_000, oneOff: true }, NOW);
+  assert.match((await w.get('/more')).body, /2,00\s€/); assert.match((await w.get('/more/settings')).body, /разові задачі 2,00\s€/);
 });
 
 const TOK = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;

@@ -3,10 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { web, type Web } from './webkit.ts';
 import { NOW, TODAY, withNapoleonRecipe, cakeId, freshDb, closeAll } from './helpers.ts';
-import { createProduct, getRecipeRow, saveRecipe, getCake, deleteProduct } from '../src/domain/catalog.ts';
+import { createProduct, getRecipeRow, missingRecipes, saveRecipe, getCake, deleteProduct } from '../src/domain/catalog.ts';
 import { quote, loadRecipe } from '../src/domain/pricing.ts';
 import { getSettings } from '../src/domain/settings.ts';
-import { missingRecipes } from '../src/domain/importChatgpt.ts';
 import { analytics } from '../src/domain/analytics.ts';
 import { createOrder } from '../src/domain/orders.ts';
 import { photoPass } from '../src/domain/productPhotos.ts';
@@ -45,6 +44,16 @@ test('no_bake_time_not_incomplete', () => {
   assert.equal(q.costIncomplete, false);
   assert.ok(!q.missing.includes('час випікання'));
   assert.ok(!missingRecipes(db).some((m) => m.id === cake), 'no «немає часу випікання»');
+});
+
+test('missing_recipe_reasons', async () => {
+  const w = await web(); const { cake, butter } = withNapoleonRecipe(w.db); const med = cakeId(w.db, 'medovyk-chay'); const why = (id: number) => missingRecipes(w.db).find((m) => m.id === id)?.reason;
+  const save = (items: { productId: number | null; rawName: string; qty: number }[]) => saveRecipe(w.db, med, { summary: '', steps: [], items }, { manual: false }, NOW);
+  assert.equal(why(cake), undefined); assert.equal(why(med), 'немає рецепта'); save([]); assert.equal(why(med), 'немає складу');
+  save([{ productId: null, rawName: 'Ваніль', qty: 1 }]); assert.equal(why(med), 'немає ціни продукту');
+  const honey = createProduct(w.db, { name: 'Мед', base_unit: 'g', pack_qty: 500, store: 'Lidl', price_cents: null }, NOW); save([{ productId: honey, rawName: '', qty: 100 }]); assert.equal(why(med), 'немає ціни продукту');
+  save([{ productId: butter, rawName: '', qty: 100 }]); assert.equal(why(med), undefined);
+  assert.match((await w.get('/recipes')).body, /Немає рецепта/, 'the other cakes are still marked on the page');
 });
 
 test('analytics_work_minutes_fallback', () => {

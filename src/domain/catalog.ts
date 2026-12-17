@@ -69,7 +69,7 @@ export interface RecipeInput {
   /** bake / assembly minutes: no longer on the form (owner, 2026-12-11); undefined keeps the stored values */
   summary: string; bakeMinPerUnit?: number | null; assemblyMinPerUnit?: number; steps: string[];
   items: { productId: number | null; rawName: string; qty: number }[]; source?: string;
-  /** undefined keeps the stored videos (ChatGPT import, a form opened before videos existed) */
+  /** undefined keeps the stored videos (a form opened before videos existed) */
   videos?: Video[];
 }
 export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manual: boolean }, now = Date.now()): void {
@@ -96,6 +96,16 @@ export function saveRecipe(db: DB, cakeId: number, r: RecipeInput, opts: { manua
 export function getRecipeRow(db: DB, cakeId: number) {
   return db.prepare('SELECT * FROM recipes WHERE cake_id = ?').get(cakeId) as
     { cake_id: number; summary: string; bake_min_per_unit: number | null; assembly_min_per_unit: number; steps: string; source: string; manual: number } | undefined;
+}
+
+/** «Немає рецепта»: cakes without a recipe, without ingredients, or with products lacking a price. */
+export function missingRecipes(db: DB): { id: number; name: string; reason: string }[] {
+  return (db.prepare(`SELECT c.id, c.name,
+      CASE WHEN r.cake_id IS NULL THEN 'немає рецепта'
+           WHEN NOT EXISTS (SELECT 1 FROM recipe_items i WHERE i.cake_id = c.id) THEN 'немає складу'
+           WHEN EXISTS (SELECT 1 FROM recipe_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.cake_id = c.id AND (p.id IS NULL OR p.price_cents IS NULL)) THEN 'немає ціни продукту'
+           ELSE '' END AS reason
+    FROM cakes c LEFT JOIN recipes r ON r.cake_id = c.id WHERE c.archived = 0 ORDER BY c.name`).all() as { id: number; name: string; reason: string }[]).filter((r) => r.reason);
 }
 
 // ---- products

@@ -64,3 +64,27 @@ test('back to the own shop: its own price returns', async ({ page }) => {
   await f.price.fill(''); await card(); await f.store.selectOption('Auchan'); await f.price.fill('3'); await f.price.fill(''); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('');
   await card(); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('2'); await f.save.tap(); await expect(page).toHaveURL(/t=saved/); await page.goto(`/prices/${id}`); await expect(form(page).price).toHaveValue('2'); await expect(form(page).pack).toHaveValue('250'); await expect(form(page).store).toHaveValue('Continente');
 });
+
+test('the price follows the shop', async ({ page }) => {
+  await page.request.post('/more/connections/lidl', { headers: { origin: ORIGIN }, form: { refreshToken: 'e2e-refresh-token-0001' } });
+  await page.goto('/prices/new'); let f = form(page); await f.name.fill('Йогурт із Lidl на телефоні'); await f.unit.selectOption('g'); await f.pack.fill('250'); await f.price.fill('1,50'); await pickStore(page, 'Lidl'); await f.save.tap(); await expect(page).toHaveURL(/t=added/); const id = new URL(page.url()).pathname.split('/').pop()!;
+  await reads(page, { nameUk: 'Йогурт із Lidl на телефоні', namePt: 'Milbona Iogurte Grego Morango Fresco', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' }); await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const shot = new URL(page.url()).searchParams.get('shot')!; await page.goto(`/prices/${id}?shot=${shot}`); f = form(page); const src = page.locator('[data-card-src]'); const card = async () => { await lidlCards(page).first().tap(); await expect(f.price).toHaveValue('1,65'); await expect(f.pack).toHaveValue('500'); await expect(f.store).toHaveValue('Lidl'); };
+  // its own shop is Lidl: its own price comes back there, and leaves again with the shop
+  await card(); await f.store.selectOption('Auchan'); await expect(f.price).toHaveValue(''); await f.store.selectOption('Lidl'); await expect(f.price).toHaveValue('1,5'); await expect(f.pack).toHaveValue('250'); await expect(src).toHaveText(/^Обрано магазин Lidl, тому повернуто його ціну: 1,5 € за 250\sг\.$/);
+  await f.store.selectOption('Auchan'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Auchan, тому попередню ціну прибрано.');
+  // another pack: no price beside it, and the line says what the price is for; the right pack again: the price too
+  await f.store.selectOption('Lidl'); await card(); await f.pack.fill('300'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText(/^Обрано магазин Lidl, ціна там 1,65 € лише за 500\sг, тому ціну не вписано\.$/); await f.pack.fill('500'); await expect(f.price).toHaveValue('1,65'); await expect(src).toHaveText('Ціна з Lidl.');
+  await f.pack.fill('300'); await f.store.selectOption('Auchan'); await f.store.selectOption('Lidl'); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('300');
+  await f.save.tap(); await expect(page).toHaveURL(/t=saved/); await page.goto(`/prices/${id}`); await expect(form(page).price).toHaveValue(''); await expect(form(page).pack).toHaveValue('300');
+});
+
+test('first click on save after a new shop', async ({ page }) => {
+  await page.request.post('/more/connections/lidl', { headers: { origin: ORIGIN }, form: { refreshToken: 'e2e-refresh-token-0001' } });
+  await reads(page, { nameUk: 'Йогурт нової крамниці на телефоні', namePt: 'Milbona Iogurte Morango Grego Batido', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' }); await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const f = form(page); await lidlCards(page).first().tap(); await expect(f.price).toHaveValue('1,65'); await f.store.selectOption('+'); await page.locator('#f-store-new').pressSequentially('Loja Nova Dois');
+  // already before she leaves the field, so the button stays where it is
+  await expect(f.price).toHaveValue(''); await expect(page.locator('[data-card-src]')).toHaveText('Обрано магазин Loja Nova Dois, тому ціну з Lidl прибрано.');
+  const top = (await f.save.boundingBox())!.y; await page.locator('#f-store-new').blur(); expect((await f.save.boundingBox())!.y).toBe(top); await f.save.tap();
+  await expect(page).toHaveURL(/t=added/); await expect(f.store).toHaveValue('Loja Nova Dois'); await expect(f.price).toHaveValue('');
+});

@@ -127,5 +127,5 @@ test('upload_type_sniffing', async () => {
   assert.equal(m.status, 200); assert.match(String(m.headers['cache-control']), /no-store/);
   assert.equal((await w.app.inject({ method: 'GET', url: `/media/${file}` })).statusCode, 303, 'no session → login');
   assert.equal((await w.get('/static/../data/x')).status === 200, false);
-  assert.equal((await up('/more/import', 'c.json', Buffer.from('%PDF-1.4'), 'application/json')).statusCode, 415);
+  assert.equal((await up('/receipts', 'c.pdf', Buffer.from('[{"title": "x"}]'), 'application/pdf')).statusCode, 415, 'JSON under another name');
 });

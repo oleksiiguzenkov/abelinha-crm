@@ -150,7 +150,7 @@ ${button('Відкрити', { sm: true })}</form>`)}</div>` : empty('Спові
 ${section('Робота', html`<div class="list">${item('/recipes', 'book', 'Рецепти й торти', 'Склад на 1 кг, ціни за кг, архів')}${item('/prices', 'receipt', 'Ціни продуктів', 'Lidl Plus, чеки, історія цін')}
 ${item('/receipts', 'receipt', 'Чеки', 'Завантажити чек, Lidl Plus')}${item('/clients', 'people', 'Клієнти', 'Нотатки, обʼєднання, експорт і стирання')}${item('/analytics', 'chart', 'Аналітика', 'Прибуток, торти, місяці')}</div>`)}
 ${section('Налаштування', html`<div class="list">${item('/more/settings', 'gear', 'Налаштування', 'Ціни, нагадування, ШІ-бюджет')}${item('/more/connections', 'link', 'Підключення', 'Telegram, WhatsApp, Instagram, Lidl Plus, lidl.pt')}
-${item('/more/import', 'book', 'Імпорт рецептів з ChatGPT', 'conversations.json з експорту')}${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}
+${item('/more/devices', 'people', 'Пристрої й пароль', 'Хто має доступ')}</div>`)}
 <div class="card hstack between" id="ai"><span><span class="label">ШІ цього місяця</span><br><strong class="num">${eur(b.spentCents)}</strong> <span class="muted">з ${eur(b.budgetCents)}</span></span>
 ${b.level === 'over100' ? chip(`перевищено на ${eur(b.overCents)}`, 'alert') : b.level === 'warn80' ? chip('80% бюджету', 'warn') : chip('у межах', 'ok')}</div>
 ${postButton('/logout', 'Вийти', { block: true })}`;
@@ -179,7 +179,7 @@ ${f('mergeHintBelowG', 'Підказка обʼєднати: замовленн�
 ${section('ШІ та канали', html`<div class="card pad stack" id="ai"><p style="margin:0">Цього місяця: <strong class="num">${eur(b.spentCents)}</strong> з ${eur(b.budgetCents)} · разові задачі ${eur(b.oneOffCents)}
 ${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.overCents)}`, 'alert')}` : ''}</p>
 ${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
-<div class="grid2">${f('modelFast', 'Модель швидка (пошук домовленостей)', s.modelFast, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6-luna' })}${f('modelSmart', 'Модель розумна (відповіді, чеки, імпорт)', s.modelSmart, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6.2-sol' })}</div>
+<div class="grid2">${f('modelFast', 'Модель швидка (пошук домовленостей)', s.modelFast, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6-luna' })}${f('modelSmart', 'Модель розумна (відповіді, чеки)', s.modelSmart, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6.2-sol' })}</div>
 <div class="grid2">${f('jevThreshold', 'Поріг Jev', String(s.jevThreshold).replace('.', ','), { hint: 'Від 0 до 1. OpenAI перевіряє переписку, коли Jev оцінює «домовились» або «зміна чи оплата» не нижче порогу. Низький поріг — менше пропущених замовлень.' })}${f('jevUsdPerMTok', 'Jev: $ за 1 млн токенів', String(s.jevUsdPerMTok).replace('.', ','), { hint: 'Ціна TypeSafe за вхідні токени; вихідні безкоштовні.' })}</div>
 ${f('usdToEur', 'Курс USD→EUR для підрахунку витрат', String(s.usdToEur).replace('.', ','), { hint: 'OpenAI рахує в доларах. 1 $ = … €' })}
 <div class="grid2">${f('igStandardHours', 'Instagram: звичайне вікно, год', s.igStandardHours)}${f('igHumanAgentDays', 'Instagram: HUMAN_AGENT, днів', s.igHumanAgentDays)}</div>

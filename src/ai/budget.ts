@@ -24,6 +24,7 @@ export const PRICES: Record<string, [number, number, number]> = {
 /** An unknown model (the owner may type any id in Settings) is charged at the dearest known rate: the warning comes early, never late. */
 const DEAREST = Object.values(PRICES).reduce((a, b) => (b[0] + b[2] > a[0] + a[2] ? b : a));
 
+/** 'import': no longer recorded (the ChatGPT import is gone since 2026-12-17); its old rows still count in the month they were spent. */
 export type Task = 'filter' | 'proposal' | 'reply' | 'translate' | 'receipt' | 'import' | 'history' | 'stt' | 'gate' | 'websearch' | 'photo';
 
 export function costMicroEur(model: string, inTok: number, outTok: number, usdToEur: number, cachedTok = 0): number {

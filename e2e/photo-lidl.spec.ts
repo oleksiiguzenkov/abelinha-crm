@@ -24,8 +24,8 @@ test('typed values, the tag and another pack', async ({ page }) => {
   await shoot(page, 'Йогурт другий', { namePt: 'Milbona Iogurte Morango Grego' }); const f = form(page); await expect(lidlCards(page).first()).toBeVisible(); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65');
   await reads(page, { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: 1.29, unitPriceEur: null, store: '' }); await page.locator('[data-shot=tag] input').setInputFiles(SMALL); await expect(f.price).toHaveValue('1,29'); await expect(f.pack).toHaveValue('500');
   await f.save.click(); await expect(page).toHaveURL(/t=added/);
-  await shoot(page, 'Йогурт третій', { namePt: 'Milbona Iogurte Grego Morango' }); await expect(lidlCards(page).first()).toBeVisible(); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await f.pack.fill('400'); await f.save.click();
-  await expect(page.locator('main')).toContainText('Ще не збережено'); await expect(f.pack).toHaveValue('400'); await expect(f.price).toHaveValue(''); await f.price.fill('1,40'); await f.save.click(); await expect(page).toHaveURL(/t=added/); await expect(f.price).toHaveValue('1,4');
+  await shoot(page, 'Йогурт третій', { namePt: 'Milbona Iogurte Grego Morango' }); await expect(lidlCards(page).first()).toBeVisible(); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await f.pack.fill('400');
+  await expect(f.price).toHaveValue(''); await expect(page.locator('[data-card-src]')).toContainText(/ціна там 1,65 € лише за 500/); await expect(f.pack).toHaveValue('400'); await f.price.fill('1,40'); await f.save.click(); await expect(page).toHaveURL(/t=added/); await expect(f.price).toHaveValue('1,4');
 });
 
 test('a deleted price stays deleted after a dark tag', async ({ page }) => {
@@ -101,4 +101,40 @@ test('back to the own shop: its own price returns', async ({ page }) => {
   await card(); await f.price.fill('9'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('9');
   await f.price.fill(''); await card(); await f.store.selectOption('Auchan'); await f.price.fill('3'); await f.price.fill(''); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('');
   await card(); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('2'); await f.save.click(); await expect(page).toHaveURL(/t=saved/); await page.goto(`/prices/${id}`); await expect(form(page).price).toHaveValue('2'); await expect(form(page).pack).toHaveValue('250'); await expect(form(page).store).toHaveValue('Continente');
+});
+
+test('the price follows the shop', async ({ page }) => {
+  await page.goto('/prices/new'); let f = form(page); await f.name.fill('Йогурт із Lidl'); await f.unit.selectOption('g'); await f.pack.fill('250'); await f.price.fill('1,50'); await pickStore(page, 'Lidl'); await f.save.click(); await expect(page).toHaveURL(/t=added/); const id = new URL(page.url()).pathname.split('/').pop()!;
+  await reads(page, { nameUk: 'Йогурт із Lidl', namePt: 'Milbona Iogurte Grego Morango Fresco', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' }); await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const shot = new URL(page.url()).searchParams.get('shot')!; await page.goto(`/prices/${id}?shot=${shot}`); f = form(page); const src = page.locator('[data-card-src]'); const card = async () => { await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await expect(f.pack).toHaveValue('500'); await expect(f.store).toHaveValue('Lidl'); };
+  // its own shop is Lidl: its own price comes back there, and leaves again with the shop
+  await card(); await f.store.selectOption('Auchan'); await expect(f.price).toHaveValue(''); await f.store.selectOption('Lidl'); await expect(f.price).toHaveValue('1,5'); await expect(f.pack).toHaveValue('250'); await expect(src).toHaveText(/^Обрано магазин Lidl, тому повернуто його ціну: 1,5 € за 250\sг\.$/);
+  await f.store.selectOption('Auchan'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Auchan, тому попередню ціну прибрано.');
+  // another pack: no price beside it, and the line says what the price is for; the right pack again: the price too
+  await f.store.selectOption('Lidl'); await card(); await f.pack.fill('300'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText(/^Обрано магазин Lidl, ціна там 1,65 € лише за 500\sг, тому ціну не вписано\.$/); await f.pack.fill('500'); await expect(f.price).toHaveValue('1,65'); await expect(src).toHaveText('Ціна з Lidl.');
+  await f.pack.fill('300'); await f.store.selectOption('Auchan'); await f.store.selectOption('Lidl'); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('300');
+  await f.save.click(); await expect(page).toHaveURL(/t=saved/); await page.goto(`/prices/${id}`); await expect(form(page).price).toHaveValue(''); await expect(form(page).pack).toHaveValue('300');
+});
+
+test('first click on save after a new shop', async ({ page }) => {
+  await reads(page, { nameUk: 'Йогурт нової крамниці', namePt: 'Milbona Iogurte Morango Grego Batido', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' }); await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const f = form(page); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await f.store.selectOption('+'); await page.locator('#f-store-new').pressSequentially('Loja Nova');
+  // already before she leaves the field, so the button stays where it is
+  await expect(f.price).toHaveValue(''); await expect(page.locator('[data-card-src]')).toHaveText('Обрано магазин Loja Nova, тому ціну з Lidl прибрано.');
+  const place = () => f.save.evaluate((x) => (x as HTMLElement).offsetTop); const top = await place(); const b = (await f.save.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); expect(await place()).toBe(top); await page.mouse.up(); // offsetTop: the pressed button shrinks a little, the page must not move
+  await expect(page).toHaveURL(/t=added/); await expect(f.store).toHaveValue('Loja Nova'); await expect(f.price).toHaveValue('');
+});
+
+test('a second Lidl product without a price', async ({ page }) => {
+  let first = true; // the second answer shows the same products without prices
+  await page.route('**/prices/lidl-search?*', async (route) => { const r = await route.fetch(); const d = await r.json(); if (!first) for (const it of d.items) { it.priceCents = null; it.pack = '1kg'; } first = false; await route.fulfill({ response: r, json: d }); });
+  const name = page.locator('[data-lidl-search]'); const tile = page.locator('[data-lidl-find] .lidl-it').first(); const price = page.locator('#f-price'); const pack = page.locator('#f-pack');
+  for (const typed of [false, true]) {
+    first = true; await page.goto('/prices/new'); if (typed) { await price.fill('3,10'); await pack.fill('77'); }
+    await name.fill('кориця'); await name.press('Space'); await tile.click(); await expect(price).toHaveValue(/\d/); await expect(price).not.toHaveValue('3,10');
+    await page.getByRole('button', { name: 'Інший' }).click(); await tile.click(); await expect(price).toHaveValue(typed ? '3,10' : ''); await expect(pack).toHaveValue(typed ? '77' : '1000');
+    await pickStore(page, 'Auchan'); await expect(price).toHaveValue(typed ? '3,10' : '');
+  }
+  // the line under the name follows the shop too
+  first = true; await page.goto('/prices/new'); await name.fill('кориця'); await name.press('Space'); await tile.click(); await expect(price).toHaveValue(/\d/); await pickStore(page, 'Continente'); await expect(page.locator('[data-lidl-find]')).toContainText('Обрано магазин Continente'); await pickStore(page, 'Auchan'); await expect(page.locator('[data-lidl-find]')).not.toContainText('Continente');
 });

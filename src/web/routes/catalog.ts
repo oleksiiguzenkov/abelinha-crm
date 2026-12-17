@@ -1,4 +1,4 @@
-// Recipes and cakes, product prices (PT receipt names, history), receipts (any shop, online orders), shopping list, ChatGPT import.
+// Recipes and cakes, product prices (PT receipt names, history), receipts (any shop, online orders), shopping list.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
@@ -7,7 +7,7 @@ import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, wantsJson,
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, photoShot, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
-import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
+import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, missingRecipes, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
 import { storeFor, withStore } from '../../domain/stores.ts';
 import { parseVideos, loadVideos, linkText, MAX_VIDEOS, TOO_MANY_VIDEOS } from '../../domain/videos.ts';
 import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
@@ -15,7 +15,7 @@ import { isLidlPlusHost, sniffImage, type LidlCandidate } from '../../integratio
 import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, storeOwnPhoto, preparePhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES, type PreparedPhoto } from '../../domain/productPhotos.ts';
 import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts, keepShot, loadShot, typedIn, noteRead, netOf, shotBytes, dropShot, shotProduct, markShotSaved, waitingDir, SHOT, WAITING, FORM_FIELDS, type Reading, type Filled, type FormValues, type Shot } from '../../domain/photoProduct.ts';
 import { searchPhotos, searching, foundFor, cardAt, takePicture, takenPicture, unusable, dropKept, productHolder, shotQuery, productQuery, hold, type PhotoSearchDeps } from '../../domain/photoSearch.ts';
-import { findLidlCards, lidlAsks, takeCard, keepCard, strayPrice, backFrom, sameAsCard, withoutNet, type Taken } from '../../domain/lidlCards.ts';
+import { findLidlCards, lidlAsks, takeCard, keepCard, settlePrice, putBack, sameAsCard, withoutNet, type Taken, type Source } from '../../domain/lidlCards.ts';
 import { photoFindBody, photoPair, lidlCards, foundSays, SAYS, BACK, FORM } from '../views/photoFind.ts';
 import { storePicker } from '../views/storePicker.ts';
 import { SerpApiImages } from '../../integrations/imageSearch.ts';
@@ -28,7 +28,6 @@ import {
 } from '../../domain/receipts.ts';
 import { periodRange, shoppingList, setMark, setHome, ALL_TO, ALL_HOME, PERIODS, type ShopList } from '../../domain/shopping.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
-import { importChatgpt, missingRecipes, MAX_IMPORT_BYTES } from '../../domain/importChatgpt.ts';
 import { sniff, IMAGE_OR_PDF, MIME, AUDIO } from '../security.ts';
 import { productPhoto, safeGet, MAX_WEB_IMAGE_BYTES } from '../../integrations/webShop.ts';
 import { fmtNeed } from '../views/orders.ts';
@@ -111,7 +110,7 @@ export function registerCatalog(app: FastifyInstance, ctx: Ctx) {
     const cakes = listCakes(db, { includeArchived: true }).filter((c) => !!c.archived === arch);
     const s = getSettings(db);
     const missing = new Set(missingRecipes(db).map((m) => m.id));
-    const body = html`${topbar('Рецепти', { back: '/more', right: button('Імпорт з ChatGPT', { href: '/more/import', sm: true }) })}
+    const body = html`${topbar('Рецепти', { back: '/more' })}
 <div class="seg"><a href="/recipes" class="${arch ? '' : 'on'}">Активні</a><a href="/recipes?archived=1" class="${arch ? 'on' : ''}">Архів</a></div>
 ${cakes.length ? html`<div class="grid-cards">${cakes.map((c) => {
       const r = loadRecipe(db, c.id);
@@ -413,7 +412,7 @@ ${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'p
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack" id="pform">${shot || find ? raw(ENTER_SAVES) : ''}${errorSummary(errors)}
 ${shot ? html`<div class="find" data-lidl-cards ${notes && !notes.lidl && lidlAsks(notes.reading) && secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? raw('data-look') : ''}>${lidl}</div>${find}` : ''}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p || shot ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p || shot ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
-${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}"><input type="hidden" name="lidl_gone" value="${v.lidl_gone === '1' ? '1' : ''}">`
+${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}"><input type="hidden" name="lidl_gone" value="${/^(own|photo|1:.{0,200})$/.test(v.lidl_gone ?? '') ? v.lidl_gone : ''}">`
       : p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
 <div class="webfind" data-web-find hidden><p class="small muted">Немає в Lidl? Надиктуйте або напишіть, що шукати (марка, вага), — знайду в португальських інтернет-магазинах і заповню форму.</p>
 <div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
@@ -422,7 +421,7 @@ ${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<i
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${UNIT_LABEL[p.base_unit]}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
 ${storePicker(db, { value: store, errors })}</div>${shot || find ? html`<input type="hidden" name="photo_pick" value="${took ? v.photo_pick : ''}">${p ? html`<input type="hidden" name="photo_was" value="${v.photo_was ?? localPhoto(p.photo_url) ?? ''}">` : ''}` : ''}
-${shot ? html`<p class="small card-src" role="status" data-card-src data-back="${JSON.stringify(backOf(p, notes))}">${note.card ?? (v.price && v.price === netOf(v).price ? CARD_PRICE : '')}</p>` : ''}
+${shot ? html`<p class="small card-src" role="status" data-card-src data-back="${JSON.stringify(sourcesOf(p, notes, v.lidl, v.store ?? ''))}">${note.card ?? (v.price && v.price === netOf(v).price ? CARD_PRICE : '')}</p>` : ''}
 ${shot && p && p.photo_source !== 'own' ? html`<label class="hstack shot-own"><input type="checkbox" name="shot_photo" value="1" ${v.shot_photo === '1' ? raw('checked') : ''}><span>Зробити цей знімок фотографією продукту</span></label>` : ''}
 ${tag ? photoShot({ id: 'tag', kind: 'tag', action: '/prices/tag', name: 'tag', camera: 'Сфотографувати цінник', busy: 'Читаю цінник…', errors }) : ''}
 ${button('Зберегти', { kind: 'primary' })}${tag || !p ? html`<noscript>${tag ? button('Прочитати цінник', { formaction: '/prices/tag', attrs: 'formenctype="multipart/form-data"' }) : html`<label class="field">Фото товару<input type="file" name="photo" accept="image/*" capture="environment"></label>`}${p ? '' : button(tag ? 'Це фото товару' : 'Надіслати фото товару', { formaction: '/prices/shot', attrs: 'formenctype="multipart/form-data"' })}</noscript>` : ''}</form>
@@ -615,15 +614,28 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   const shopGone = (store: string, onTag = false) => `${onTag ? 'На ціннику магазин' : 'Обрано магазин'} ${store}, тому ціну з Lidl прибрано.`;
   const cardSrc = (t: Taken, c: LidlCandidate, onTag = false): string => {
     const pk = packFromText(c.pack);
-    return t.left === 'photo' ? 'Ціну залишено з фото.' : t.left === 'typed' ? 'Вашу ціну залишено.' : t.left === 'none' ? 'Lidl не показує ціни цього товару. Впишіть її самі або сфотографуйте цінник.'
+    return t.left === 'photo' ? 'Ціну залишено з фото.' : t.left === 'typed' ? 'Вашу ціну залишено.' : t.left === 'none' ? (t.v.price ? 'Lidl не показує ціни цього товару, тому ціну залишено.' : 'Lidl не показує ціни цього товару. Впишіть її самі або сфотографуйте цінник.')
       : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.left === 'shop' ? shopGone(t.v.store, onTag) : t.net.price ? CARD_PRICE : '';
   };
   const ownShop = (p: Product | null, store: string) => !!p && (store === p.store || storeFor(db, store) === storeFor(db, p.store));
-  const ownBack = (p: Product) => { const was = storedValues(p); return `тому повернуто його ціну: ${was.price} € за ${packSaid(was)}.`; };
-  /** For the page: what returns when Lidl's price goes because of the shop (the same rule as backFrom). */
-  const backOf = (p: Product | null, s: Shot | null) => {
-    const part = (v: Partial<FormValues>) => ({ unit: v.unit ?? '', pack: v.pack ?? '', price: v.price ?? '' });
-    return { own: p ? { ...part(storedValues(p)), stores: [...new Set([p.store, storeFor(db, p.store)])].map((x) => x.toLowerCase()), say: p.price_cents === null ? '' : ownBack(p) } : null, photo: s?.read.price ? part(s.read) : null };
+  /** Every price the form may take, the surest for its shop first (settlePrice): the product's own, the tapped card's, the photo's. */
+  const sourcesOf = (p: Product | null, s: Shot | null, at: string | undefined, store: string): Source[] => {
+    const part = (v: Partial<FormValues>) => ({ unit: v.unit ?? '', pack: v.pack ?? '', price: v.price ?? '' }); const low = (xs: string[]) => [...new Set(xs.map((x) => x.trim().toLowerCase()))];
+    const not = (what: string, v: { price: string; unit: string; pack: string }) => `${what} ${v.price} € лише за ${packSaid(v as FormValues)}, тому ціну не вписано.`;
+    const was = p && storedValues(p); const c = lidlAt(s, at); const pk = packFromText(c?.pack); const out: Source[] = [];
+    if (p && was) out.push({ kind: 'own', ...part(was), shops: !p.store.trim() ? null : low([p.store, storeFor(db, p.store), ...(ownShop(p, store) ? [store] : [])]), say: `тому повернуто його ціну: ${was.price} € за ${packSaid(was)}.`, other: not('його ціна', was) });
+    // a listed product keeps its unit: recipes count in it
+    if (c?.priceCents && !(was && pk && pk.unit !== was.unit)) { const v = { unit: pk?.unit ?? '', pack: pk ? num(pk.qty, pk.qty % 1 ? 2 : 0) : '', price: (c.priceCents / 100).toFixed(2).replace('.', ',') }; out.push({ kind: 'card', shops: ['lidl'], ...v, say: '', other: pk ? not('ціна там', v) : '' }); }
+    const r = s?.read; if (r?.price && !(was && r.unit && r.unit !== was.unit)) { const v = part(r); out.push({ kind: 'photo', ...v, shops: r.store ? low([r.store, storeFor(db, r.store)]) : null, say: `тому повернуто ціну з фото: ${v.price} €.`, other: r.pack ? not('ціна з фото', v) : '' }); }
+    return out;
+  };
+  /** A card just tapped, or kept after a tag: no price of another shop or pack is left beside the values. */
+  const settled = (t: Taken, b: Record<string, string>, p: Product | null, s: Shot, at: string, onTag = false) => {
+    const before = putBack(formValues(b), netOf(b), !!p, b.lidl_gone ?? '');
+    if (!t.v.store.trim()) return { t, gone: t.net.price ? '' : before, src: cardSrc(t, lidlAt(s, at)!, onTag) }; // she emptied the shop: nothing to go by until she picks one
+    const r = settlePrice(t.v, t.net, before, sourcesOf(p, s, at, t.v.store));
+    const moved = FORM_FIELDS.some((k) => r.v[k] !== t.v[k]); const src = moved ? r.line : cardSrc(t, lidlAt(s, at)!, onTag);
+    return { t: { ...t, v: r.v, net: r.net }, gone: r.gone, src: onTag ? src.replace('Обрано магазин', 'На ціннику магазин') : src };
   };
   // The free Lidl lookup, asked by the page itself; the form never waits for it.
   app.post('/prices/shot/lidl', async (req, reply) => {
@@ -651,20 +663,20 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   /** A tap on a card (its place, never an address), or «Повернути моє фото». */
   app.post('/prices/photo/take', async (req, reply) => {
     const b = posted(req); const json = wantsJson(req); const f = formOf(b); if (!f) return gone(reply, json, b);
-    const answer = (state: 'ok' | 'bad' | 'stale', say: string, over: Record<string, string> = {}, card?: { t: Taken; c: LidlCandidate }) => {
+    const answer = (state: 'ok' | 'bad' | 'stale', say: string, over: Record<string, string> = {}, card?: { t: Taken; src: string; gone: string }) => {
       const v: Record<string, string> = { ...b, ...over };
       const top = card && cardSay(f.p, card.t.v);
-      if (!json) return productForm(reply, f.p, [], state === 'stale' ? 409 : 200, v, undefined, top, { find: say, card: card && cardSrc(card.t, card.c) });
+      if (!json) return productForm(reply, f.p, [], state === 'stale' ? 409 : 200, v, undefined, top, { find: say, card: card?.src });
       return reply.code(state === 'stale' ? 409 : 200).send({ state, say, pick: v.photo_pick ?? '', on: pictureIn(f.p, f.shot, v)?.key ?? '', pics: String(pairOf(f.p, f.shot, v)),
-        ...(card ? { card: { v: card.t.v, net: v.net, lidl: v.lidl, back: backOf(f.p, f.s), src: cardSrc(card.t, card.c), say: String(sayText(top!)) } } : {}) });
+        ...(card ? { card: { v: card.t.v, net: v.net, lidl: v.lidl, gone: card.gone, back: sourcesOf(f.p, f.s, v.lidl, v.store), src: card.src, say: String(sayText(top!)) } } : {}) });
     };
     if (b.take === 'mine') return answer('ok', '', { photo_pick: '' });
     const card = cardAt(searchDeps(), f.of, b.take ?? ''); if (!card) return answer('stale', SAYS.stale);
     const name = await takePicture(searchDeps(), f.of, card); const pick: Record<string, string> = name ? { photo_pick: name } : {};
     if (!card.lidl) return name ? answer('ok', 'Нове фото стоїть у формі. Натисніть «Зберегти».', pick) : answer('bad', SAYS.bad);
     const at = card.key.slice(1); const c = lidlAt(f.s, at)!;
-    const t = takeCard(formValues(b), netOf(b), f.s!.read, c, f.p ? storedValues(f.p) : undefined);
-    return answer('ok', name ? '' : 'Фото товару не завантажилося, решту вписано.', { ...pick, ...t.v, net: JSON.stringify(t.net), lidl: at, ...(t.net.price ? { lidl_gone: '' } : {}) }, { t, c });
+    const r = settled(takeCard(formValues(b), netOf(b), f.s!.read, c, f.p ? storedValues(f.p) : undefined), b, f.p, f.s!, at);
+    return answer('ok', name ? '' : 'Фото товару не завантажилося, решту вписано.', { ...pick, ...r.t.v, net: JSON.stringify(r.t.net), lidl: at, lidl_gone: r.gone }, r);
   });
   /** A small picture of a found card, through our server: the shop's or search service's address never reaches the browser. */
   app.get('/prices/photo/small/:of/:key', { exposeHeadRoute: false }, async (req, reply) => {
@@ -678,16 +690,13 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   /** «Зберегти» while the price of a Lidl card stands beside another pack or shop: nothing is saved, the form comes back without that price,
    *  and with the one that stood there before the card. */
   const strayFound = (reply: Rep, b: Record<string, string>) => {
-    const f = formOf(b); const v = formValues(b); const { price, ...net } = netOf(b); const c = lidlAt(f?.s ?? null, b.lidl);
-    const own = f?.p && ownShop(f.p, v.store) ? f.p : null;
-    const back = f?.s ? backFrom(v, { ...net, ...(price ? { price } : {}) }, f.s.read, own ? storedValues(own) : undefined, b.lidl_gone === '1') : null;
-    if (f && back) {
-      const line = !back.v.price ? `${v.store ? shopGone(v.store) : 'Магазин не Lidl, тому ціну з Lidl прибрано.'} Впишіть ціну цього магазину або збережіть без ціни.`
-        : `Обрано магазин ${v.store}, ${own ? ownBack(own) : `тому повернуто ціну з фото: ${back.v.price} €.`} Перевірте й натисніть «Зберегти».`;
-      return productForm(reply, f.p, [], 409, { ...b, ...back.v, net: JSON.stringify(back.net), lidl_gone: back.v.price ? '' : '1' }, undefined, { head: 'Ще не збережено: ціна була з Lidl', lines: [line] });
+    const f = formOf(b); const v = formValues(b); const { price, ...net } = netOf(b);
+    const r = f?.s ? settlePrice(v, { ...net, ...(price ? { price } : {}) }, b.lidl_gone ?? '', sourcesOf(f.p, f.s, b.lidl, v.store)) : null;
+    if (f && r && FORM_FIELDS.some((k) => r.v[k] !== v[k])) {
+      const line = `${r.line} ${r.v.price ? 'Перевірте й натисніть «Зберегти».' : 'Впишіть ціну цього магазину або збережіть без ціни.'}`;
+      return productForm(reply, f.p, [], 409, { ...b, ...r.v, net: JSON.stringify(r.net), lidl_gone: r.gone }, undefined, { head: r.line.includes(' лише за ') ? 'Ще не збережено: ціна була за іншу упаковку' : v.price && v.price !== price ? 'Ще не збережено: ціна була з іншого магазину' : 'Ще не збережено: ціна була з Lidl', lines: [line] });
     }
-    if (!f || !strayPrice(v, { ...net, price }, c)) return null; const pk = packFromText(c!.pack)!;
-    return productForm(reply, f.p, [], 409, { ...b, price: '', net: JSON.stringify(net) }, undefined, { head: 'Ще не збережено: ціна була за іншу упаковку', lines: [`У Lidl ціна за ${fmtNeed(pk.qty, pk.unit)}. Впишіть ціну за ${packSaid(v)} або збережіть без ціни.`] });
+    return null;
   };
   const GONE: ShotSay = { head: 'Цього знімка вже немає', lines: ['Він чекає добу. Сфотографуйте товар ще раз.'] };
   app.post('/prices/shot', async (req, reply) => {
@@ -758,10 +767,10 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     const s = loadShot(ctx.paths.mediaDir, b.web_pick); const c = lidlAt(s, b.lidl);
     // a shop that an earlier tag already said is said again now
     const onTag = !!r.store && f.v.store === r.store; const held = onTag ? [...f.filled, 'store' as const] : f.filled;
-    const t = c && s ? keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, held)) : null; const v = t?.v ?? f.v;
+    const k = c && s ? settled(keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, held)), b, p, s, b.lidl, onTag) : null; const t = k?.t; const v = t?.v ?? f.v;
     if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) },
-      ...(t ? { card: { v, net: JSON.stringify(t.net), lidl: b.lidl, back: backOf(p, s), src: cardSrc(t, c!, onTag), say: String(sayText(cardSay(p, v))) } } : {}) });
-    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: t ? cardSrc(t, c!, onTag) : undefined });
+      ...(k ? { card: { v, net: JSON.stringify(k.t.net), lidl: b.lidl, gone: k.gone, back: sourcesOf(p, s, b.lidl, v.store), src: k.src, say: String(sayText(cardSay(p, v))) } } : {}) });
+    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), lidl_gone: k?.gone ?? '', ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: k?.src });
   });
   /** «Зберегти» on a form opened from a snapshot: one product per snapshot, however many times the form is sent. */
   const saveFromShot = async (reply: Rep, b: Record<string, string>, x: ReturnType<typeof productInput>) => {
@@ -1089,32 +1098,6 @@ ${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Ні�
     }
     setHome(db, p.id, qty);
     return see(reply, shopBack(b));
-  });
-
-  // ---------- ChatGPT import
-  const importPage = (reply: Rep, o: { errors?: FieldErr[]; status?: number; result?: Raw } = {}) => {
-    const miss = missingRecipes(db);
-    return sendHtml(reply, shell(db, { title: (o.errors?.length ? 'Помилка: ' : '') + 'Імпорт рецептів', active: 'more', error: !!o.errors?.length, body: html`${topbar('Імпорт рецептів з ChatGPT', { back: '/more' })}
-${o.result ?? ''}<form method="post" action="/more/import" enctype="multipart/form-data" class="card pad stack narrow">${errorSummary(o.errors ?? [])}
-<p class="small muted">ChatGPT → Налаштування → Керування даними → Експорт. З архіву оберіть <code>conversations.json</code> (до ${MAX_IMPORT_BYTES / 1024 / 1024} МБ). Змінені вручну рецепти не перезаписуються.</p>
-${fileDrop({ id: 'imf', name: 'file', accept: 'application/json,.json', title: 'Файл conversations.json', text: 'Експорт переписок. Можна перетягнути файл сюди.', choose: 'Обрати conversations.json', ic: 'upload', errors: o.errors })}${button('Імпортувати', { kind: 'primary', block: true })}</form>
-${miss.length ? section(`Без рецепта (${miss.length})`, html`<ul class="list small">${miss.map((m) => html`<li class="row"><a class="grow" href="/recipes/${m.id}/edit">${m.name}</a><span class="muted">${m.reason}</span></li>`)}</ul>`) : ''}` }), o.status ?? 200);
-  };
-  app.get('/more/import', async (_req, reply) => importPage(reply));
-  app.post('/more/import', async (req, reply) => {
-    const up = await readUpload(req, MAX_IMPORT_BYTES);
-    if ('error' in up) return importPage(reply, { errors: [{ field: 'file', message: up.error === 413 ? 'Файл завеликий' : 'Не вдалося прочитати файл — оберіть conversations.json ще раз' }], status: up.error });
-    const buf = up.buf;
-    if (!buf.length) return importPage(reply, { errors: [{ field: 'file', message: 'Оберіть conversations.json' }], status: 400 });
-    if (sniff(buf) !== 'json') return importPage(reply, { errors: [{ field: 'file', message: 'Потрібен файл conversations.json з експорту ChatGPT' }], status: 415 });
-    try {
-      const r = await importChatgpt(db, ctx.ai, buf, ctx.now());
-      return importPage(reply, { result: banner('ok', `Переглянуто ${r.scanned} розмов, імпортовано ${r.imported} рецептів.${r.keptManual.length ? ` Не змінено (правлені вручну): ${r.keptManual.join(', ')}.` : ''}${r.unmatched.length ? ` Не знайдено в каталозі: ${r.unmatched.join(', ')}.` : ''}`) });
-    } catch (e) {
-      if (e instanceof DomainError) { const f = fieldErrors(e, 'file'); return importPage(reply, { errors: f.errors, status: f.status }); }
-      log('import_failed', { err: errCode(e) });
-      return importPage(reply, { errors: [{ field: 'file', message: 'Не вдалося прочитати файл — перевірте, що це conversations.json.' }], status: 400 });
-    }
   });
   void cakePhoto;
 }

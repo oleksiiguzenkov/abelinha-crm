@@ -11,12 +11,10 @@ import { openDb, migrate } from '../src/db/index.ts';
 import { MIGRATIONS } from '../src/db/migrations.ts';
 import { saveRecipe, seedCatalog, setCakeArchived, deleteCake, getCake } from '../src/domain/catalog.ts';
 import { parseVideo, parseVideos, loadVideos, watchUrl, linkText, embedUrl, type Video } from '../src/domain/videos.ts';
-import { importChatgpt } from '../src/domain/importChatgpt.ts';
 import { createOrder, cancelOrder, getOrder } from '../src/domain/orders.ts';
 import { mergeOrders } from '../src/domain/bakes.ts';
 import { createBackup, restoreBackup } from '../src/jobs/maintenance.ts';
 import { deriveKey } from '../src/lib/crypto.ts';
-import { FakeAi } from '../src/ai/client.ts';
 
 const ID = 'dQw4w9WgXcQ';
 const v = (id: string, start = 0, short = false): Video => ({ id, start, short });
@@ -144,10 +142,8 @@ test('video_lifecycle', async () => {
   assert.equal(old.status, 400); assert.deepEqual(fields(old.body), [`youtu.be/${ID}?t=5`]);
   assert.equal((await w.post(`/recipes/${cake}`, base(w, cake, butter))).status, 303);
   assert.deepEqual(loadVideos(w.db, cake), [v(ID, 5)]);
-  // ChatGPT import over a recipe not edited by hand
-  const name = getCake(w.db, other)!.name;
-  const buf = Buffer.from(JSON.stringify([{ title: `Рецепт ${name}`, mapping: { a: { message: { author: { role: 'assistant' }, content: { parts: ['Борошно 300 г\nМед 100 г'] } } } } }]));
-  assert.equal((await importChatgpt(w.db, new FakeAi(w.db, () => NOW), buf, NOW)).imported, 1);
+  // a recipe written without a word about videos keeps them
+  saveRecipe(w.db, other, { summary: 'new', steps: ['a'], items, source: 'x' }, { manual: false }, NOW);
   assert.deepEqual(loadVideos(w.db, other), [v(ID)]);
   seedCatalog(w.db, NOW);
   setCakeArchived(w.db, cake, true);
