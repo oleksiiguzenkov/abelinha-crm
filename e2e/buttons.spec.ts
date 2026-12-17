@@ -11,7 +11,9 @@ test('no dead buttons', async ({ page }) => {
       for (const a of document.querySelectorAll('a')) { const h = a.getAttribute('href'); if (!h || h === '#' || h.startsWith('javascript:')) out.push(`a:${a.textContent?.trim()}`); }
       for (const b of document.querySelectorAll('button')) {
         const t = b.getAttribute('type') || 'submit';
-        const ok = (t === 'submit' && b.form) || b.hasAttribute('data-push-enable') || b.closest('dialog') || b.hasAttribute('popovertarget') || b.hasAttribute('commandfor') || b.hasAttribute('data-action') || b.onclick;
+        const ok = (t === 'submit' && b.form) || b.hasAttribute('data-push-enable') || b.closest('dialog') || b.hasAttribute('popovertarget') || b.hasAttribute('commandfor') || b.hasAttribute('data-action') || b.onclick
+          // the order form's product rows: clicked in order-extras.spec.ts
+          || b.hasAttribute('data-add-row') || b.hasAttribute('data-new-product');
         if (!ok) out.push(`button:${b.textContent?.trim()}`);
       }
       return out;

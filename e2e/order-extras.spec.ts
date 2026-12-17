@@ -4,7 +4,7 @@ import { orderWithCherry } from './order-extras.kit.ts';
 for (const [w, h] of [[390, 844], [1280, 860]] as const) {
   test(`a product outside the recipe belongs to one order, ${w}px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
-    const product = `Вишня тест ${w}`;
+    const product = `Вишня проба ${w}`;
     const order = await orderWithCherry(page, { product, shot: String(w), client: `Mira ${w}` });
     // shopping has it, the recipe does not
     await page.goto('/shopping');
@@ -28,13 +28,13 @@ test('a product missing from the list is created right in the order form, the or
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
   await page.getByRole('button', { name: 'Додати продукт', exact: true }).click();
   const row = page.locator('#f-extras [data-ing]').first();
-  await row.getByRole('combobox').fill('Журавлина тест');
+  await row.getByRole('combobox').fill('Журавлина проба');
   await row.getByRole('option', { name: /Новий продукт/ }).click();
   // Enter in the panel creates the product, it never sends the order
   await page.getByLabel(/^Упаковка ·/).fill('500');
   await page.getByLabel(/^Ціна упаковки/).fill('3');
   await page.getByLabel(/^Ціна упаковки/).press('Enter');
-  await expect(row.getByRole('combobox')).toHaveValue('Журавлина тест');
+  await expect(row.getByRole('combobox')).toHaveValue('Журавлина проба');
   await expect(row.locator('[data-qty]')).toBeFocused();
   await expect(page).toHaveURL(/\/orders\/new$/);
 });
