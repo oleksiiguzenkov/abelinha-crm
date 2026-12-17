@@ -26,6 +26,8 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* the installed app keeps its scale, like any app: a pinch or a double tap left the page enlarged and shifted sideways (owner 2026-12-17) */
+@media (display-mode: standalone) { html { touch-action: pan-x pan-y; } }
 body { margin: 0; background: var(--cream); color: var(--cocoa); font: 500 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
 a { color: inherit; text-decoration: none; }
 /* text links: honey and bold, no underline (owner 2026-12-14: «нижнее подчеркивание — это из 2000-х») */
@@ -773,7 +775,7 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 /* the order form shows the product's own unit, not a choice */
 .ing-unit { min-width: 28px; margin-left: 4px; font-weight: 700; color: var(--muted); }
 .plus-extra { font-weight: 700; color: var(--honey-ink); }
-.ing-u { min-width: 64px; width: auto; font-size: 14px; font-weight: 700; }
+.ing-u { min-width: 64px; width: auto; font-size: 16px; /* under 16px iOS zooms the page in */ font-weight: 700; }
 @media (max-width: 520px) {
   .ing { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .ing + .ing { border-top: 1px solid var(--line-soft); padding-top: 10px; }
@@ -1012,6 +1014,8 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
 /* Чати: «Приховати» on each row of the list */
 .chatitem { display: flex; align-items: center; }
 .chatitem .chatrow { flex: 1; min-width: 0; border: 0; }
+.chatrow .grow { min-width: 0; }
+.chatrow .grow strong, .chatrow .sub { min-width: 0; overflow-wrap: anywhere; } /* a long link in the last message made the list wider than the phone */
 .chatitem .hidebtn { flex: none; padding-right: 6px; }
 .chatitem .hidebtn .iconbtn { position: relative; color: var(--muted); }
 .chatitem .hidebtn .slash { position: absolute; left: 50%; top: 50%; width: 22px; height: 2px; background: currentColor; transform: translate(-50%, -50%) rotate(-45deg); border-radius: 2px; }
