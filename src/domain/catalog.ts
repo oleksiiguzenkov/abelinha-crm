@@ -167,6 +167,7 @@ export function deleteProduct(db: DB, id: number): void {
   db.transaction(() => {
     const used = (db.prepare('SELECT COUNT(*) AS n FROM recipe_items WHERE product_id = ?').get(id) as { n: number }).n;
     if (used > 0) throw new DomainError('product_in_use', 'Продукт є в рецептах — позначте його «не купується»');
+    if (db.prepare("SELECT 1 FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.product_id = ? AND o.status NOT IN ('closed','cancelled') LIMIT 1").get(id)) throw new DomainError('product_in_use', 'Продукт додано до активного замовлення — спершу приберіть його там');
     db.prepare('UPDATE receipt_lines SET product_id = NULL WHERE product_id = ?').run(id);
     db.prepare('DELETE FROM products WHERE id = ?').run(id);
   })();

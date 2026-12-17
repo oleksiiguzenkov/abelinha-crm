@@ -11,6 +11,11 @@ export function eur(cents: number, opts: { sign?: boolean; noCents?: boolean } =
   return `${sign}${body}${NB}€`;
 }
 /** "12,50" / "12.5" / "1 234,50 €" -> cents, or null. */
+/** «1 000,5» / «0,001» → number; anything else → null. */
+export function parseQty(s: string): number | null {
+  const t = s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+}
 export function parseEur(s: unknown): number | null {
   if (typeof s !== 'string' && typeof s !== 'number') return null;
   const t = String(s).replace(/[\s €]/g, '').replace(',', '.');

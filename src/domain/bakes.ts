@@ -5,7 +5,7 @@ import { tx } from '../db/index.ts';
 import { DomainError } from './catalog.ts';
 import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote } from './pricing.ts';
-import { getOrder, mustOrder, orderQuote, checkExtraCost, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
+import { getOrder, mustOrder, orderExtras, orderQuote, checkExtraCost, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
 import { isOpen } from './orderStates.ts';
 import { isValidDate, isValidTime, daysBetween } from '../lib/time.ts';
 import { kg, eur } from '../lib/money.ts';
@@ -122,8 +122,9 @@ export function updateBake(db: DB, bakeId: number, p: { weightG?: number; dueDat
 // ---- merge (A109, A110): one physical cake whose weight is the sum of the selected orders
 export interface MergePreview { cakeId: number; cakeName: string; weightG: number; dueDate: string; dueTime: string; costCents: number; warnings: string[]; orders: Order[] }
 
-/** The orders the merge screen offers and the hint may name: open (not ready or issued), by weight, still their own cake. */
-export const MERGEABLE_SQL = "b.mode = 'single' AND o.unit = 'kg' AND o.status IN ('new','prepaid','in_work')";
+/** The orders the merge screen offers and the hint may name: open (not ready or issued), by weight, still their own cake,
+ *  with nothing added outside the recipe (that cake is made for one client). */
+export const MERGEABLE_SQL = "b.mode = 'single' AND o.unit = 'kg' AND o.status IN ('new','prepaid','in_work') AND NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id)";
 
 function mergeCheck(db: DB, ids: number[], s: Settings): MergePreview {
   const uniq = [...new Set(ids)];
@@ -134,6 +135,8 @@ function mergeCheck(db: DB, ids: number[], s: Settings): MergePreview {
   if (orders.some((x) => x.unit !== 'kg')) throw new DomainError('merge_unit', 'Обʼєднуються лише торти на вагу', 409, 'orders');
   if (orders.some((x) => !isOpen(x.status) || x.status === 'issued')) throw new DomainError('merge_closed', 'Закриті, видані чи скасовані замовлення не обʼєднуються', 409, 'orders');
   if (orders.some((x) => x.bake_id && bakeMode_(db, x.bake_id) !== 'single')) throw new DomainError('merge_shared', 'Замовлення вже у спільному торті', 409, 'orders');
+  const own1 = orders.find((x) => orderExtras(db, x.id).length);
+  if (own1) throw new DomainError('merge_extras', `У замовленні #${own1.id} є продукти не за рецептом (${orderExtras(db, own1.id).map((x) => x.name).join(', ')}) — це окремий торт`, 409, 'orders');
   const sorted = [...orders].sort((a, b) => (a.due_date + a.due_time).localeCompare(b.due_date + b.due_time));
   const weightG = orders.reduce((t, x) => t + (x.weight_g ?? 0), 0);
   const warnings: string[] = [];
@@ -233,7 +236,7 @@ export function mergeMarks(db: DB, today: string, settings?: Settings): Map<numb
   const s = settings ?? getSettings(db);
   if (!s.mergeHintBelowG) return new Map();
   const rows = db.prepare(`SELECT o.id, (SELECT MIN(p.id) FROM orders p JOIN bakes pb ON pb.id = p.bake_id
-      WHERE pb.mode = 'single' AND p.unit = 'kg' AND p.status IN ('new','prepaid','in_work') AND p.cake_id = o.cake_id AND p.due_date = o.due_date AND p.id != o.id) AS partner
+      WHERE pb.mode = 'single' AND p.unit = 'kg' AND p.status IN ('new','prepaid','in_work') AND NOT EXISTS (SELECT 1 FROM order_items pi WHERE pi.order_id = p.id) AND p.cake_id = o.cake_id AND p.due_date = o.due_date AND p.id != o.id) AS partner
     FROM orders o JOIN bakes b ON b.id = o.bake_id WHERE ${MERGEABLE_SQL} AND o.due_date >= ? AND o.weight_g > 0 AND o.weight_g < ?`).all(today, s.mergeHintBelowG) as { id: number; partner: number | null }[];
   return new Map(rows.filter((r) => r.partner).map((r) => [r.id, r.partner!]));
 }

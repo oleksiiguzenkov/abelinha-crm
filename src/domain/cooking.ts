@@ -34,7 +34,7 @@ export function practical(need: number, unit: string): Practical {
 }
 
 // ---------- the block
-export interface IngLine { name: string; productId: number | null; baseUnit: string; need: number; amount: Practical; photo: string | null }
+export interface IngLine { name: string; productId: number | null; baseUnit: string; need: number; amount: Practical; photo: string | null; /** outside the recipe: this order only */ extra?: boolean }
 export interface Ingredients {
   unit: 'kg' | 'piece';
   /** grams (kg cakes) or pieces the amounts are scaled to */
@@ -48,7 +48,7 @@ export interface Ingredients {
 const videosOf = (db: DB, cakeId: number | null): Video[] => cakeId ? loadVideos(db, cakeId) : [];
 
 function toLines(q: Quote): IngLine[] {
-  return q.ingredients.map((i) => ({ name: i.name, productId: i.productId, baseUnit: i.baseUnit, need: i.need, amount: practical(i.need, i.baseUnit), photo: i.photo }));
+  return q.ingredients.map((i) => ({ name: i.name, productId: i.productId, baseUnit: i.baseUnit, need: i.need, amount: practical(i.need, i.baseUnit), photo: i.photo, extra: i.extra }));
 }
 
 /** An order's block: its own cake, or — when it is part of a merged cake — the whole bake. A closed order reads its snapshot. */

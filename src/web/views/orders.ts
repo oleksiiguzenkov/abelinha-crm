@@ -6,9 +6,10 @@ import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import type { Quote } from '../../domain/pricing.ts';
-import { withExtra, type Order, type OrderInput } from '../../domain/orders.ts';
+import { withExtra, orderExtras, type Order, type OrderInput } from '../../domain/orders.ts';
 import { ptNameFor } from '../../domain/receipts.ts';
-import { eur, kg, num, parseEur, parseKgToGrams } from '../../lib/money.ts';
+import { extrasField, extraRows } from './productRows.ts';
+import { eur, kg, num, parseEur, parseKgToGrams, parseQty } from '../../lib/money.ts';
 import { ukDayShort } from '../../lib/time.ts';
 
 export const PACKAGING_LABEL = 'Упаковка';
@@ -20,6 +21,8 @@ export interface FormVals {
   dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; notes: string;
   /** the price agreed in the chat and the cake it was agreed for (AI confirm form only) */
   unitPrice?: string; unitPriceFor?: string;
+  /** products outside the recipe: the rows as JSON (productRows.ts); missing = the form had no such block */
+  extras?: string;
 }
 
 /** What the decor is has no field of its own (owner 2026-12-16): found by the AI or kept on an older order, it is a line of the notes. */
@@ -36,6 +39,7 @@ export function valsFromInput(i: Partial<OrderInput> & { cakeName?: string }, cl
     decor: i.decorCents ? num(i.decorCents / 100) : '',
     dueDate: i.dueDate ?? '', dueTime: i.dueTime ?? '12:00', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
     notes: withDecorNote(i.notes ?? '', i.decorLabel),
+    extras: JSON.stringify((i.extras ?? []).map((x) => ({ product: String(x.productId), qty: num(x.qty, 3) }))),
     ...(i.unitPriceCents ? { unitPrice: num(i.unitPriceCents / 100), unitPriceFor: i.cakeId ? String(i.cakeId) : '' } : {}),
   };
 }
@@ -45,6 +49,7 @@ export function valsFromOrder(db: DB, o: Order): FormVals {
   return valsFromInput({
     cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents, decorLabel: o.decor_label,
     decorCents: o.decor_cents, dueDate: o.due_date, dueTime: o.due_time, clientId: o.client_id, chatId: o.chat_id, recipient: o.recipient, notes: o.notes,
+    extras: orderExtras(db, o.id).filter((x) => x.productId !== null).map((x) => ({ productId: x.productId!, qty: x.qty })),
   }, client);
 }
 
@@ -66,11 +71,13 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
     decorLabel: '', decorCents: decor,
     dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
     chatId: b.chatId ? Number(b.chatId) : null, notes: b.notes ?? '',
+    // a row left quite empty is no row; one half filled is refused by the domain with a message
+    ...(b.extras ? { extras: extraRows(b.extras).filter((r) => r.product || r.qty.trim()).map((r) => ({ productId: Number(r.product) || 0, qty: parseQty(r.qty) ?? NaN })) } : {}),
   };
 }
 
 export function valsFromBody(b: Record<string, string>): FormVals {
-  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes', 'unitPrice', 'unitPriceFor'] as const;
+  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes', 'unitPrice', 'unitPriceFor', 'extras'] as const;
   return Object.fromEntries(k.map((x) => [x, b[x] ?? ''])) as unknown as FormVals;
 }
 
@@ -88,6 +95,8 @@ export interface OrderFieldOpts {
   agreedPrice?: { hint: string; unit: 'kg' | 'piece'; /** not clear that it was agreed: «check the price» */ doubt?: boolean };
   /** shown under the time when the chat has none */
   timeHint?: string;
+  /** an order inside a merged cake takes no products of its own */
+  noExtras?: boolean;
 }
 export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: OrderFieldOpts = {}): Raw {
   const s = getSettings(db);
@@ -111,6 +120,7 @@ ${v.clientId ? html`<input type="hidden" name="clientId" value="${v.clientId}">`
 ${field({ name: 'packaging', label: 'Упаковка, €', value: v.packaging, inputmode: 'decimal', errors, optional: true, hint: 'Ціна упаковки — і в ціну, і в собівартість' })}
 ${field({ name: 'decor', label: 'Декор, €', value: v.decor, inputmode: 'decimal', errors, optional: true, hint: s.decorMinCents > 0 ? `Від ${eur(s.decorMinCents)}` : undefined })}
 </div>
+${opts.noExtras ? '' : extrasField(db, v.extras, errors)}
 <div class="field"><label for="f-notes">Нотатки <span class="opt">· необовʼязково</span></label><textarea id="f-notes" name="notes" rows="2" maxlength="2000" class="grow1">${v.notes}</textarea></div>`;
 }
 
@@ -148,7 +158,7 @@ function ingredientList(db: DB, q: Quote): Raw {
     const p = i.productId ? getProduct(db, i.productId) : undefined;
     const pt = i.productId ? ptNameFor(db, i.productId, p?.store) : null;
     return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${smallSrc(i.photo)}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
-<span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.store ? ` · ${i.store}` : ''}</span></span>
+<span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.store ? ` · ${i.store}` : ''}</span>${i.extra ? html`<span class="sub">не за рецептом</span>` : ''}</span>
 <span class="num">${i.costCents === null ? '—' : eur(i.costCents)}</span></li>`;
   })}</ul>`;
 }
@@ -165,12 +175,18 @@ export function orderAmount(o: Order): string {
   return o.unit === 'kg' ? kg(o.real_weight_g ?? o.weight_g ?? 0) : `${o.qty} шт`;
 }
 
+/** «+ Вишня заморожена»: what this order has outside the recipe, wherever the order is named. */
+export function extrasNote(db: DB, o: Order): Raw | '' {
+  const x = orderExtras(db, o.id);
+  return x.length ? html` <span class="plus-extra">+ ${x.map((i) => i.name).join(', ')}</span>` : '';
+}
+
 /** `mergeWith`: another open order of the same cake and date — marks this small order «можна обʼєднати» (no AI needed). */
 export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith?: number } = {}): Raw {
   const client = o.client_id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(o.client_id) as { name: string } | undefined)?.name : null;
   const bits = [orderAmount(o), client ?? 'без клієнта'].filter(Boolean).join(' · ');
   return html`<a class="ocard row${o.status === 'issued' || o.status === 'closed' ? ' gone' : ''}" href="/orders/${o.id}">${cakeThumb(o.cake_photo, o.cake_name)}
-<span class="grow"><strong>${o.cake_name}</strong>${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
+<span class="grow"><strong>${o.cake_name}</strong>${extrasNote(db, o)}${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
 <span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)}, ` : ''}${o.due_time} · ${bits}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}${o.message_flag ? chip('Нове в чаті', 'warn') : ''}${opts.mergeWith ? html`<span class="chip ok" data-merge-with="${opts.mergeWith}">можна обʼєднати</span>` : ''}</span></span>${raw('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg>')}</a>`;
 }
@@ -180,8 +196,9 @@ export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith
 export function ingredientsBlock(v: Ingredients, o: { fromOrder?: boolean } = {}): Raw {
   const amount = v.unit === 'kg' ? kg(v.weightG ?? 0) : `${v.qty ?? 0} шт`;
   const note = v.bake && o.fromOrder ? html`<p class="small muted ingnote">Спільний торт: <a href="/bakes/${v.bake.id}">${kg(v.bake.weightG ?? 0)}</a> — кількості на весь торт.</p>` : '';
+  const none = html`<p class="small muted">Рецепта ще немає.${v.cakeId ? html` <a href="/recipes/${v.cakeId}/edit">Додати рецепт</a>` : ''}</p>`;
   const body = v.lines.length
-    ? html`${note}<ul class="ings-ro">${v.lines.map((l) => html`<li class="row">${productThumb(l.photo, l.name)}<span class="grow"><strong>${l.name}</strong>${l.amount.exact ? html`<span class="sub">точно ${l.amount.exact}</span>` : ''}</span><span class="amt num">${l.amount.text}</span></li>`)}</ul>`
-    : html`${note}<p class="small muted">Рецепта ще немає.${v.cakeId ? html` <a href="/recipes/${v.cakeId}/edit">Додати рецепт</a>` : ''}</p>`;
+    ? html`${note}${v.lines.every((l) => l.extra) ? none : ''}<ul class="ings-ro">${v.lines.map((l) => html`<li class="row">${productThumb(l.photo, l.name)}<span class="grow"><strong>${l.name}</strong>${l.extra ? html`<span class="sub extra-note">не за рецептом, лише для цього замовлення</span>` : ''}${l.amount.exact ? html`<span class="sub">точно ${l.amount.exact}</span>` : ''}</span><span class="amt num">${l.amount.text}</span></li>`)}</ul>`
+    : html`${note}${none}`;
   return html`<div class="ingblock" id="ingredients">${section(`Інгредієнти на ${amount}`, html`<div class="card pad">${body}</div>`)}</div>${videoBlock(v.videos, v.cakeName)}`;
 }

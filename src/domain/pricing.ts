@@ -18,9 +18,11 @@ export interface QuoteInput {
   decorCents: number;
   decorCostCents?: number | null;
   recipe: Recipe | null;
+  /** products outside the recipe, for this order only: `qty` is the whole amount, never scaled by the weight */
+  extras?: RecipeLine[];
   settings: Settings;
 }
-export interface IngredientCost { productId: number | null; name: string; need: number; baseUnit: string; costCents: number | null; store: string; photo: string | null; group: string }
+export interface IngredientCost { productId: number | null; name: string; need: number; baseUnit: string; costCents: number | null; store: string; photo: string | null; group: string; /** not from the recipe: this order only */ extra?: boolean }
 export interface Quote {
   factor: number;
   baseCents: number;
@@ -56,8 +58,8 @@ export function quote(i: QuoteInput): Quote {
   const ingredients: IngredientCost[] = [];
   let ingredientsCents = 0;
   if (!i.recipe || i.recipe.lines.length === 0) missing.push('склад рецепта');
-  for (const l of i.recipe?.lines ?? []) {
-    const need = l.qty * factor;
+  const lines = [...(i.recipe?.lines ?? []).map((l) => ({ l, need: l.qty * factor, extra: false })), ...(i.extras ?? []).map((l) => ({ l, need: l.qty, extra: true }))];
+  for (const { l, need, extra } of lines) {
     let costCents: number | null = null;
     if (l.productId !== null && l.packQty && l.packPriceCents !== null) {
       costCents = Math.round((need / l.packQty) * l.packPriceCents);
@@ -65,7 +67,7 @@ export function quote(i: QuoteInput): Quote {
     } else {
       missing.push(l.name);
     }
-    ingredients.push({ productId: l.productId, name: l.name, need, baseUnit: l.baseUnit, costCents, store: l.store, photo: l.photo, group: l.group });
+    ingredients.push({ productId: l.productId, name: l.name, need, baseUnit: l.baseUnit, costCents, store: l.store, photo: l.photo, group: l.group, ...(extra ? { extra } : {}) });
   }
   const priceCents = baseCents + i.packagingCents + i.decorCents;
   const costCents = ingredientsCents + i.packagingCostCents + decorCostCents;

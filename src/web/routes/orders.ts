@@ -1,16 +1,16 @@
 // Today, orders (list, calendar, new, card, edit, status, prepay, close, cancel, delete) and AI proposals.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { type Ctx, body, q, idParam, sendHtml, see, seeBack, wantsJson, type Rep } from '../app.ts';
+import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, wantsJson, type Req, type Rep } from '../app.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { topbar, section, button, postButton, field, formDialog, errorSummary, banner, chip, icon, channelTag, empty, moneyLine, cakeThumb, statusChip, installHint, type FieldErr } from '../ui.ts';
 import { appInstalled } from '../auth.ts';
-import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, withDecorNote, inputFromBody, orderRow, orderAmount, ingredientsBlock, type FormVals, type OrderFieldOpts } from '../views/orders.ts';
+import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, withDecorNote, inputFromBody, orderRow, orderAmount, ingredientsBlock, extrasNote, type FormVals, type OrderFieldOpts } from '../views/orders.ts';
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
-  bakeMode, MAX_ORDER_WEIGHT_G, MIN_ORDER_WEIGHT_G, validateOrderInput, orderToInput,
+  bakeMode, MAX_ORDER_WEIGHT_G, MIN_ORDER_WEIGHT_G, validateOrderInput, orderToInput, orderExtras,
 } from '../../domain/orders.ts';
 import { FLOW, STATUS_LABEL, isOpen, type Status } from '../../domain/orderStates.ts';
 import { openProposals, getProposal, proposalInput, proposalFacts, confirmProposal, snoozeProposal, rejectProposal, applyChange, acceptPaid, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
@@ -33,6 +33,13 @@ const statusLabelFor = (s: Status) => STATUS_LABEL[s];
 export function registerOrders(app: FastifyInstance, ctx: Ctx) {
   const { db } = ctx;
   const dctx = (): DCtx => ({ now: ctx.now(), today: localDate(ctx.now()) });
+  /** A posted order form: the rows of «Продукти не за рецептом» become one value; a form without that block has none. */
+  const posted = (req: Req): Record<string, string> => {
+    const b = body(req); delete b.extras;
+    if (b.x_form === '1') { const qtys = bodyAll(req, 'x_qty'); b.extras = JSON.stringify(bodyAll(req, 'x_product').map((p, i) => ({ product: p.trim(), qty: qtys[i] ?? '' }))); }
+    return b;
+  };
+  const ownCake = (o: Order) => !o.bake_id || bakeMode(db, o.bake_id) === 'single';
   const clientName = (id: number | null) => (id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? '' : '');
 
   // ---------- Today
@@ -189,10 +196,10 @@ ${orderFields(db, v, errors, o.fields)}
     if (qs.chat) { const ch = chatById(db, Number(qs.chat)); if (ch) { v.clientName = clientName(ch.client_id) || ch.title; if (ch.client_id) v.clientId = String(ch.client_id); } }
     return newPage(reply, v, [], { quote: tryQuote(v as unknown as Record<string, string>) });
   });
-  app.post('/orders/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(body(req))).toString()));
-  app.post('/orders/:id/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(body(req), mustOrder(db, idParam(req)))).toString()));
+  app.post('/orders/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(posted(req))).toString()));
+  app.post('/orders/:id/quote', async (req, reply) => sendHtml(reply, quoteBlock(tryQuote(posted(req), mustOrder(db, idParam(req)))).toString()));
   app.post('/orders', async (req, reply) => {
-    const b = body(req); const v = valsFromBody(b);
+    const b = posted(req); const v = valsFromBody(b);
     if (b.op === 'preview') { const pe = previewErrors(b); return newPage(reply, v, pe.errors, { status: pe.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
     try {
       if (!validToken(b.form_token)) return newPage(reply, v, [MISSING_TOKEN], { status: 400, quote: tryQuote(b) });
@@ -201,7 +208,7 @@ ${orderFields(db, v, errors, o.fields)}
     } catch (e) { const f = fieldErrors(e, 'form'); return newPage(reply, v, f.errors, { status: f.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
   });
   app.post('/orders/preview', async (req, reply) => {
-    try { const q2 = previewQuote(db, inputFromBody(body(req))); return reply.send(q2); } catch (e) { const f = fieldErrors(e); return reply.code(f.status).send({ errors: f.errors }); }
+    try { const q2 = previewQuote(db, inputFromBody(posted(req))); return reply.send(q2); } catch (e) { const f = fieldErrors(e); return reply.code(f.status).send({ errors: f.errors }); }
   });
 
   // ---------- Order card
@@ -237,7 +244,7 @@ ${field({ name: 'balance', label: 'Залишок отримано, €', value:
     const open = isOpen(o.status);
     const stepNext = open && next && next !== 'closed' && next !== 'prepaid' ? next : null;
     const closeIsPrimary = open && !stepNext && o.status !== 'new';
-    const canMerge = o.unit === 'kg' && o.cake_id && o.bake_id && bakeMode(db, o.bake_id) === 'single';
+    const canMerge = o.unit === 'kg' && o.cake_id && o.bake_id && ownCake(o) && !orderExtras(db, o.id).length;
     const partner = canMerge && isOpen(o.status) ? mergeHint(db, { cakeId: o.cake_id, weightG: o.weight_g, dueDate: o.due_date, excludeId: o.id }, s) : undefined;
     const canDelete = o.prepaid_cents === 0 && !o.balance_paid_cents && o.status !== 'closed';
     const primary = stepNext ? postButton(`/orders/${o.id}/status`, html`Позначити: ${statusLabelFor(stepNext)}`, { fields: { to: stepNext, version: o.version }, kind: 'primary', block: true })
@@ -262,7 +269,7 @@ ${partner ? banner('ok', html`Можна обʼєднати з #${partner.id}: �
 <div class="cols"><div class="stack">
 <section class="ohero" aria-label="Замовлення">${cakeThumb(o.cake_photo, o.cake_name, 'photo')}
 <div class="stack" style="gap:4px"><span class="kicker">Замовлення № ${o.id}${chat ? html` · з чату ${channelTag(chat.channel)}` : ''}</span>
-<span class="what">${[orderAmount(o), o.packaging_label, o.decor_label].filter(Boolean).join(' · ')}</span></div>
+<span class="what">${[orderAmount(o), o.packaging_label, o.decor_label].filter(Boolean).join(' · ')}${extrasNote(db, o)}</span></div>
 ${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">${steps.map((st, i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? raw('aria-current="step"') : ''}><span>${statusLabelFor(st)}</span></li>`)}</ol>`}
 <div class="tiles"><div class="tile"><span class="k">Видача</span><span class="v">${ukDayShort(o.due_date)} · ${o.due_time}</span></div>
 <div class="tile"><span class="k">${chat ? html`${channelTag(chat.channel, 'клієнт')}` : 'Клієнт'}</span><span class="v">${chat ? html`<a href="/chats/${chat.id}">${clientName(o.client_id) || chat.title}</a>` : clientName(o.client_id) || 'без клієнта'}</span>${o.recipient ? html`<span class="small muted">забере: ${o.recipient}</span>` : ''}</div></div>
@@ -283,14 +290,14 @@ ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`
 
   // ---------- Edit
   const editPage = (reply: Rep, o: Order, v: FormVals, errors: FieldErr[], status?: number, quote?: Raw) =>
-    newPage(reply, v, errors, { status, action: `/orders/${o.id}`, quoteUrl: `/orders/${o.id}/quote`, title: 'Змінити замовлення', hidden: html`<input type="hidden" name="version" value="${o.version}">`, submit: 'Зберегти зміни', quote: quote ?? quotePanel(db, orderQuote(db, o)) });
+    newPage(reply, v, errors, { status, action: `/orders/${o.id}`, quoteUrl: `/orders/${o.id}/quote`, title: 'Змінити замовлення', hidden: html`<input type="hidden" name="version" value="${o.version}">`, submit: 'Зберегти зміни', fields: { noExtras: !ownCake(o) }, quote: quote ?? quotePanel(db, orderQuote(db, o)) });
   app.get('/orders/:id/edit', async (req, reply) => {
     const o = mustOrder(db, idParam(req));
     if (!isOpen(o.status)) return see(reply, `/orders/${o.id}`);
     return editPage(reply, o, valsFromOrder(db, o), []);
   });
   app.post('/orders/:id', async (req, reply) => {
-    const o = mustOrder(db, idParam(req)); const b = body(req); const v = valsFromBody(b);
+    const o = mustOrder(db, idParam(req)); const b = posted(req); const v = valsFromBody(b);
     if (b.op === 'preview') { const pe = previewErrors(b, o); return editPage(reply, o, v, pe.errors, pe.status, tryQuote(b, o)); }
     try {
       const i = editPatch(b, o);
@@ -409,7 +416,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
     return proposalPage(reply, p, v, i.cakeId ? [] : [{ field: 'cakeId', message: `ШІ не знайшов «${i.cakeName}» у каталозі — оберіть торт` }], undefined, undefined, undefined, Number(q(req).merge) || undefined);
   });
   app.post('/proposals/:id/confirm', async (req, reply) => {
-    const p = getProposal(db, idParam(req)); const b = body(req); const v = valsFromBody(b);
+    const p = getProposal(db, idParam(req)); const b = posted(req); const v = valsFromBody(b);
     if (!p) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
     if (b.op === 'preview') { const pe = previewErrors(b); return proposalPage(reply, p, v, pe.errors, pe.status, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b)); }
     try {
@@ -418,7 +425,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
       // «Обʼєднати з #N»: the order is created; the merge itself waits for the owner's «Обʼєднати» on the merge screen
       const withId = /^\d{1,12}$/.test(b.mergeWith ?? '') ? Number(b.mergeWith) : 0;
       const made = getOrder(db, r.orderId);
-      const partner = withId && made ? db.prepare(`SELECT o.id FROM orders o JOIN bakes b ON b.id = o.bake_id WHERE ${MERGEABLE_SQL} AND o.id = ? AND o.cake_id = ? AND o.id != ?`).get(withId, made.cake_id, made.id) as { id: number } | undefined : undefined;
+      const partner = withId && made && !orderExtras(db, made.id).length ? db.prepare(`SELECT o.id FROM orders o JOIN bakes b ON b.id = o.bake_id WHERE ${MERGEABLE_SQL} AND o.id = ? AND o.cake_id = ? AND o.id != ?`).get(withId, made.cake_id, made.id) as { id: number } | undefined : undefined;
       if (partner && made) return see(reply, `/bakes/merge?cake=${made.cake_id}&ids=${made.id}&ids=${partner.id}`);
       return see(reply, `/orders/${r.orderId}?t=created${r.loadWarning ? '&w=load' : ''}`);
     } catch (e) { const f = fieldErrors(e); return proposalPage(reply, p, v, f.errors, f.status, validToken(b.form_token) ? b.form_token : undefined, tryQuote(b)); }
@@ -428,13 +435,13 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
     const body = html`${topbar('Зміна замовлення', { back: `/orders/${o.id}` })}
 <div class="ai card pad stack"><span class="label">${icon('spark', 16)} Клієнт хоче змінити</span>${chat ? html`<span class="small aiwho">${channelTag(chat.channel)} ${chat.title}</span>` : ''}<blockquote class="small">«${p.quote_text}»</blockquote>
 <span class="m">Зараз: ${orderAmount(o)}, ${ukDayShort(o.due_date)} ${o.due_time}${o.decor_cents ? `, декор ${eur(o.decor_cents)}` : ''}. Клієнту нічого не надсилається.</span></div>
-<form method="post" action="/proposals/${p.id}/apply" class="card pad stack">${orderFields(db, v, errors, { lockCake: true })}<input type="hidden" name="version" value="${o.version}">
+<form method="post" action="/proposals/${p.id}/apply" class="card pad stack">${orderFields(db, v, errors, { lockCake: true, noExtras: !ownCake(o) })}<input type="hidden" name="version" value="${o.version}">
 <div class="hstack">${button('Застосувати зміну', { kind: 'primary' })}</div></form>
 <div class="hstack">${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не зміна', { sm: true, kind: 'ghost' })}</div>`;
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + 'Зміна замовлення', active: 'orders', body, error: errors.length > 0 }), status ?? (errors.length ? 400 : 200));
   };
   app.post('/proposals/:id/apply', async (req, reply) => {
-    const p = getProposal(db, idParam(req)); const b = body(req);
+    const p = getProposal(db, idParam(req)); const b = posted(req);
     if (!p || !p.order_id) throw new DomainError('proposal_gone', 'Пропозицію не знайдено', 410);
     const o = mustOrder(db, p.order_id);
     try {

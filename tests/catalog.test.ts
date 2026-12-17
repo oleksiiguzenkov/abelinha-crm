@@ -69,7 +69,7 @@ test('bulk_delete_products_keeps_recipe_ones', async () => {
   assert.equal(names.includes('Питна вода'), false); assert.equal(names.includes('Банани'), false);
   assert.ok(names.includes('Масло 82%'), 'a product in a recipe is kept');
   const after = await w.get(r.location);
-  assert.match(after.body, /Не видалено — є в рецептах: Масло 82%/);
+  assert.match(after.body, /Не видалено — є в рецептах або в активних замовленнях: Масло 82%/);
   assert.match((await w.post('/prices/delete', {})).location, /t=nothing_selected/);
   // a cross-site post is refused like every other form
   assert.equal((await w.post('/prices/delete', { id: String(banana) }, { origin: 'https://evil.example' })).status, 403);

@@ -293,4 +293,13 @@ CREATE TABLE recipe_videos(
      Safari and the Home Screen app keep separate storage, so only the server can tell Safari that the app is there. */ `
 ALTER TABLE devices ADD COLUMN installed_at INTEGER;
 `,
+  /* 24: products outside the recipe, for one order only (owner, 2026-12-17: «Красный бархат, но с вишней»): qty is for the whole
+     order, in the product's unit; name and base_unit keep the line readable after the product is deleted. */ `
+CREATE TABLE order_items(
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id INTEGER REFERENCES products(id) ON DELETE SET NULL, name TEXT NOT NULL, base_unit TEXT NOT NULL CHECK(base_unit IN ('g','ml','pcs')),
+  qty REAL NOT NULL CHECK(qty > 0), position INTEGER NOT NULL);
+CREATE INDEX order_items_order ON order_items(order_id);
+CREATE INDEX order_items_product ON order_items(product_id);
+`,
 ];

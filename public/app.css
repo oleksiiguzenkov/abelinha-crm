@@ -770,6 +770,9 @@ ol.ings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .ing-p { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ing-q { display: flex; align-items: center; gap: 4px; }
 .ing-q input { width: 96px; }
+/* the order form shows the product's own unit, not a choice */
+.ing-unit { min-width: 28px; margin-left: 4px; font-weight: 700; color: var(--muted); }
+.plus-extra { font-weight: 700; color: var(--honey-ink); }
 .ing-u { min-width: 64px; width: auto; font-size: 14px; font-weight: 700; }
 @media (max-width: 520px) {
   .ing { grid-template-columns: minmax(0, 1fr); gap: 6px; }

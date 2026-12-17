@@ -2,9 +2,9 @@
 import { linkUpTo, maxMessageId } from './messageLinks.ts';
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
-import { DomainError, getCake, cakePhoto } from './catalog.ts';
+import { DomainError, getCake, cakePhoto, getProduct } from './catalog.ts';
 import { getSettings, type Settings } from './settings.ts';
-import { quote, loadRecipe, type Quote, type Recipe } from './pricing.ts';
+import { quote, loadRecipe, type Quote, type Recipe, type RecipeLine } from './pricing.ts';
 import { canStep, canCancel, canClose, isOpen, STATUS_LABEL, type Status } from './orderStates.ts';
 import { createClient, getClient } from './clients.ts';
 import { isValidDate, isValidTime, daysBetween, localDate, monthOf } from '../lib/time.ts';
@@ -76,7 +76,12 @@ export interface OrderInput {
   chatId?: number | null;
   recipient?: string;
   notes?: string;
+  /** products outside the recipe, for this order only; undefined on an edit keeps the stored ones */
+  extras?: ExtraItem[];
 }
+/** `qty` is for the whole order, in the product's unit. */
+export interface ExtraItem { productId: number; qty: number }
+export const MAX_EXTRAS = 30;
 export interface Ctx { now: number; today: string; settings?: Settings }
 
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
@@ -85,6 +90,32 @@ export function cleanText(v: string | undefined | null, max: number, field: stri
   if (CONTROL.test(s)) throw new DomainError('bad_text', 'Недопустимі символи', 400, field);
   if (s.length > max) throw new DomainError('too_long', `Не більше ${max} символів`, 400, field);
   return s;
+}
+
+/** The stored products outside the recipe; a deleted product keeps its name and has no price. */
+export function orderExtras(db: DB, orderId: number): RecipeLine[] {
+  return (db.prepare(`SELECT i.product_id, COALESCE(p.name, i.name) AS name, i.qty, COALESCE(p.base_unit, i.base_unit) AS base_unit, p.pack_qty, p.price_cents,
+      COALESCE(p.store, '') AS store, p.photo_url, COALESCE(p.group_name, 'Інше') AS group_name
+    FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.position, i.id`).all(orderId) as any[])
+    .map((l) => ({ productId: l.product_id, name: l.name, qty: l.qty, baseUnit: l.base_unit, packQty: l.pack_qty, packPriceCents: l.price_cents, store: l.store, photo: l.photo_url, group: l.group_name }));
+}
+const badExtra = (db: DB, x: ExtraItem): string | null => !getProduct(db, x.productId) ? 'Оберіть продукт зі списку'
+  : !(Number.isFinite(x.qty) && x.qty > 0 && x.qty <= 100000) ? `Вкажіть, скільки потрібно: «${getProduct(db, x.productId)!.name}» (більше 0, до 100 000)` : null;
+function checkExtras(db: DB, list: ExtraItem[]): void {
+  if (list.length > MAX_EXTRAS) throw new DomainError('extras', `Не більше ${MAX_EXTRAS} продуктів не за рецептом`, 400, 'extras');
+  for (const x of list) { const m = badExtra(db, x); if (m) throw new DomainError('extras', m, 400, 'extras'); }
+}
+/** Lines for a live price: a row still being filled in is left out. */
+function extraLines(db: DB, list: ExtraItem[]): RecipeLine[] {
+  return list.filter((x) => !badExtra(db, x)).map((x) => {
+    const p = getProduct(db, x.productId)!;
+    return { productId: p.id, name: p.name, qty: x.qty, baseUnit: p.base_unit, packQty: p.pack_qty, packPriceCents: p.price_cents, store: p.store, photo: p.photo_url, group: p.group_name };
+  });
+}
+function saveExtras(db: DB, orderId: number, list: ExtraItem[]): void {
+  db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
+  const ins = db.prepare('INSERT INTO order_items(order_id, product_id, name, base_unit, qty, position) SELECT ?, id, name, base_unit, ?, ? FROM products WHERE id = ?');
+  list.forEach((x, n) => ins.run(orderId, x.qty, n, x.productId));
 }
 
 /** Validation for create and update (A6, A7, A10, A28). */
@@ -121,6 +152,7 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   cleanText(i.recipient, 120, 'recipient'); cleanText(i.notes, 2000, 'notes');
   cleanText(i.packagingLabel, 60, 'packagingLabel'); cleanText(i.decorLabel, 200, 'decorLabel');
   if (i.clientName !== undefined) cleanText(i.clientName, 120, 'clientName');
+  if (i.extras) checkExtras(db, i.extras);
 }
 
 export function getOrder(db: DB, id: number): Order | undefined {
@@ -138,14 +170,14 @@ function event(db: DB, orderId: number, at: number, kind: string, text: string, 
 }
 
 /** Quote an order with the live recipe, or the snapshot once closed (A9). */
-export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weightG?: number } = {}): Quote {
+export function orderQuote(db: DB, o: Order, settings?: Settings, opts: { weightG?: number; extras?: RecipeLine[] } = {}): Quote {
   if (o.status === 'closed' && o.snapshot) return JSON.parse(o.snapshot).quote as Quote;
   const s = settings ?? getSettings(db);
   if (o.bake_id && bakeMode(db, o.bake_id) !== 'single') return lineQuote(o, s, loadRecipe(db, o.cake_id));
   return withPrepay(o, quote({
     unit: o.unit, weightG: opts.weightG ?? o.real_weight_g ?? o.weight_g, qty: o.qty, unitPriceCents: o.unit_price_cents,
     packagingCents: o.packaging_cents, packagingCostCents: o.packaging_cost_cents, decorCents: o.decor_cents,
-    decorCostCents: o.decor_cost_cents, recipe: loadRecipe(db, o.cake_id), settings: s,
+    decorCostCents: o.decor_cost_cents, recipe: loadRecipe(db, o.cake_id), extras: opts.extras ?? orderExtras(db, o.id), settings: s,
   }));
 }
 
@@ -182,7 +214,7 @@ export function previewQuote(db: DB, i: OrderInput, settings?: Settings): Quote 
   return quote({
     unit: cake.unit, weightG: i.weightG, qty: i.qty, unitPriceCents: i.unitPriceCents ?? cake.price_cents,
     packagingCents: i.packagingCents ?? 0, packagingCostCents: packagingCost(s, i), decorCents: i.decorCents ?? 0,
-    decorCostCents: i.decorCostCents ?? null, recipe: loadRecipe(db, cake.id), settings: s,
+    decorCostCents: i.decorCostCents ?? null, recipe: loadRecipe(db, cake.id), extras: extraLines(db, i.extras ?? []), settings: s,
   });
 }
 
@@ -234,6 +266,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
       bakeId);
     const id = Number(r.lastInsertRowid);
+    if (i.extras?.length) saveExtras(db, id, i.extras);
     event(db, id, ctx.now, 'created', ctx.source === 'ai' ? 'створено з чату. ШІ знайшов домовленість, ви підтвердили.' : 'створено вручну.');
     if (i.chatId) {
       // the conversation up to the moment of creation (a proposal's anchor) belongs to this order; later messages stay free
@@ -307,7 +340,7 @@ export function previewEditQuote(db: DB, o: Order, patch: Partial<OrderInput>, s
     ...o, cake_id: cake.id, unit: cake.unit, unit_price_cents: cakeChanged ? cake.price_cents : o.unit_price_cents,
     weight_g: cake.unit === 'kg' ? next.weightG ?? null : null, qty: cake.unit === 'piece' ? next.qty ?? null : null,
     packaging_cents: next.packagingCents ?? 0, packaging_cost_cents: packCost, decor_cents: next.decorCents ?? 0, decor_cost_cents: decorCost,
-  }, s);
+  }, s, patch.extras ? { extras: extraLines(db, patch.extras) } : {});
 }
 
 /** "Зміна замовлення": writes one history event with before/after (A18, A26). */
@@ -318,11 +351,17 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
     if (!isOpen(o.status)) throw new DomainError('closed', 'Закрите або скасоване замовлення не змінюється', 409);
     const cur = orderToInput(o);
     const next = mergePatch(o, patch);
+    // products outside the recipe: the stored ones stay unless the form sent its own list
+    const had = orderExtras(db, id).map((x) => ({ productId: x.productId, qty: x.qty }));
+    const extras = patch.extras && JSON.stringify(patch.extras) !== JSON.stringify(had) ? patch.extras : undefined;
+    if (extras) next.extras = extras;
+    if (extras?.length && o.bake_id && bakeMode(db, o.bake_id) !== 'single') throw new DomainError('shared_bake', 'Це замовлення в спільному торті — спершу роз’єднайте, щоб додати свої продукти', 409, 'extras');
     validateOrderInput(db, next, { ...ctx, creating: false, currentCakeId: o.cake_id, currentDueDate: o.due_date, currentWeightG: o.weight_g, partOfBake: o.sale_kind !== 'whole' });
     const cake = getCake(db, next.cakeId)!;
     const s = ctx.settings ?? getSettings(db);
     const before: Record<string, unknown> = {}; const after: Record<string, unknown> = {};
     for (const k of EDITABLE) if (JSON.stringify((cur as any)[k]) !== JSON.stringify((next as any)[k])) { before[k] = (cur as any)[k]; after[k] = (next as any)[k]; }
+    if (extras) { before.extras = had; after.extras = extras; }
     if (!Object.keys(after).length) return o;
     const { decorCost, packCost } = extrasCost(s, next, patch);
     const cakeChanged = next.cakeId !== o.cake_id;
@@ -335,6 +374,7 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
       packCost,
       cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, null, next.dueDate, next.dueTime,
       cleanText(next.recipient, 120, 'recipient'), cleanText(next.notes, 2000, 'notes')], ctx.now);
+    if (extras) saveExtras(db, id, extras);
     event(db, id, ctx.now, 'changed', ctx.reason ?? 'змінено вручну.', before, after);
     syncBake(db, mustOrder(db, id), o, ctx.now);
     return mustOrder(db, id);

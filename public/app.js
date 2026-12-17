@@ -925,6 +925,10 @@
   const ings = $('[data-ings]');
   if (ings) {
     const form = ings.closest('form'); const tpl = $('#ing-tpl'); const live = $('[data-live]', form);
+    // the order form's «Продукти не за рецептом» is the same list: it may be empty, and its buttons need this script
+    const QTY = 'input[name=qty], input[data-qty]'; const emptyOk = ings.hasAttribute('data-empty-ok'); const max = Number(ings.getAttribute('data-max')) || Infinity;
+    $$('[data-js-only]', form).forEach((el) => { el.hidden = false; });
+    const roomSync = () => { const b = $('[data-add-row]', form); if (b) b.disabled = $$('[data-ing]', ings).length >= max; };
     const say = (t) => { if (live) { live.textContent = ''; setTimeout(() => { live.textContent = t; }, 50); } };
     let seq = $$('[data-ing]', ings).length + 1000;
     const norm = (s) => String(s || '').toLocaleLowerCase('uk').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
@@ -955,7 +959,7 @@
       face.classList.add('pk-face');
       sel.hidden = true; sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
       sel.after(wrap); wrap.append(face, inp, list);
-      const unitOut = $('[data-unit-out]', row); const qty = $('input[name=qty]', row);
+      const unitOut = $('[data-unit-out]', row); const qty = $(QTY, row);
       const opt = () => sel.options[sel.selectedIndex];
       const showChosen = () => {
         const o = opt(); const has = o && o.value;
@@ -1068,13 +1072,13 @@
     const openNew = (row, text) => {
       pending = row;
       if (!newPanel) return;
-      newPanel.open = true;
+      newPanel.hidden = false; newPanel.open = true;
       const nm = $('#f-new_name'); if (nm) { nm.value = text; grow(nm); }
       const u = $('input[name=new_unit]:checked', newPanel) || $('input[name=new_unit]', newPanel); if (u) u.focus();
       newPanel.scrollIntoView({ block: 'nearest' });
     };
     let plusFields = null; // a Lidl product waiting in the new-product panel (its pack could not be read)
-    if (newPanel) newPanel.addEventListener('toggle', () => { if (!newPanel.open) plusFields = null; }); // review 094453 F1
+    if (newPanel) newPanel.addEventListener('toggle', () => { if (!newPanel.open) { plusFields = null; if (emptyOk) newPanel.hidden = true; } }); // review 094453 F1
     const plusBody = (it, q = '') => ({ plus_id: it.id, plus_title: it.title, plus_image: it.image, plus_pack: it.pack || '', plus_q: q }); // plus_q: review 101720 F2
     const fromLidl = async (row, name, it) => {
       const pk = packOf(it.pack);
@@ -1099,7 +1103,7 @@
       const sel = $('select[data-picker]', row); sel.value = String(j.id); if (sel._picker) sel._picker.showChosen();
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       say(j.existed ? `Продукт «${j.name}» уже є — його обрано` : `Продукт «${j.name}» додано`);
-      const q = $('input[name=qty]', row); if (q) q.focus();
+      const q = $(QTY, row); if (q) q.focus();
     };
     const addOption = (p) => {
       const mk = () => { const o = document.createElement('option'); o.value = String(p.id); o.textContent = `${p.name} (${p.unitLabel})`; Object.assign(o.dataset, { name: p.name, unit: p.unit, pt: p.pt || '', photo: p.photo || '' }); return o; };
@@ -1136,11 +1140,11 @@
       const html = tpl.innerHTML.split('__I__').join(String(seq++)).split('__N__').join('');
       const box = document.createElement('ol'); box.innerHTML = html;
       const row = box.firstElementChild; ings.append(row);
-      const sel = $('select[data-picker]', row); enhance(sel); renumber(); initGrow(row);
+      const sel = $('select[data-picker]', row); enhance(sel); renumber(); roomSync(); initGrow(row);
       if (focus && sel._picker) sel._picker.focus();
       return row;
     };
-    $$('select[data-picker]', ings).forEach(enhance);
+    $$('select[data-picker]', ings).forEach(enhance); roomSync();
     const af = $('select[data-picker][autofocus]', ings); if (af && af._picker) af._picker.focus();
     form.addEventListener('click', (e) => {
       const add = e.target.closest('[data-add-row]');
@@ -1149,11 +1153,12 @@
       if (rm) {
         e.preventDefault();
         const row = rm.closest('[data-ing]'); const rows = $$('[data-ing]', ings); const k = rows.indexOf(row);
-        if (rows.length > 1) row.remove();
-        else { const s = $('select', row); s.value = ''; if (s._picker) s._picker.showChosen(); $('input[name=qty]', row).value = ''; const r = $('input[name=raw]', row); if (r) r.value = ''; }
-        renumber(); say('Рядок прибрано');
+        if (rows.length > 1 || emptyOk) row.remove();
+        else { const s = $('select', row); s.value = ''; if (s._picker) s._picker.showChosen(); $(QTY, row).value = ''; const r = $('input[name=raw]', row); if (r) r.value = ''; }
+        renumber(); roomSync(); say('Рядок прибрано');
+        if (emptyOk) ings.dispatchEvent(new Event('change', { bubbles: true })); // the live price follows
         const next = $$('[data-ing]', ings)[Math.min(k, $$('[data-ing]', ings).length - 1)];
-        const s2 = next && $('select', next); if (s2 && s2._picker) s2._picker.focus();
+        const s2 = next && $('select', next); if (s2 && s2._picker) s2._picker.focus(); else { const b = $('[data-add-row]', form); if (b) b.focus(); }
       }
     });
   }

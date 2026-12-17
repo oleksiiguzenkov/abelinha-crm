@@ -17,6 +17,7 @@ import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts,
 import { searchPhotos, searching, foundFor, cardAt, takePicture, takenPicture, unusable, dropKept, productHolder, shotQuery, productQuery, hold, type PhotoSearchDeps } from '../../domain/photoSearch.ts';
 import { findLidlCards, lidlAsks, takeCard, keepCard, settlePrice, putBack, sheEmptied, sameAsCard, withoutNet, type Taken, type Source } from '../../domain/lidlCards.ts';
 import { photoFindBody, photoPair, lidlCards, foundSays, SAYS, BACK, FORM } from '../views/photoFind.ts';
+import { pickerOptions, productSelect, newProductPanel, defaultUnit, UNIT_LABEL, type PickerOption } from '../views/productRows.ts';
 import { storePicker } from '../views/storePicker.ts';
 import { SerpApiImages } from '../../integrations/imageSearch.ts';
 import { packFromText } from '../../integrations/lidlShopping.ts';
@@ -31,7 +32,7 @@ import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '.
 import { sniff, IMAGE_OR_PDF, MIME, AUDIO } from '../security.ts';
 import { productPhoto, safeGet, MAX_WEB_IMAGE_BYTES } from '../../integrations/webShop.ts';
 import { fmtNeed } from '../views/orders.ts';
-import { eur, parseEur, num } from '../../lib/money.ts';
+import { eur, parseEur, parseQty, num } from '../../lib/money.ts';
 import { localDate, ukDayShort, isValidDate } from '../../lib/time.ts';
 import { log, errCode } from '../../lib/log.ts';
 import { heicToJpeg } from '../../lib/heic.ts';
@@ -40,19 +41,12 @@ import { readUpload } from '../upload.ts';
 const RECEIPT_MAX_BYTES = 31 * 1024 * 1024;
 /** Ingredient rows per recipe: a protective cap (builder's call), far above any real recipe. */
 export const MAX_ROWS = 200;
-export const UNIT_LABEL = { g: 'г', ml: 'мл', pcs: 'шт' } as const;
 interface IngRow { product: string; qty: string; raw: string; unit?: string; orig?: string }
 const EMPTY_ROW: IngRow = { product: '', qty: '', raw: '', unit: '', orig: '' };
 const isEmptyRow = (r: IngRow) => !r.product && !r.raw;
 /** Names come from auto-growing textareas: any line break or run of spaces becomes one space. */
 export const oneLine = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 const hasControl = (s: string) => /[\u0000-\u001f\u007f]/.test(s);
-/** «1 000,5» / «0,001» → number; anything else → null. */
-export function parseQty(s: string): number | null {
-  const t = s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
-}
-
 /** A product name is up to 200 characters (review F1); a stored longer name may be kept unchanged. */
 export const PRODUCT_NAME_MAX = 200;
 /** Characters as people count them: code points, so an emoji is one, not two UTF-16 units (review of run 20261212-220946, low 2). */
@@ -148,7 +142,7 @@ ${postButton(`/recipes/${id}/archive`, c.archived ? 'Повернути з ар�
     const links = typed.length || o.videos ? typed : videos.map(linkText);
     const vids = links.length ? links : [''];
     const videosErr = errors.find((e) => e.field === 'videos');
-    const opts = pickerOptions();
+    const opts = pickerOptions(db);
     const per = c.unit === 'kg' ? 'кг' : 'шт';
     const newErr = errors.some((e) => e.field.startsWith('new_'));
     const editForm = html`<form method="post" action="/recipes/${id}" class="card pad stack recipe-form">${errorSummary(errors)}
@@ -169,13 +163,7 @@ ${errors.find((e) => e.field === 'items') ? html`<span class="err" id="e-items">
 <ol class="ings" data-ings>${rows.map((r, i) => ingRow(r, i, opts, o.focusRow === i))}</ol>
 <template id="ing-tpl">${ingRow(EMPTY_ROW, '__I__', opts, false)}</template>
 <div class="hstack">${button(html`${icon('plus', 18)} Додати інгредієнт`, { name: 'op', value: 'addrow', sm: true, attrs: 'data-add-row formnovalidate' })}</div>
-<details class="newprod" id="f-new" ${newErr || o.openNew ? raw('open') : ''}><summary>Немає в списку? Новий продукт</summary>
-<div class="stack" data-newprod><div role="alert" class="err" data-newprod-err hidden></div>
-${field({ name: 'new_name', label: 'Назва нового продукту', value: b.new_name ?? '', errors, multiline: true, attrs: `maxlength="${HTML_MAX}"` })}
-${chipRadios({ name: 'new_unit', legend: 'Одиниця', options: [['g', 'грами'], ['ml', 'мілілітри'], ['pcs', 'штуки']], selected: ['g', 'ml', 'pcs'].includes(b.new_unit) ? b.new_unit : 'g', id: 'f-new_unit' })}
-<div class="grid2">${field({ name: 'new_pack', label: 'Упаковка', value: b.new_pack ?? '', inputmode: 'decimal', errors, optional: true, hint: 'г, мл або шт в одній упаковці' })}${field({ name: 'new_price', label: 'Ціна упаковки, €', value: b.new_price ?? '', inputmode: 'decimal', errors, optional: true })}</div>
-<p class="small muted">Магазин — Lidl. Фото з lidl.pt знайдеться саме за кілька хвилин.</p>
-${button('Створити продукт', { name: 'op', value: 'newproduct', sm: true, attrs: 'data-new-product formnovalidate' })}</div></details>
+${newProductPanel(b, errors, { open: newErr || !!o.openNew })}
 </fieldset>
 <div class="field"><label for="f-steps">Кроки (кожен з нового рядка)</label><textarea id="f-steps" name="steps" rows="5" maxlength="5000">${b.steps ?? steps.join('\n')}</textarea></div>
 <p class="sr-only" role="status" aria-live="polite" data-live></p>
@@ -184,13 +172,7 @@ ${button('Зберегти рецепт', { kind: 'primary', name: 'op', value: 
     return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + c.name, active: 'more', body: body2, toast: q(req).t, error: errors.length > 0 }), status);
   };
 
-  /** All products as picker options: name, unit, Portuguese receipt name and the local photo ride on data-attributes (app.js builds the combobox from them). */
-  const pickerOptions = () => listProducts(db).map((p) => ({ id: String(p.id), name: p.name, unit: p.base_unit, unitDefault: defaultUnit(p), pt: ptNameFor(db, p.id) ?? '', photo: localPhoto(p.photo_url) ?? '' }));
-  type Opt = ReturnType<typeof pickerOptions>[number];
-  /** The unit a recipe row offers first (owner 2026-12-13: grams by default, not pieces): a product whose «шт» was only
-   *  guessed (a receipt line with no unit) is offered in grams; piece goods and any unit the owner chose keep theirs. */
-  function defaultUnit(p: Product): 'g' | 'ml' | 'pcs' { return p.base_unit === 'pcs' && p.unit_guessed ? 'g' : p.base_unit; }
-  const ingRow = (r: IngRow, i: number | '__I__', opts: Opt[], focus: boolean) => {
+  const ingRow = (r: IngRow, i: number | '__I__', opts: PickerOption[], focus: boolean) => {
     const n = typeof i === 'number' ? String(i + 1) : '__N__';
     const chosen = opts.find((x) => x.id === r.product);
     // the unit of the chosen product, or the one picked on this row; a changed unit asks for the pack size next to it
@@ -204,7 +186,7 @@ ${button('Зберегти рецепт', { kind: 'primary', name: 'op', value: 
     // the unit the row was shown with: a save changes a product's unit only when the owner changed it on this row
     const orig = r.orig !== undefined && r.orig !== '' ? r.orig : chosen?.unit ?? '';
     return html`<li class="ing" data-ing><div class="ing-p">
-<label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label><select id="p-${i}" name="product" data-picker ${focus ? raw('autofocus') : ''}><option value="">— оберіть продукт —</option>${opts.map((x) => html`<option value="${x.id}" data-name="${x.name}" data-unit="${x.unit}" data-unit-default="${x.unitDefault}" data-pt="${x.pt}" data-photo="${x.photo}" ${x.id === r.product ? raw('selected') : ''}>${x.name} (${UNIT_LABEL[x.unit]})${x.pt ? ` · ${x.pt}` : ''}</option>`)}</select>
+<label class="sr-only" for="p-${i}" data-n="Продукт">Продукт ${n}</label>${productSelect({ id: `p-${i}`, name: 'product', opts, selected: r.product, focus })}
 ${r.raw ? html`<span class="small muted">З імпорту: «${r.raw}»</span>` : ''}<input type="hidden" name="raw" value="${r.raw}"></div>
 <div class="ing-q"><label class="sr-only" for="q-${i}" data-n="Кількість">Кількість ${n}</label><input id="q-${i}" name="qty" inputmode="decimal" value="${r.qty}" placeholder="к-сть" autocomplete="off">
 <label class="sr-only" for="u-${i}" data-n="Одиниця">Одиниця ${n}</label><select id="u-${i}" name="unit" class="ing-u" data-unit-out data-for="${chosen ? chosen.id : ''}">${(['g', 'ml', 'pcs'] as const).map((u) => html`<option value="${u}" ${unitNow === u ? raw('selected') : ''}>${UNIT_LABEL[u]}</option>`)}</select><input type="hidden" name="unit_orig" value="${orig}" data-unit-orig>
@@ -972,7 +954,7 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
   });
   const keptBanner = (kept: string | undefined) => {
     const names = (kept ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 50).map((id) => getProduct(db, id)?.name).filter(Boolean) as string[];
-    return names.length ? banner('warn', `Не видалено — є в рецептах: ${names.join(', ')}. Приберіть їх із рецептів або позначте «не купується».`) : '';
+    return names.length ? banner('warn', `Не видалено — є в рецептах або в активних замовленнях: ${names.join(', ')}. Спершу приберіть їх звідти.`) : '';
   };
   app.post('/prices/:id/delete', async (req, reply) => { deleteProductWithPhoto({ db, mediaDir: ctx.paths.mediaDir }, idParam(req)); return seeBack(reply, body(req).back, '/prices', 'deleted'); });
 
