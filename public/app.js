@@ -1045,7 +1045,11 @@
         if (qty) qty.focus();
       };
       inp.addEventListener('input', render);
-      lidlTrigger(inp, 'pick', (q) => { if (list.hidden) render(); lidlSearch(q); });
+      lidlTrigger(inp, 'pick', (q) => {
+        const o = opt();
+        if (document.activeElement !== inp || (o && o.value && o.dataset.name === inp.value)) return; // a product was picked during the pause: the list must not open again over the row
+        if (list.hidden) render(); lidlSearch(q);
+      });
       inp.addEventListener('click', () => { if (list.hidden) render(); });
       inp.addEventListener('keydown', (e) => {
         const items = () => $$('[role=option]', list);

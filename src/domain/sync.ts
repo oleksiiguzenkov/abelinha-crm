@@ -31,13 +31,14 @@ export function backfillCutoff(now: number): number {
 const MEDIA_WORD: Record<string, string> = { photo: '📷 Фото', voice: '🎤 Голосове', video: '🎬 Відео', document: '📎 Файл', sticker: 'Стікер' };
 
 export interface IngestOpts { now: number; backfill?: boolean; mediaDir?: string }
-export type IngestResult = 'inserted' | 'duplicate' | 'updated' | 'skipped_erased' | 'skipped_hidden' | 'skipped_old';
+export type IngestResult = 'inserted' | 'duplicate' | 'updated' | 'skipped_erased' | 'skipped_hidden' | 'skipped_unknown' | 'skipped_old';
 
 export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpts): IngestResult {
   if (o.backfill && m.sentAt < backfillCutoff(o.now)) return 'skipped_old';
   return db.transaction((): IngestResult => {
     let chat = db.prepare('SELECT * FROM chats WHERE channel = ? AND external_id = ?').get(channel, m.chatExternalId) as Chat | undefined;
     if (chat?.erased) return 'skipped_erased';
+    if (!chat && m.deleted) return 'skipped_unknown';
     const phone = canonicalPhone(m.phone ?? null);
     if (!chat) {
       // no name known yet: the number (or @handle) stands in, so a chat is never a blank «?»; the real name replaces it later
@@ -65,6 +66,7 @@ export function ingest(db: DB, channel: string, m: IncomingMessage, o: IngestOpt
       }
       return 'duplicate';
     }
+    if (m.deleted) return 'skipped_unknown'; // the deletion of a message never stored (it came while the chat was hidden) is not a new message
     if (chat.hidden) return 'skipped_hidden'; // owner 2026-12-17: nothing new is kept from a hidden chat, neither text nor files
     let mediaPath: string | null = null;
     // a new message belongs to no order until an order is created or a change / payment is confirmed (spec 2026-12-11 §2)

@@ -5,7 +5,7 @@ for (const [w, h] of [[390, 844], [1280, 860]] as const) {
   test(`a product outside the recipe belongs to one order, ${w}px`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     const product = `Вишня проба ${w}`;
-    const order = await orderWithCherry(page, { product, shot: String(w), client: `Mira ${w}` });
+    const order = await orderWithCherry(page, { product, shot: String(w), client: `Klient ${w}` });
     // shopping has it, the recipe does not
     await page.goto('/shopping');
     await expect(page.locator('main')).toContainText(product);

@@ -216,11 +216,13 @@ export async function startTelegram(base: LiveCtx, lib: () => Promise<any> = tel
     const kind0 = tgChatKind(chat, selfId);
     if (kind0 === 'skip') return null; // channels, bots, Telegram's service account, Saved Messages: never ingested
     const chatId = String(msg.chatId ?? msg.peerId?.userId ?? '');
-    if (!chatId || chatId === selfId || !keepsMessages(ctx.db, 'telegram', chatId)) return null;
+    if (!chatId || chatId === selfId) return null;
     const content = tgContent(msg);
     if (!content) return null;
     let media: IncomingMessage['media'] = null; const kind: IncomingMessage['mediaKind'] = content.kind;
-    if (kind === 'voice') { try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
+    // no files from a hidden or erased chat; ingest() drops its new messages and still applies an edit of one kept before
+    if (!keepsMessages(ctx.db, 'telegram', chatId)) { /* nothing to download */ }
+    else if (kind === 'voice') { try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'ogg' }; } catch { /* keep text */ } }
     else if (kind === 'photo') { try { const b = await client.downloadMedia(msg, {}); if (Buffer.isBuffer(b)) media = { data: b, ext: 'jpg' }; } catch { /* ignore */ } }
     return {
       chatExternalId: chatId, chatTitle: tgTitle(chat), isGroup: kind0 === 'group', externalId: String(msg.id), direction: msg.out ? 'out' : 'in',
@@ -294,11 +296,11 @@ export async function startWhatsApp(base: LiveCtx, lib: () => Promise<any> = () 
   const map = async (m: any, backfill: boolean): Promise<IncomingMessage | null> => {
     const jid: string = m.key?.remoteJid ?? '';
     const chatKind = waChatKind(jid);
-    if (chatKind === 'skip' || !keepsMessages(ctx.db, 'whatsapp', jid)) return null;
+    if (chatKind === 'skip') return null;
     const content = waContent(m.message);
     if (!content) return null;
     const text = content.text; const kind: IncomingMessage['mediaKind'] = content.kind; let media: IncomingMessage['media'] = null;
-    if (kind && !backfill) { try { media = { data: await downloadMediaMessage(m, 'buffer', {}), ext: kind === 'voice' ? 'ogg' : 'jpg' }; } catch { /* keep text */ } }
+    if (kind && !backfill && keepsMessages(ctx.db, 'whatsapp', jid)) { try { media = { data: await downloadMediaMessage(m, 'buffer', {}), ext: kind === 'voice' ? 'ogg' : 'jpg' }; } catch { /* keep text */ } }
     if (m.pushName && !m.key.fromMe && chatKind === 'private' && !titles.has(jid)) titles.set(jid, m.pushName);
     return {
       chatExternalId: jid, chatTitle: titles.get(jid) ?? '', isGroup: chatKind === 'group', externalId: String(m.key.id),

@@ -23,6 +23,9 @@ export async function orderWithCherry(page: Page, o: { product: string; shot?: s
   await rows.first().getByRole('combobox').fill(o.product);
   await rows.first().getByRole('option', { name: o.product }).first().click();
   await expect(rows.first().locator('[data-unit-out]')).toHaveText('г');
+  // the delayed Lidl search (1.2 s after typing) must not open the list again over a picked product
+  await page.waitForTimeout(1500);
+  await expect(rows.first().getByRole('listbox')).toBeHidden();
   await rows.first().locator('[data-qty]').fill('300');
   await expect(quote).toContainText(o.product);
   await expect(quote).toContainText('не за рецептом');
