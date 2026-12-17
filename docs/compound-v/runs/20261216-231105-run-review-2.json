@@ -1,0 +1,51 @@
+{
+  "snapshot": "b32f27113f6384eba6905c608dc7bf820c5a3bc3",
+  "summary": "F1-F7 no longer reproduce; each has a regression test and the unit suite passes. The owner's case, rejecting and re-reading, and confirming both cards in either order are correct. Three smaller problems next to the fixes remain, none of them blocker or high: extra cards or notifications if the model returns a known cake for an ordinary message, and a listed product losing its stored price when she returns to its own shop after tapping a Lidl card. The Playwright suites were not run, as instructed.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7"
+  ],
+  "findings": [
+    {
+      "id": "F8",
+      "severity": "medium",
+      "title": "After the order exists, an ordinary message gives one more card if the model returns the known cake again (depends on the model)",
+      "evidence": "src/domain/proposals.ts:305. Both cakes confirmed, then 'Дякую!', 'Чекаємо', 'Добре' arrive one by one. If the model answers with the same cake, weight and date and quotes the new message, each message gives a new 'maybe_existing' card and notification, also after the previous one was rejected (2 -> 5 cards, 2 -> 5 notifications). The same happens with a reworded quote, and after a rejected card. With the old quote, or without weight and date, nothing is added. The prompt tells the model not to return linked orders, so a wrong model answer is needed; I used the fake model, not the real one. The lead's 18 readings covered the owner's chat, not this case. Base 48b3672 adds nothing with the same answers.",
+      "reproduce": "cd /tmp/tmp.lW26JJNyed/tree && bash scripts/n22.sh node --import tsx .review-probes/r4.ts | grep 'each card rejected'; bash scripts/n22.sh node --import tsx .review-probes/r2.ts | grep ADDED",
+      "file": "src/domain/proposals.ts",
+      "line_start": 305,
+      "line_end": 305,
+      "confidence": 0.5,
+      "recommendation": "Run the real model on a chat with confirmed orders followed by 'Дякую, чекаємо'. If it returns entries, put a note on the order instead of a card when the entry equals the order in every field, has no flag and its quoted message names no cake, amount or date."
+    },
+    {
+      "id": "F9",
+      "severity": "low",
+      "title": "A waiting card sends 'ШІ доповнив картку' for every ordinary message, although nothing in it changed (depends on the model)",
+      "evidence": "src/domain/proposals.ts:200-202. One card confirmed, the other waiting; three messages 'Дякую!', 'Чекаємо', 'Добре', each quoted by the model for the waiting cake: cards stay 2, notifications go 2 -> 5. The condition is only that the quote is in a new message. The prompt tells the model not to mention an unchanged waiting cake, so this also needs a wrong answer. Base 48b3672 stays quiet for a single waiting card; it cannot hold two.",
+      "reproduce": "cd /tmp/tmp.lW26JJNyed/tree && bash scripts/n22.sh node --import tsx .review-probes/r4.ts | grep 'one accepted, one waiting'",
+      "file": "src/domain/proposals.ts",
+      "line_start": 200,
+      "line_end": 202,
+      "confidence": 0.5,
+      "recommendation": "Notify only when a field of the card (wishes, recipient, time, decor, date, amount or price) really changed."
+    },
+    {
+      "id": "F10",
+      "severity": "medium",
+      "title": "A listed product of another shop loses its own stored price when she taps a Lidl card and then goes back to that shop",
+      "evidence": "public/app.js:545-550; the server does the same in strayFound (src/web/routes/catalog.ts), read in code only. Run in a browser: product Continente 2,00 EUR, Lidl card tapped (form: 1,65, Lidl), shop set back to Continente: the price field becomes empty, and 'Зберегти' stores price null. The message says only that Lidl's price was removed; her 2,00 is gone. Before d6ec498 this path kept Lidl's 1,65 (F7), so the empty price is new. Base 48b3672 has no Lidl cards in this form, so it does not have this path.",
+      "reproduce": "cd /tmp/tmp.lW26JJNyed/tree && bash scripts/n22.sh node --import tsx .review-probes/r3.ts  # case 'existing Continente 2,00: card, back to Continente' -> saved Continente, null",
+      "file": "public/app.js",
+      "line_start": 545,
+      "line_end": 550,
+      "confidence": 0.95,
+      "recommendation": "When the chosen shop is the stored product's own shop, put its stored price and pack back instead of emptying the price, in the page and in strayFound."
+    }
+  ]
+}

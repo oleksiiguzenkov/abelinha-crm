@@ -1,0 +1,102 @@
+{
+  "snapshot": "d5166356ee79f34a057236370d21d833ca38cdac",
+  "summary": "No-ship yet. The owner's own case works: two correct cards, two orders, and the old glued cards are replaced. But in nearby situations a later or additional cake still gets no card, a right card is withdrawn, and an agreed price is lost or a prepayment is accepted as the price. The project's test suite passes; the Playwright suites were not run, as instructed.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no public create, lookup or login path is changed; every touched route needs the owner's session",
+    "4",
+    "5 skipped: no configuration or secret is changed",
+    "6 skipped: login and sessions are not changed",
+    "7 skipped: erasure not run; the new fields live inside the proposals row that the chat erasure deletes; no-store on the confirm page was checked",
+    "8",
+    "9 skipped: one owner account, no other users or roles; an unauthenticated and a cross-site confirm were refused (401, 403)"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "A new order is silently dropped after an earlier card of the same cake was rejected, when either one has no date",
+      "evidence": "src/domain/proposals.ts:191-192 with src/domain/agreementEntries.ts:111-114. repeats() treats a missing date as equal. Card 'Медовик, no date' rejected, then the client writes 'Хочу медовик 1.5 кг на 26.12' and the owner agrees: the reading returns a new_order for 26.12 and no card or notification appears (only proposal 1, rejected). The same happens with a rejected card for 19.12 and a new entry whose date is still null. Regression: the base commit ab90b35 opens a second card in both cases (run on an extracted copy, with the same inputs). The suppression has no time limit, so one undated rejection hides every later plain order of that cake in the chat unless the quote contains a word such as 'ещё'.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts rejected_undated_hides_later_order",
+      "file": "src/domain/proposals.ts",
+      "line_start": 191,
+      "line_end": 192,
+      "confidence": 0.95,
+      "recommendation": "For a rejected card, suppress only when the dates are strictly equal (both null counts as equal), and never when the entry's quote is in messages newer than the rejected card's anchor."
+    },
+    {
+      "id": "F2",
+      "severity": "high",
+      "title": "A second cake of the same kind and day after the first order gets no card unless the model sets separateFromLinked or copy",
+      "evidence": "src/domain/proposals.ts:238-247. Order 1 is Медовик 1.5 kg 19.12 'напис Анна'. The client then asks for the same cake with 'напис Марко' for Марко and the owner agrees. Entry: new_order, wishes 'напис Марко', recipient 'Марко', separateFromLinked false: hasDiff() sees no difference in weight, date or decor, so the entry goes to unplaced and nothing is shown. The prompt makes this answer likely: src/ai/openai.ts says separateFromLinked is true 'only if this is clearly another order (other cake or other date)', and that cakes with different wishes are separate entries with copy 1. Test same_cake_same_day_after_first_order only tries entries that carry the flag or copy 2. The silent path existed before this change, but it is one of the situations this release must cover.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts second_same_day_no_flag_other_inscription",
+      "file": "src/domain/proposals.ts",
+      "line_start": 238,
+      "line_end": 247,
+      "confidence": 0.85,
+      "recommendation": "Treat a new_order of the same cake and day as separate when its wishes, recipient, time or decor conflict with the order's accepted card, and change the prompt sentence so the flag is also true for one more cake of the same kind and day."
+    },
+    {
+      "id": "F3",
+      "severity": "high",
+      "title": "One more cake of the same kind and day is merged into the waiting card unless the quote has a word like 'ещё'",
+      "evidence": "src/domain/agreementEntries.ts:117-120 and 131. Red velvet is ordered, Медовик 19.12 waits. The client writes 'Мне нужен такой же медовик для сестры' and the owner agrees. The model answers exactly as the prompt asks for one more cake (kind new_order, separateFromLinked true, new quote), but detailsFit() is true and asksForMore() needs ещё/ще/другий/второй/another, so the entry only updates the waiting card. Result: one waiting card, no notification, the second cake is lost. The author's test uses this same sentence, but only with no waiting card.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts one_more_beside_waiting_without_word_more",
+      "file": "src/domain/agreementEntries.ts",
+      "line_start": 131,
+      "line_end": 131,
+      "confidence": 0.85,
+      "recommendation": "When a waiting card exists and a new_order has separateFromLinked true with a quote found in the current free messages that differs from the card's quote, insert a new card; do not depend on a word list."
+    },
+    {
+      "id": "F4",
+      "severity": "high",
+      "title": "A right card is withdrawn although some of its source messages have left the 30-message window",
+      "evidence": "src/domain/proposals.ts:258. If the card's quote message is still in the window, the other source messages are not checked. Four messages give two cards; 28 more messages push out the first two, the honey quote (third) is still visible; a reading that returns only the red velvet sets the Медовик card to 'dismissed', with no notification. Second case: the quote is '1.5 кг на 19.12 можно?' and the message that names the cake has left, so the model cannot return that cake: also dismissed. Test card_kept_when_messages_left_window covers only a quote message that left.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts window_quote_visible_context_gone; bash scripts/n22.sh node --import tsx .review-probes/p1.ts window_velvet_quote_visible",
+      "file": "src/domain/proposals.ts",
+      "line_start": 258,
+      "line_end": 259,
+      "confidence": 0.9,
+      "recommendation": "Withdraw only when every message in src.msgs is still in the window, whether or not the quote was found."
+    },
+    {
+      "id": "F5",
+      "severity": "high",
+      "title": "The agreed price disappears without a word when a later reading does not repeat it",
+      "evidence": "src/domain/agreementEntries.ts:159 (the o.whole branch). First reading: 45 €/kg, agreed. One more message arrives and the model returns the same cake with agreedPriceEur null: the card then has neither an agreed nor a doubtful price, the form has no price field, and the confirmed order stores 4000 instead of 4500 cents. The owner's 45€/кг message is still in the chat. The code keeps a clear price against a doubtful one, but not against a missing one.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts price_lost_on_second_reading",
+      "file": "src/domain/agreementEntries.ts",
+      "line_start": 159,
+      "line_end": 159,
+      "confidence": 0.9,
+      "recommendation": "In the whole branch keep the old price when the new entry has none, at least as priceCheck true, so the form asks her to check it."
+    },
+    {
+      "id": "F6",
+      "severity": "high",
+      "title": "A prepayment or a total is accepted as the clearly agreed price per kg in common wordings",
+      "evidence": "src/domain/agreementEntries.ts:32 and 46. NOT_A_PRICE looks only at the words before the amount. If the model returns that amount as agreedPriceEur, these owner messages mark it as clear (priceCheck false), so it is prefilled and used: 'Нужно 50€ предоплаты' -> 50, '45€/кг, 50€ предоплата' -> 50, '45€/кг и 50€ передоплати на MB Way' -> 50, 'Красный бархат 1,5 кг — 67,50€' -> 67.5, '45€/кг, за 1,5 кг выйдет 67,50€' -> 67.5. Row A33 says such amounts are never applied. The price is also not tied to its cake: 'Красный бархат 45€/кг, медовик 33€/кг' accepts 45 for Медовик. It needs a wrong answer from the model, which is what this guard is for; the form does show the number with a hint.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p1.ts price_texts",
+      "file": "src/domain/agreementEntries.ts",
+      "line_start": 46,
+      "line_end": 46,
+      "confidence": 0.8,
+      "recommendation": "Check the words after the amount too, and when a message has a per-kg price or a weight beside the amount, accept only per-unit amounts as clear; everything else becomes 'check the price'."
+    },
+    {
+      "id": "F7",
+      "severity": "medium",
+      "title": "Lidl's price is still saved under another shop when she picks the shop herself",
+      "evidence": "src/domain/lidlCards.ts:103: 'elsewhere' is true only when a price tag named the shop. Shop Continente picked, then the Lidl card tapped: the form gets 1,65 with the line 'Ціна з Lidl.' and saves Continente, 165 cents. Card tapped first and the shop changed to Continente afterwards: the same. In a browser, choosing Auchan while a tag without a shop or price is being read also leaves 1,65 under Auchan. No Lidl link is stored. This path is older than the change and row M2 names only the tag, so it is a gap in the fix and not a regression.",
+      "reproduce": "cd /tmp/tmp.nWuBfjom1j/tree && bash scripts/n22.sh node --import tsx .review-probes/p3.ts; bash scripts/n22.sh node --import tsx .review-probes/p4.ts",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 103,
+      "line_end": 105,
+      "confidence": 0.75,
+      "recommendation": "Use base.store !== '' && base.store !== 'Lidl' && hers('store') for 'elsewhere', and on save treat a card price beside another shop like strayPrice."
+    }
+  ]
+}
