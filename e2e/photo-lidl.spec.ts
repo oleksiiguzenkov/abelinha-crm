@@ -85,4 +85,20 @@ test('another shop after the Lidl search of a new product', async ({ page }) => 
   await tile.click(); const price = page.locator('#f-price'); await expect(price).not.toHaveValue(''); const was = await price.inputValue();
   await pickStore(page, 'Continente'); await expect(price).toHaveValue(''); await expect(page.locator('[data-lidl-find]')).toHaveText('Обрано магазин Continente, тому ціну з Lidl прибрано.'); await expect(page.locator('input[name=plus_id]')).toHaveValue('');
   await price.fill(was); await pickStore(page, 'Auchan'); await expect(price).toHaveValue(was);
+  // typed before the pick: her price and pack come back
+  await page.goto('/prices/new'); await page.locator('#f-price').fill('3,10'); await page.locator('#f-pack').fill('77'); await name.fill('кориця'); await name.press('Space'); await tile.click(); await expect(price).not.toHaveValue('3,10');
+  await pickStore(page, 'Continente'); await expect(price).toHaveValue('3,10'); await expect(page.locator('#f-pack')).toHaveValue('77'); await expect(page.locator('[data-lidl-find]')).toHaveText('Обрано магазин Continente, тому повернуто вашу ціну: 3,10 €.');
+});
+
+test('back to the own shop: its own price returns', async ({ page }) => {
+  await page.goto('/prices/new'); let f = form(page); await f.name.fill('Йогурт свого магазину'); await f.unit.selectOption('g'); await f.pack.fill('250'); await f.price.fill('2'); await pickStore(page, 'Continente'); await f.save.click(); await expect(page).toHaveURL(/t=added/); const id = new URL(page.url()).pathname.split('/').pop()!;
+  await reads(page, { nameUk: 'Йогурт свого магазину', namePt: 'Milbona Iogurte Grego Morango Natural', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' }); await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const shot = new URL(page.url()).searchParams.get('shot')!; await page.goto(`/prices/${id}?shot=${shot}`); f = form(page); const src = page.locator('[data-card-src]'); const card = async () => { await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await expect(f.store).toHaveValue('Lidl'); await expect(f.pack).toHaveValue('500'); };
+  await card(); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('2'); await expect(f.pack).toHaveValue('250'); await expect(src).toHaveText(/^Обрано магазин Continente, тому повернуто його ціну: 2 € за 250\sг\.$/);
+  // through another shop: nothing there, the own price at home
+  await card(); await f.store.selectOption('Auchan'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Auchan, тому ціну з Lidl прибрано.'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('2'); await expect(f.pack).toHaveValue('250');
+  // typed after the card, or emptied by her in another shop: it stays so
+  await card(); await f.price.fill('9'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('9');
+  await f.price.fill(''); await card(); await f.store.selectOption('Auchan'); await f.price.fill('3'); await f.price.fill(''); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('');
+  await card(); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('2'); await f.save.click(); await expect(page).toHaveURL(/t=saved/); await page.goto(`/prices/${id}`); await expect(form(page).price).toHaveValue('2'); await expect(form(page).pack).toHaveValue('250'); await expect(form(page).store).toHaveValue('Continente');
 });

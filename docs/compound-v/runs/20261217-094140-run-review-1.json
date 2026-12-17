@@ -1,0 +1,102 @@
+{
+  "snapshot": "d4a7f872e3d1ba513e631901a080897c7339ef7e",
+  "summary": "F10 itself is fixed: a Continente product gets its price and pack back, directly and through another shop, with and without JavaScript. The wider goal is not fully met: a product whose own shop is Lidl still loses its price through another shop (F1), and three sequences save a price beside a pack or shop it does not belong to (F2-F4). F1, F2, F3 and F7 already exist at b9eaf73; F5 is new. The unit suite showed no failures; the project's Playwright suites were not run, as instructed.",
+  "coverage": [
+    "0",
+    "1 skipped: the change has no number, limit or time rule",
+    "2",
+    "3 skipped: no public or rate-limited route is added",
+    "4",
+    "5 skipped: no configuration or secret changes",
+    "6 skipped: no session code changes",
+    "7 skipped: no personal data is stored or erased",
+    "8",
+    "9 skipped: one-user CRM, no roles or per-user objects"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A listed product whose own shop is Lidl still loses its price and pack when she taps a card, picks another shop and returns to Lidl",
+      "evidence": "Run in Chromium, and the same without JavaScript. Product Lidl 1,50 for 250 g: card -> 1,65/500 g; shop Auchan -> empty price, 500 g, lidl_gone=1; shop back to Lidl -> price still empty, 500 g, and the line still says 'Обрано магазин Auchan'. Save stores Lidl, price null, 500 g. The page returns early for the shop Lidl (strayShop in public/app.js), and backFrom refuses it with !isLidl(v.store) even when gone=1 and Lidl is the product's own shop. Pre-existing at b9eaf73 (same result there), but the plan's goal 'a tap on a Lidl card never costs her the price that stood there before it' is not met, and every acceptance row uses Continente.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # starts its own fake server on port 4077; case 'A JS own shop Lidl 1,50/250 via Auchan'; without JavaScript: p1.ts, case 'noJS own shop = Lidl'",
+      "file": "public/app.js",
+      "line_start": 546,
+      "line_end": 558,
+      "confidence": 0.97,
+      "recommendation": "When lidl_gone=1, the price is empty and the chosen shop is the product's own, restore its price, pack and unit for Lidl too, in strayShop (app.js) and backFrom. Add a test with a Lidl product."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Lidl search of a new product: after a second pick that has no price, the first product's Lidl price stays and is saved under another shop with the wrong pack",
+      "evidence": "Run in Chromium with the search answer mocked (A: 500 g, 1,65; B: 1 kg, priceCents null, which src/integrations/lidlShopping.ts:121 does produce). Pick A -> 1,65/500 g; 'Інший', pick B -> the price stays 1,65, the pack becomes 1000 g; shop Auchan -> 1,65 stays with no line; saved and stored as Auchan, 1,65, 1 000 g. pick() sets fromLidl='' but leaves A's price in the field, so the shop listener returns early. With 3,10 for 77 typed before the pick, her values do not return either (B5). Pre-existing at b9eaf73, in a function this change edits.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # starts its own fake server on port 4077; case 'F search: priced, Інший, priceless, Auchan, save'",
+      "file": "public/app.js",
+      "line_start": 1412,
+      "line_end": 1426,
+      "confidence": 0.95,
+      "recommendation": "In pick(), when the field still holds the previous pick's price and the new product has none, put the typed price and pack from 'stood' back (or empty the price) before applying the new pack."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "A card whose price equals the stored price replaces only the pack: another shop's product is saved with Lidl's pack beside its own price",
+      "evidence": "Product Continente 1,65 for 250 g, card 1,65 for 500 g. After the tap the form is Continente / 1,65 / 500 g, net={\"pack\":\"500\"}, and the line about the card's price is empty. Saved with no warning as Continente 1,65 for 500 g, which halves the unit price. takeCard changes the shop and records the price in net only when v.price !== base.price, so neither strayShop nor strayPrice sees it. Same with and without JavaScript. Needs an exact price match. Pre-existing at b9eaf73.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # starts its own fake server on port 4077; case 'B same price other pack; top text'",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 107,
+      "line_end": 108,
+      "confidence": 0.95,
+      "recommendation": "Treat the card's price as taken even when the number equals the stored one: put it in net and set the shop to Lidl when the pack changes."
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "title": "The own price returns beside a pack it is not for, while the line says it is for the stored pack",
+      "evidence": "Continente 2,00 for 250 g: card (500 g), pack changed to 300, shop back to Continente -> the form holds 2 and 300 g, the line says 'повернуто його ціну: 2 € за 250 г', and one press of save stores 2,00 for 300 g. The same with a pack of 500 typed before the card: stored 2,00 for 500 g under the same line. Plan row B4 and own_price_comes_back (case e) accept 'a pack she changed stays', but the price is put in by the app, so the pair is wrong and the message contradicts the form.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts  # starts its own fake server on port 4077; case 'JS pack edited after card, back to own' and 'JS pack typed 500 before card, back to own'",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 130,
+      "line_end": 130,
+      "confidence": 0.9,
+      "recommendation": "Return the own (or photo) price only when the pack and unit in the form are the ones it belongs to. Otherwise keep her pack, leave the price empty and say what the stored price was for."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "Regression: with another shop picked before the card, the line gives the pack as the reason instead of the shop",
+      "evidence": "Continente 2,00/250 g, shop Auchan, then card -> 'У Lidl ціна за 500 г, а в формі 250 г, тому ціну не вписано.' At b9eaf73 the same steps said 'Обрано магазин Auchan, тому ціну з Lidl прибрано.' The pack is now kept because of 'elsewhere', so !fits is tested first. Changing the pack to 500 as the line suggests cannot bring the price.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # starts its own fake server on port 4077; case 'C Auchan first, then card: the reason'",
+      "file": "src/domain/lidlCards.ts",
+      "line_start": 105,
+      "line_end": 105,
+      "confidence": 0.95,
+      "recommendation": "Test 'elsewhere' before '!fits' when working out 'left'."
+    },
+    {
+      "id": "F6",
+      "severity": "low",
+      "title": "After the own or photo price has returned, a further shop change leaves that price and a line naming the previous shop",
+      "evidence": "Card, Continente (2 returns), Auchan -> shop Auchan, price 2, line still 'Обрано магазин Continente, тому повернуто його ціну'. Saved as Auchan 2,00, while going to Auchan directly gives an empty price (B3: never the old shop's price). The same with a photo price: the line says Auchan while the shop is Continente. The price is visible, and a form with no card keeps it too.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts  # starts its own fake server on port 4077; case 'JS own back, then Auchan'",
+      "file": "public/app.js",
+      "line_start": 546,
+      "line_end": 558,
+      "confidence": 0.9,
+      "recommendation": "Clear or rewrite the card line on every shop change, and decide whether a price the app returned should leave with its shop."
+    },
+    {
+      "id": "F7",
+      "severity": "low",
+      "title": "First click on save does nothing after typing a new shop name under a Lidl price",
+      "evidence": "Card, 'Інший магазин…', name typed, one click on save with the field still focused: no POST is sent. The blur runs strayShop, and the button moves from y=571 to y=615. A second click saves. No wrong data is stored. Pre-existing at b9eaf73. That the layout shift swallows the click is an inference.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # starts its own fake server on port 4077; case 'D + name, then one click on save'",
+      "file": "public/app.js",
+      "line_start": 546,
+      "line_end": 558,
+      "confidence": 0.8,
+      "recommendation": "Keep the height of the card line reserved, or run the check on input rather than on blur."
+    }
+  ]
+}

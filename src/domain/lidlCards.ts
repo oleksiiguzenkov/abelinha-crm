@@ -96,12 +96,12 @@ export function takeCard(from: FormValues, net: Partial<FormValues>, read: Parti
   const keepPrice = hers('price') || photo('price');
   const v = { ...base }; const pk = packFromText(c.pack); const price = c.priceCents ? euros(c.priceCents) : '';
   const same = !!pk && base.unit === pk.unit && packOf(base.pack) === pk.qty;
-  // a listed product keeps its unit (recipes count in it), and its pack when the card brings no price for the other one
-  if (pk && !same && !hers('pack') && !hers('unit') && !(keepPrice && has('pack')) && !(stored && (stored.unit !== pk.unit || !price))) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
-  else if (pk && !has('pack') && (base.unit === pk.unit || !has('unit')) && !held.includes('pack')) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
-  const fits = !pk || (v.unit === pk.unit && packOf(v.pack) === pk.qty);
   // another shop, said by the tag or picked by her: Lidl's price is not that shop's
   const elsewhere = hers('store') && !isLidl(base.store);
+  // a listed product keeps its unit (recipes count in it), and its pack when the card brings no price for the other one
+  if (pk && !same && !hers('pack') && !hers('unit') && !(keepPrice && has('pack')) && !(stored && (stored.unit !== pk.unit || !price || elsewhere))) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
+  else if (pk && !has('pack') && (base.unit === pk.unit || !has('unit')) && !held.includes('pack')) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
+  const fits = !pk || (v.unit === pk.unit && packOf(v.pack) === pk.qty);
   const left: Taken['left'] = keepPrice ? (price && price !== base.price ? (photo('price') ? 'photo' : 'typed') : null) : !price ? 'none' : !fits ? 'pack' : elsewhere ? 'shop' : null;
   if (!keepPrice && price && fits && !elsewhere) v.price = price;
   if (!hers('store') && !(photo('store') && photo('price')) && (!stored || v.price !== base.price)) v.store = 'Lidl';
@@ -121,6 +121,15 @@ export function strayPrice(v: FormValues, net: Partial<FormValues>, c: LidlCandi
 }
 /** The card's price still stands in the form, but the shop beside it is not Lidl any more. A price she typed is not in `net`. */
 export const strayShop = (v: FormValues, net: Partial<FormValues>): boolean => !!net.price && v.price === net.price && !isLidl(v.store);
+/** Lidl's price may not stand under this shop: the form with what stood there before the card. The product's own shop again (`own` = its
+ *  stored values) → its price, pack and unit; any other shop → the photo's price with its pack, or no price. `gone` = the price was already
+ *  taken away for another shop, and the field is still empty. A pack she changed after the card stays. Null = nothing to put right. */
+export function backFrom(v: FormValues, net: Partial<FormValues>, read: Partial<FormValues>, own: FormValues | undefined, gone: boolean): { v: FormValues; net: Partial<FormValues> } | null {
+  const mine = strayShop(v, net); if (!mine && !(gone && own?.price && !v.price.trim() && !isLidl(v.store))) return null;
+  const to = own ?? read; const price = to.price ?? ''; const back = { ...v, price }; const { price: _lidl, ...kept } = net;
+  if (own || price) for (const k of ['unit', 'pack'] as const) if (to[k] && net[k] && v[k] === net[k]) { back[k] = to[k]!; delete kept[k]; }
+  return { v: back, net: kept };
+}
 /** May the saved product be linked to this Lidl product (its price is refreshed from there)? */
 export function sameAsCard(p: { store: string; unit: string | undefined; pack: number }, c: LidlCandidate): boolean {
   const pk = packFromText(c.pack); return p.store === 'Lidl' && (!pk || (pk.unit === p.unit && pk.qty === p.pack));

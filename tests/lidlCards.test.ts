@@ -192,6 +192,36 @@ test('lidl_price_gone_when_she_picks_another_shop', async () => { // review 3, F
   const l = await shot(); assert.deepEqual([(await take(l.w, { ...l.form, store: 'Lidl' })).form.price], ['1,65']);
 });
 
+test('own_price_comes_back', async () => { // review 2 of the merge, F10; every save here goes without the script
+  const of = (w: Web, id: number) => { const p = getProduct(w.db, id)!; return [p.store, p.price_cents, p.base_unit, p.pack_qty, p.lidl_plus_id]; };
+  const start = async (over: Record<string, string> = {}, stored: Record<string, unknown> = {}) => {
+    const { w, form } = await shot(); const id = createProduct(w.db, { name: 'Йогурт', base_unit: 'g', pack_qty: 250, store: 'Continente', price_cents: 200, price_date: '2026-12-01', ...stored } as Parameters<typeof createProduct>[1], NOW); const p = getProduct(w.db, id)!;
+    const t = await take(w, { ...form, name: 'Йогурт', unit: 'g', pack: '250', price: p.price_cents === null ? '' : '2', store: p.store, product: String(id), photo_was: '', ...over });
+    const save = async (o: Record<string, string>, from: Record<string, string> = t.form) => { const f = { ...from, ...o }; const r = await w.post(`/prices/${id}`, f); return { r, form: r.status === 409 ? { ...f, ...Object.fromEntries(['unit', 'pack', 'price', 'store', 'net', 'lidl', 'lidl_gone'].map((k) => [k, value(r.body, k)])) } as Record<string, string> : f }; };
+    return { w, id, t, save };
+  };
+  const amount = (f: Record<string, string>) => [f.unit, f.pack, f.price];
+  const a = await start(); assert.deepEqual(amount(a.t.form), ['g', '500', '1,65']); assert.equal(a.t.form.store, 'Lidl');
+  const back = await a.save({ store: 'Continente' }); assert.equal(back.r.status, 409); assert.deepEqual(amount(back.form), ['g', '250', '2']); assert.ok(back.r.body.replace(/\u00a0/g, ' ').includes('Обрано магазин Continente, тому повернуто його ціну: 2 € за 250 г.'));
+  assert.equal((await a.save({}, back.form)).r.status, 303); assert.deepEqual(of(a.w, a.id), ['Continente', 200, 'g', 250, null]);
+  // another shop first: no price there; then the own shop again
+  const b = await start(); const there = await b.save({ store: 'Auchan' }); assert.equal(there.r.status, 409); assert.equal(there.form.price, ''); assert.match(there.r.body, /Обрано магазин Auchan, тому ціну з Lidl прибрано/);
+  const home = await b.save({ store: 'Continente' }, there.form); assert.equal(home.r.status, 409); assert.deepEqual(amount(home.form), ['g', '250', '2']);
+  assert.equal((await b.save({ price: '' }, home.form)).r.status, 303, 'emptied by her after that: saved as she left it'); assert.equal(getProduct(b.w.db, b.id)!.price_cents, null);
+  const c = await start(); const other = await c.save({ store: 'Auchan' }); assert.equal((await c.save({}, other.form)).r.status, 303); assert.deepEqual(of(c.w, c.id).slice(0, 2), ['Auchan', null], 'never the price of Lidl or of the old shop');
+  // what she typed after the card stays
+  const d = await start(); assert.equal((await d.save({ store: 'Continente', price: '9' })).r.status, 303); assert.deepEqual(of(d.w, d.id).slice(0, 2), ['Continente', 900]);
+  const e = await start(); assert.deepEqual(amount((await e.save({ store: 'Continente', pack: '300' })).form), ['g', '300', '2']);
+  // the own shop typed in another spelling; a product without a price gets its pack back
+  const g = await start(); assert.deepEqual(amount((await g.save({ store: '+', store_new: 'CONTINENTE Online' })).form), ['g', '250', '2']);
+  const n = await start({}, { price_cents: null, price_date: null }); const none = await n.save({ store: 'Continente' }); assert.deepEqual(amount(none.form), ['g', '250', '']); assert.match(none.r.body, /тому ціну з Lidl прибрано/); assert.equal((await n.save({}, none.form)).r.status, 303);
+  // another shop picked before the card: the card changes neither the price nor its pack
+  const s = await start({ store: 'Auchan' }); assert.deepEqual([...amount(s.t.form), s.t.form.store], ['g', '250', '2', 'Auchan']);
+  // a new product: the price from her photo, with its pack
+  const v = await shot({ ...YOGURT, unit: 'g', packQty: 450, packPriceEur: 1.8, store: 'Continente' }); const x = await take(v.w, { ...v.form, unit: 'g', pack: '450', price: '', store: 'Continente' }); assert.deepEqual(amount(x.form), ['g', '500', '1,65']);
+  const r = await v.w.post('/prices', { ...x.form, store: 'Auchan' }); assert.equal(r.status, 409); assert.deepEqual(values(r.body).slice(1), ['g', '450', '1,80', 'Auchan']); assert.match(r.body, /тому повернуто ціну з фото: 1,80 €/); assert.equal(listProducts(v.w.db).length, 0);
+});
+
 test('lidl_silent_failures', async () => {
   const quiet = async (w: Web, url: string) => { const h = (await w.get(url)).body; assert.deepEqual(keys(h), []); assert.doesNotMatch(h, /Схоже в Lidl/); };
   const off = await web(); off.ai.photos.push(YOGURT); const s = await shoot(off, await plainJpeg()); const h = (await off.get(s.url)).body; assert.doesNotMatch(h, /data-look/); await quiet(off, s.url); assert.equal(off.lidlPlus.requests.length, 0);
