@@ -15,7 +15,7 @@ import { isLidlPlusHost, sniffImage, type LidlCandidate } from '../../integratio
 import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, storeOwnPhoto, preparePhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES, type PreparedPhoto } from '../../domain/productPhotos.ts';
 import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts, keepShot, loadShot, typedIn, noteRead, netOf, shotBytes, dropShot, shotProduct, markShotSaved, waitingDir, SHOT, WAITING, FORM_FIELDS, type Reading, type Filled, type FormValues, type Shot } from '../../domain/photoProduct.ts';
 import { searchPhotos, searching, foundFor, cardAt, takePicture, takenPicture, unusable, dropKept, productHolder, shotQuery, productQuery, hold, type PhotoSearchDeps } from '../../domain/photoSearch.ts';
-import { findLidlCards, lidlAsks, takeCard, keepCard, settlePrice, putBack, sameAsCard, withoutNet, type Taken, type Source } from '../../domain/lidlCards.ts';
+import { findLidlCards, lidlAsks, takeCard, keepCard, settlePrice, putBack, sheEmptied, sameAsCard, withoutNet, type Taken, type Source } from '../../domain/lidlCards.ts';
 import { photoFindBody, photoPair, lidlCards, foundSays, SAYS, BACK, FORM } from '../views/photoFind.ts';
 import { storePicker } from '../views/storePicker.ts';
 import { SerpApiImages } from '../../integrations/imageSearch.ts';
@@ -412,7 +412,7 @@ ${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'p
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack" id="pform">${shot || find ? raw(ENTER_SAVES) : ''}${errorSummary(errors)}
 ${shot ? html`<div class="find" data-lidl-cards ${notes && !notes.lidl && lidlAsks(notes.reading) && secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? raw('data-look') : ''}>${lidl}</div>${find}` : ''}
 ${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p || shot ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p || shot ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
-${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}"><input type="hidden" name="lidl_gone" value="${/^(own|photo|1:.{0,200})$/.test(v.lidl_gone ?? '') ? v.lidl_gone : ''}">`
+${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}"><input type="hidden" name="lidl_gone" value="${/^(own|photo|tag|1(:.{0,200})?)$/.test(v.lidl_gone ?? '') ? v.lidl_gone : ''}"><input type="hidden" name="lidl_off" value="${offOf(v)}">`
       : p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
 <div class="webfind" data-web-find hidden><p class="small muted">Немає в Lidl? Надиктуйте або напишіть, що шукати (марка, вага), — знайду в португальських інтернет-магазинах і заповню форму.</p>
 <div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
@@ -421,7 +421,7 @@ ${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<i
 ${field({ name: 'pack', label: `Упаковка${p ? `, ${UNIT_LABEL[p.base_unit]}` : ''}`, value: v.pack ?? (p ? num(p.pack_qty, p.pack_qty % 1 ? 2 : 0) : ''), inputmode: 'decimal', errors })}
 ${field({ name: 'price', label: 'Ціна упаковки, €', value: v.price ?? (p?.price_cents != null ? num(p.price_cents / 100) : ''), inputmode: 'decimal', errors, optional: true })}
 ${storePicker(db, { value: store, errors })}</div>${shot || find ? html`<input type="hidden" name="photo_pick" value="${took ? v.photo_pick : ''}">${p ? html`<input type="hidden" name="photo_was" value="${v.photo_was ?? localPhoto(p.photo_url) ?? ''}">` : ''}` : ''}
-${shot ? html`<p class="small card-src" role="status" data-card-src data-back="${JSON.stringify(sourcesOf(p, notes, v.lidl, v.store ?? ''))}">${note.card ?? (v.price && v.price === netOf(v).price ? CARD_PRICE : '')}</p>` : ''}
+${shot ? html`<p class="small card-src" role="status" data-card-src data-back="${JSON.stringify(sourcesOf(p, notes, v.lidl, v.store ?? '', offOf(v)))}">${note.card ?? (v.price && v.price === netOf(v).price ? CARD_PRICE : '')}</p>` : ''}
 ${shot && p && p.photo_source !== 'own' ? html`<label class="hstack shot-own"><input type="checkbox" name="shot_photo" value="1" ${v.shot_photo === '1' ? raw('checked') : ''}><span>Зробити цей знімок фотографією продукту</span></label>` : ''}
 ${tag ? photoShot({ id: 'tag', kind: 'tag', action: '/prices/tag', name: 'tag', camera: 'Сфотографувати цінник', busy: 'Читаю цінник…', errors }) : ''}
 ${button('Зберегти', { kind: 'primary' })}${tag || !p ? html`<noscript>${tag ? button('Прочитати цінник', { formaction: '/prices/tag', attrs: 'formenctype="multipart/form-data"' }) : html`<label class="field">Фото товару<input type="file" name="photo" accept="image/*" capture="environment"></label>`}${p ? '' : button(tag ? 'Це фото товару' : 'Надіслати фото товару', { formaction: '/prices/shot', attrs: 'formenctype="multipart/form-data"' })}</noscript>` : ''}</form>
@@ -618,24 +618,40 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
       : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.left === 'shop' ? shopGone(t.v.store, onTag) : t.net.price ? CARD_PRICE : '';
   };
   const ownShop = (p: Product | null, store: string) => !!p && (store === p.store || storeFor(db, store) === storeFor(db, p.store));
-  /** Every price the form may take, the surest for its shop first (settlePrice): the product's own, the tapped card's, the photo's. */
-  const sourcesOf = (p: Product | null, s: Shot | null, at: string | undefined, store: string): Source[] => {
+  /** Every price the form may take, the surest for its shop first (settlePrice): the last tag's, the product's own, the tapped card's, the photo's.
+   *  `off` = the ones she emptied herself before a card or a tag: they do not come back. */
+  const sourcesOf = (p: Product | null, s: Shot | null, at: string | undefined, store: string, off = ''): Source[] => {
     const part = (v: Partial<FormValues>) => ({ unit: v.unit ?? '', pack: v.pack ?? '', price: v.price ?? '' }); const low = (xs: string[]) => [...new Set(xs.map((x) => x.trim().toLowerCase()))];
-    const not = (what: string, v: { price: string; unit: string; pack: string }) => `${what} ${v.price} € лише за ${packSaid(v as FormValues)}, тому ціну не вписано.`;
-    const was = p && storedValues(p); const c = lidlAt(s, at); const pk = packFromText(c?.pack); const out: Source[] = [];
-    if (p && was) out.push({ kind: 'own', ...part(was), shops: !p.store.trim() ? null : low([p.store, storeFor(db, p.store), ...(ownShop(p, store) ? [store] : [])]), say: `тому повернуто його ціну: ${was.price} € за ${packSaid(was)}.`, other: not('його ціна', was) });
+    const not = (what: string, v: { price: string; unit: string; pack: string }) => `${what} ${v.price} € лише за ${packSaid(v as FormValues)}, тому ціну не вписано.`; const on = (k: string) => !off.split(' ').includes(k);
+    const was = p && storedValues(p); const c = lidlAt(s, at); const pk = packFromText(c?.pack); const out: Source[] = []; const shops = (x: string | undefined) => x ? low([x, storeFor(db, x)]) : null;
+    if (s?.tag && on('tag')) { const v = part(s.tag); out.push({ kind: 'tag', ...v, shops: shops(s.tag.store), say: `тому повернуто ціну з цінника: ${v.price} €.`, other: v.pack ? not('ціна з цінника', v) : '' }); }
+    if (p && was) out.push({ kind: 'own', ...part(was), price: on('own') ? was.price : '', shops: !p.store.trim() ? null : low([p.store, storeFor(db, p.store), ...(ownShop(p, store) ? [store] : [])]), say: `тому повернуто його ціну: ${was.price} € за ${packSaid(was)}.`, other: not('його ціна', was) });
     // a listed product keeps its unit: recipes count in it
     if (c?.priceCents && !(was && pk && pk.unit !== was.unit)) { const v = { unit: pk?.unit ?? '', pack: pk ? num(pk.qty, pk.qty % 1 ? 2 : 0) : '', price: (c.priceCents / 100).toFixed(2).replace('.', ',') }; out.push({ kind: 'card', shops: ['lidl'], ...v, say: '', other: pk ? not('ціна там', v) : '' }); }
-    const r = s?.read; if (r?.price && !(was && r.unit && r.unit !== was.unit)) { const v = part(r); out.push({ kind: 'photo', ...v, shops: r.store ? low([r.store, storeFor(db, r.store)]) : null, say: `тому повернуто ціну з фото: ${v.price} €.`, other: r.pack ? not('ціна з фото', v) : '' }); }
+    // a tag's price is noted among the photo's values too: it is one source, not two
+    const r = s?.tag ? null : s?.read; if (r?.price && on('photo') && !(was && r.unit && r.unit !== was.unit)) { const v = { ...part(r), unit: r.unit || was?.unit || '' }; out.push({ kind: 'photo', ...v, shops: shops(r.store), say: `тому повернуто ціну з фото: ${v.price} €.`, other: r.pack ? not('ціна з фото', v) : '' }); }
     return out;
   };
-  /** A card just tapped, or kept after a tag: no price of another shop or pack is left beside the values. */
-  const settled = (t: Taken, b: Record<string, string>, p: Product | null, s: Shot, at: string, onTag = false) => {
-    const before = putBack(formValues(b), netOf(b), !!p, b.lidl_gone ?? '');
-    if (!t.v.store.trim()) return { t, gone: t.net.price ? '' : before, src: cardSrc(t, lidlAt(s, at)!, onTag) }; // she emptied the shop: nothing to go by until she picks one
-    const r = settlePrice(t.v, t.net, before, sourcesOf(p, s, at, t.v.store));
-    const moved = FORM_FIELDS.some((k) => r.v[k] !== t.v[k]); const src = moved ? r.line : cardSrc(t, lidlAt(s, at)!, onTag);
-    return { t: { ...t, v: r.v, net: r.net }, gone: r.gone, src: onTag ? src.replace('Обрано магазин', 'На ціннику магазин') : src };
+  const offOf = (b: Record<string, string>) => /^(own|photo|tag)( (own|photo|tag)){0,2}$/.test(b.lidl_off ?? '') ? b.lidl_off : '';
+  /** Before a card or a tag fills the price in: the known prices she has emptied. */
+  const emptied = (b: Record<string, string>, p: Product | null, s: Shot): string => {
+    const off = offOf(b); if (!sheEmptied(formValues(b), b.lidl_gone ?? '')) return off;
+    return [...new Set([...off.split(' '), ...sourcesOf(p, s, undefined, b.store ?? '', off).filter((x) => x.price).map((x) => x.kind)])].filter(Boolean).join(' ');
+  };
+  /** The stored and the photographed values, without a price she emptied. */
+  const known = (p: Product | null, s: Shot, off: string) => {
+    const gone = off.split(' '); const was = p ? storedValues(p) : undefined; const read = { ...s.read }; if (gone.includes('tag') || (gone.includes('photo') && !s.tag)) delete read.price;
+    return { was: was && (gone.includes('own') ? { ...was, price: '' } : was), read };
+  };
+  /** Who gave a price that stands in the form without a card. */
+  const giver = (p: Product | null, s: Shot, price: string) => s.tag?.price === price ? 'tag' : p ? 'own' : 'photo';
+  interface Put { t: Taken; gone: string; off: string; src: string }
+  /** A card just tapped: no price of another shop or pack is left beside the values. */
+  const settled = (t: Taken, b: Record<string, string>, p: Product | null, s: Shot, at: string, off: string, onTag: boolean): Put => {
+    const before = putBack(formValues(b), netOf(b), t.v.price, giver(p, s, t.v.price), b.lidl_gone ?? '');
+    if (!t.v.store.trim()) return { t, gone: t.net.price ? '' : before, off, src: cardSrc(t, lidlAt(s, at)!, onTag) }; // she emptied the shop: nothing to go by until she picks one
+    const r = settlePrice(t.v, t.net, before, sourcesOf(p, s, at, t.v.store, off));
+    return { t: { ...t, v: r.v, net: r.net }, gone: r.gone, off, src: FORM_FIELDS.some((k) => r.v[k] !== t.v[k]) ? r.line : cardSrc(t, lidlAt(s, at)!, onTag) };
   };
   // The free Lidl lookup, asked by the page itself; the form never waits for it.
   app.post('/prices/shot/lidl', async (req, reply) => {
@@ -663,20 +679,21 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   /** A tap on a card (its place, never an address), or «Повернути моє фото». */
   app.post('/prices/photo/take', async (req, reply) => {
     const b = posted(req); const json = wantsJson(req); const f = formOf(b); if (!f) return gone(reply, json, b);
-    const answer = (state: 'ok' | 'bad' | 'stale', say: string, over: Record<string, string> = {}, card?: { t: Taken; src: string; gone: string }) => {
+    const answer = (state: 'ok' | 'bad' | 'stale', say: string, over: Record<string, string> = {}, card?: Put) => {
       const v: Record<string, string> = { ...b, ...over };
       const top = card && cardSay(f.p, card.t.v);
       if (!json) return productForm(reply, f.p, [], state === 'stale' ? 409 : 200, v, undefined, top, { find: say, card: card?.src });
       return reply.code(state === 'stale' ? 409 : 200).send({ state, say, pick: v.photo_pick ?? '', on: pictureIn(f.p, f.shot, v)?.key ?? '', pics: String(pairOf(f.p, f.shot, v)),
-        ...(card ? { card: { v: card.t.v, net: v.net, lidl: v.lidl, gone: card.gone, back: sourcesOf(f.p, f.s, v.lidl, v.store), src: card.src, say: String(sayText(top!)) } } : {}) });
+        ...(card ? { card: { v: card.t.v, net: v.net, lidl: v.lidl, gone: card.gone, off: card.off, back: sourcesOf(f.p, f.s, v.lidl, v.store, card.off), src: card.src, say: String(sayText(top!)) } } : {}) });
     };
     if (b.take === 'mine') return answer('ok', '', { photo_pick: '' });
     const card = cardAt(searchDeps(), f.of, b.take ?? ''); if (!card) return answer('stale', SAYS.stale);
     const name = await takePicture(searchDeps(), f.of, card); const pick: Record<string, string> = name ? { photo_pick: name } : {};
     if (!card.lidl) return name ? answer('ok', 'Нове фото стоїть у формі. Натисніть «Зберегти».', pick) : answer('bad', SAYS.bad);
     const at = card.key.slice(1); const c = lidlAt(f.s, at)!;
-    const r = settled(takeCard(formValues(b), netOf(b), f.s!.read, c, f.p ? storedValues(f.p) : undefined), b, f.p, f.s!, at);
-    return answer('ok', name ? '' : 'Фото товару не завантажилося, решту вписано.', { ...pick, ...r.t.v, net: JSON.stringify(r.t.net), lidl: at, lidl_gone: r.gone }, r);
+    const off = emptied(b, f.p, f.s!); const is = known(f.p, f.s!, off); const onTag = !!b.store && b.store === f.s!.tagStore; // the tag named this shop: a card does not change it
+    const r = settled(takeCard(formValues(b), netOf(b), is.read, c, is.was, onTag ? ['store'] : []), b, f.p, f.s!, at, off, onTag);
+    return answer('ok', name ? '' : 'Фото товару не завантажилося, решту вписано.', { ...pick, ...r.t.v, net: JSON.stringify(r.t.net), lidl: at, lidl_gone: r.gone, lidl_off: r.off }, r);
   });
   /** A small picture of a found card, through our server: the shop's or search service's address never reaches the browser. */
   app.get('/prices/photo/small/:of/:key', { exposeHeadRoute: false }, async (req, reply) => {
@@ -691,7 +708,8 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
    *  and with the one that stood there before the card. */
   const strayFound = (reply: Rep, b: Record<string, string>) => {
     const f = formOf(b); const v = formValues(b); const { price, ...net } = netOf(b);
-    const r = f?.s ? settlePrice(v, { ...net, ...(price ? { price } : {}) }, b.lidl_gone ?? '', sourcesOf(f.p, f.s, b.lidl, v.store)) : null;
+    if (b.store_other === '1') v.store = storeFor(db, v.store); // the page knows a typed shop only as typed: «Lidl Setúbal» is looked at again as Lidl
+    const r = f?.s ? settlePrice(v, { ...net, ...(price ? { price } : {}) }, b.lidl_gone ?? '', sourcesOf(f.p, f.s, b.lidl, v.store, offOf(b))) : null;
     if (f && r && FORM_FIELDS.some((k) => r.v[k] !== v[k])) {
       const line = `${r.line} ${r.v.price ? 'Перевірте й натисніть «Зберегти».' : 'Впишіть ціну цього магазину або збережіть без ціни.'}`;
       return productForm(reply, f.p, [], 409, { ...b, ...r.v, net: JSON.stringify(r.net), lidl_gone: r.gone }, undefined, { head: r.line.includes(' лише за ') ? 'Ще не збережено: ціна була за іншу упаковку' : v.price && v.price !== price ? 'Ще не збережено: ціна була з іншого магазину' : 'Ще не збережено: ціна була з Lidl', lines: [line] });
@@ -748,29 +766,56 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     if ('error' in up) return refuse(up.error, photoError(up.error));
     let photo: PreparedPhoto;
     try { photo = await preparePhoto(up.buf); } catch (e) { const f = fieldErrors(e, 'tag'); return refuse(f.status, f.errors[0].message); }
-    let r = await readPhoto(photo, 'tag', [b.name, b.web_pt, b.pack && b.unit ? `${b.pack} ${b.unit}` : ''].filter(Boolean).join(', '));
-    const was = p ? storedValues(p) : undefined;
+    let r = await readPhoto(photo, 'tag', [b.name, b.web_pt, b.pack && b.unit ? `${b.pack} ${b.unit}` : ''].filter(Boolean).join(', ')); const shown = r;
+    const s0 = loadShot(ctx.paths.mediaDir, b.web_pick); const posted = formValues(b); const net = netOf(b); const c = lidlAt(s0, b.lidl); const off0 = s0 ? emptied(b, p, s0) : '';
+    const is = s0 ? known(p, s0, off0) : { was: p ? storedValues(p) : undefined, read: {} as Partial<FormValues> }; const was = is.was;
+    const dark = r.status === 'failed' || (r.priceCents === null && !r.store && (r.pack === null || !!p));
     // what a Lidl card filled gives way to the tag; what the tag does not say comes back from the same card below
-    const net = netOf(b); const from = withoutNet(formValues(b), net, loadShot(ctx.paths.mediaDir, b.web_pick)?.read ?? {}, was);
+    const from = dark ? { ...posted } : withoutNet(posted, net, is.read, was); const before = { ...from };
+    // the photo or an earlier tag said it, not she
+    if (!dark && s0) { if (r.store && from.store === is.read.store) from.store = ''; if (r.priceCents !== null && from.price === is.read.price) from.price = ''; }
+    // her shop is another one than the tag's: that price, pack and shop are not for this form
+    const shopOf = (x: string) => storeFor(db, x).toLowerCase(); const away = !dark && !!r.store && !!from.store.trim() && from.store !== was?.store && shopOf(from.store) !== shopOf(r.store);
+    const seen = r.priceCents; if (away || dark) r = { ...r, priceCents: null, pack: null, unit: null, store: '' };
     if (r.pack === null && net.pack) r = { ...r, unit: null };
     const f = fillForm(from, r, was);
-    const own = !!from.price.trim() && from.price.trim() !== (was?.price ?? '');
+    const hers = (dark ? withoutNet(posted, net, is.read, was) : from).price.trim(); const own = !!hers && hers !== (was?.price ?? ''); // the card's price is not hers
     const priced = !own && !f.otherPack && r.priceCents !== null;
-    noteRead(ctx.paths.mediaDir, b.web_pick, f, priced ? { price: f.v.price } : {}); // also a price equal to the stored one: the tag said it
+    if (!priced && !f.v.price.trim()) f.v.price = before.price; if (!f.v.store.trim()) f.v.store = before.store;
+    // only the shop is readable, and the product is listed: the shop is the tag's, its price is settled below
+    if (p && r.store && seen === null && !away && from.store !== r.store && (!from.store.trim() || from.store === was?.store)) { f.v.store = r.store; if (!f.filled.includes('store')) f.filled.push('store'); }
+    const onTag = !!r.store && f.v.store === r.store;
+    noteRead(ctx.paths.mediaDir, b.web_pick, f, priced ? { price: f.v.price } : {}, // also a price equal to the stored one: the tag said it
+      priced ? { price: f.v.price, unit: f.v.unit, pack: r.pack === null ? '' : f.v.pack, store: onTag ? r.store : '' } : undefined, onTag ? r.store : undefined);
     const lines = priceLines(r, f, packSaid(from));
+    if (away && seen !== null) lines.push(`На ціннику магазин ${shown.store}, а в формі ${posted.store}, тому ціну ${eur(seen)} не вписано.`);
     const head = own ? 'Ціну ви вже вписали, її не змінено.' : priced ? `Ціна ${eur(r.priceCents!)}. Перевірте й натисніть «Зберегти».`
       : r.status === 'failed' ? 'Не вдалося прочитати цінник. Сфотографуйте ще раз або впишіть ціну самі.'
       : lines.length ? '' : 'Ціну на знімку не видно. Сфотографуйте цінник ближче або впишіть ціну самі.';
-    if (priced && p && f.filled.includes('pack')) lines.push(`Упаковка: було ${packSaid(was!)}, стане ${packSaid(f.v)}.`);
+    if (priced && p && f.filled.includes('pack')) lines.push(`Упаковка: було ${packSaid(storedValues(p))}, стане ${packSaid(f.v)}.`);
     if (priced && p && f.filled.includes('store')) lines.push(`Магазин: був ${was!.store}, стане ${f.v.store}.`);
     const pt = !p && !b.web_pt?.trim() ? r.namePt : '';
-    const s = loadShot(ctx.paths.mediaDir, b.web_pick); const c = lidlAt(s, b.lidl);
-    // a shop that an earlier tag already said is said again now
-    const onTag = !!r.store && f.v.store === r.store; const held = onTag ? [...f.filled, 'store' as const] : f.filled;
-    const k = c && s ? settled(keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, held)), b, p, s, b.lidl, onTag) : null; const t = k?.t; const v = t?.v ?? f.v;
+    const s = loadShot(ctx.paths.mediaDir, b.web_pick); const k = s ? tagPut(s) : null; const v = k?.t.v ?? f.v;
     if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) },
-      ...(k ? { card: { v, net: JSON.stringify(k.t.net), lidl: b.lidl, gone: k.gone, back: sourcesOf(p, s, b.lidl, v.store), src: k.src, say: String(sayText(cardSay(p, v))) } } : {}) });
-    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), lidl_gone: k?.gone ?? '', ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: k?.src });
+      ...(k ? { card: { v, net: JSON.stringify(k.t.net), lidl: b.lidl ?? '', gone: k.gone, off: k.off, back: sourcesOf(p, s, b.lidl, v.store, k.off), src: k.src, say: c ? String(sayText(cardSay(p, v))) : '', same: dark } } : {}) });
+    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(k?.t.net ?? {}), lidl_gone: k?.gone ?? '', lidl_off: k?.off ?? '', ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: k?.src });
+    /** The tag's answer through the one rule (settlePrice): the tag is one more source, an unreadable one leaves everything as it was. */
+    function tagPut(s: Shot): Put {
+      const off = priced ? off0.split(' ').filter((x) => x !== 'tag').join(' ') : dark ? offOf(b) : off0; let t: Taken = { v: f.v, net: {}, left: null };
+      if (dark) t = { v: f.v, net, left: null };
+      else if (c) {
+        const held: (keyof FormValues)[] = [...f.filled, ...(priced ? ['price' as const, ...(r.pack === null ? [] : ['pack' as const])] : []), ...(onTag ? ['store' as const] : [])];
+        t = keepCard(posted, net, f.v, takeCard(f.v, {}, is.read, c, was, held)); if (priced) { const { price: _card, ...rest } = t.net; t = { ...t, v: { ...t.v, price: f.v.price }, net: rest }; }
+      }
+      // the shop changed under a stored or photographed price: the tag did that, not she
+      const moved = !dark && !!t.v.price.trim() && t.v.price === posted.price && !t.net.price && t.v.store !== posted.store && (t.v.price === was?.price || t.v.price === is.read.price);
+      const gone = priced ? 'tag' : dark ? b.lidl_gone ?? '' : moved && !b.lidl_gone ? giver(p, s, t.v.price) : putBack(posted, net, t.v.price, giver(p, s, t.v.price), b.lidl_gone ?? '');
+      if (!t.v.store.trim()) return { t, gone: t.net.price ? '' : gone, off, src: priced ? 'Ціна з цінника.' : c && !dark ? cardSrc(t, c, onTag) : '' };
+      const q = settlePrice(t.v, t.net, gone, sourcesOf(p, s, b.lidl, t.v.store, off)); const next: Taken = { ...t, v: q.v, net: q.net };
+      const other = q.v.price !== posted.price || FORM_FIELDS.some((x) => q.v[x] !== t.v[x]); const card = c && !dark ? cardSrc(t, c, onTag) : '';
+      const line = priced || q.from === 'card' || dark ? q.line : other && q.from !== 'hers' ? q.line : card === CARD_PRICE ? q.line : card;
+      return { t: next, gone: q.gone, off, src: onTag ? line.replace('Обрано магазин', 'На ціннику магазин') : line };
+    }
   });
   /** «Зберегти» on a form opened from a snapshot: one product per snapshot, however many times the form is sent. */
   const saveFromShot = async (reply: Rep, b: Record<string, string>, x: ReturnType<typeof productInput>) => {

@@ -129,6 +129,8 @@ const notes = (file: string) => file.replace(/\.\w+$/, '.json');
 
 /** typed = what she wrote herself; read = what photos put into the form (a retake may replace only these) */
 export interface Shot { reading: Reading; typed: Partial<FormValues>; read: Partial<FormValues>;
+  /** the last price tag whose price went into the form; pack '' = it named none, store '' = it named none */ tag?: Pick<FormValues, 'unit' | 'pack' | 'price' | 'store'>;
+  /** the shop the last tag named, also without a price */ tagStore?: string;
   /** the Lidl goods shown for it (lidlCards.ts); undefined = not looked for yet */ lidl?: LidlCandidate[];
   /** pictures found on the internet, and the downloaded ones (photoSearch.ts) */ photos?: Kept }
 const readingOnly = (f: Filled): Partial<FormValues> => Object.fromEntries(f.filled.map((k) => [k, f.v[k]]));
@@ -145,9 +147,9 @@ export function typedIn(mediaDir: string, b: Record<string, string | undefined>)
   return Object.fromEntries(FORM_FIELDS.map((k) => [k, (b[k] ?? '').slice(0, 400).trim()] as const).filter(([k, v]) => v && v !== (given[k] ?? '').trim() && v !== net[k]));
 }
 /** A price tag filled these into the form of a waiting snapshot. */
-export function noteRead(mediaDir: string, file: string | undefined, f: Filled, also: Partial<FormValues> = {}): void {
+export function noteRead(mediaDir: string, file: string | undefined, f: Filled, also: Partial<FormValues> = {}, tag?: Shot['tag'], tagStore?: string): void {
   const s = loadShot(mediaDir, file);
-  if (s) saveNotes(mediaDir, file!, { ...s, read: { ...s.read, ...readingOnly(f), ...also } });
+  if (s) saveNotes(mediaDir, file!, { ...s, read: { ...s.read, ...readingOnly(f), ...also }, ...(tag ? { tag } : {}), ...(tagStore ? { tagStore } : {}) });
 }
 /** Only beside a snapshot that still waits: a saved or cleaned-up one gets no notes back. */
 export function saveNotes(mediaDir: string, file: string, s: Shot): void {

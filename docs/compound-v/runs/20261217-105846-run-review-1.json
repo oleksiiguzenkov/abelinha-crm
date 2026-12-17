@@ -1,0 +1,54 @@
+{
+  "snapshot": "c319f563eace56cf93877ae86638f9aab0a16e9c",
+  "summary": "F1-F8 of the previous review are fixed: I repeated each in Chromium against the checkout, and the saved values I checked match the form. No regression against 368d79d found. Three gaps remain, all already present in 368d79d: one saves Lidl's price under another shop (F1), one saves Lidl with an empty price (F2), one refuses a retaken tag (F3). No blocker or high finding. A photo's price that stays after a shop change before any card is not reported: the plan 2026-12-17-remove-chatgpt-import.md, line 31, decides it.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no new public create, lookup, login or code path",
+    "4",
+    "5 skipped: start-up and config values are unchanged",
+    "6 skipped: sessions are unchanged",
+    "7 skipped: no personal data added or erased",
+    "8",
+    "9 skipped: single-owner app, no roles or second user"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Lidl search: after a refused save the picked price is no longer tied to Lidl and is saved under another shop",
+      "evidence": "New product, pick the Lidl tile (0,78 for 30 g), choose 'Інший магазин…', tap Зберегти without a shop name: the save is refused and the form comes back with 0,78 and the picked tile. Type 'Casa do Bolo': the price stays, no line appears, and the product is stored as Casa do Bolo, 78 cents, 30 g. Without the refused save the price leaves. The returned page shows the tile (showChosen) but leaves `picked` null, so follow() returns at once. By the same code path another pack typed then would also keep 0,78 (not run). 368d79d: same result.",
+      "reproduce": "cd /tmp/tmp.MiBmy1ESwC/tree && (setsid bash .review-probes/serve.sh >/dev/null 2>&1 &) ; sleep 4; bash scripts/n22.sh node --import tsx .review-probes/d.mts ; read block D4",
+      "file": "public/app.js",
+      "line_start": 1457,
+      "line_end": 1488,
+      "confidence": 0.95,
+      "recommendation": "Restore `picked` (price, unit, pack) when the page opens with plus_id filled, e.g. from a hidden field like `net` on the photo form; add a browser test with a refused save."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Lidl search: 'Lidl Setúbal' typed as the shop saves Lidl with an empty price on the first save",
+      "evidence": "Pick the Lidl tile (0,78/30 g), choose 'Інший магазин…', type 'Lidl Setúbal': the price is emptied with 'тому ціну з Lidl прибрано', and the first save stores store=Lidl, no price. Plan row T7 promises that Lidl in another spelling stores no empty price; strayFound does this only for forms with a snapshot (f?.s). The empty price is visible before the save. 368d79d: same result.",
+      "reproduce": "cd /tmp/tmp.MiBmy1ESwC/tree && (setsid bash .review-probes/serve.sh >/dev/null 2>&1 &) ; sleep 4; bash scripts/n22.sh node --import tsx .review-probes/d.mts ; read block D5",
+      "file": "public/app.js",
+      "line_start": 1457,
+      "line_end": 1469,
+      "confidence": 0.9,
+      "recommendation": "In follow(), treat a typed name that the server maps to Lidl as Lidl, or let the server return the form once as it does for the photo form."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "A second tag photo is refused when the first one was read with another pack: the first tag's pack counts as hers",
+      "evidence": "Listed product, tag read as 1,29 for 400 g at Auchan, the tag photographed again and read as 1,92 for 450 g: the form stays at 1,29/400 g and says 'На фото 450 г за 1,92 €, а в формі 400 г — тому ціну не вписано.' She typed nothing. With the same pack the second tag replaces the price. The new code clears an earlier tag's price and shop before filling, but not its pack. The line 'Ціна з цінника.' also disappears. The message is visible, so nothing wrong is saved silently. 368d79d: also refused.",
+      "reproduce": "cd /tmp/tmp.MiBmy1ESwC/tree && (setsid bash .review-probes/serve.sh >/dev/null 2>&1 &) ; sleep 4; bash scripts/n22.sh node --import tsx .review-probes/d.mts ; read block D2",
+      "file": "src/web/routes/catalog.ts",
+      "line_start": 775,
+      "line_end": 776,
+      "confidence": 0.85,
+      "recommendation": "Clear from.pack (and unit on a new product) too when it equals s0.tag's pack and the new tag names one; keep the refusal for a pack from the product photo."
+    }
+  ]
+}

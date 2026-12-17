@@ -26,7 +26,7 @@ const YOGURT: Partial<ProductPhotoT> = { nameUk: 'Йогурт грецький 
 const EMPTY: FormValues = { name: 'Йогурт', unit: '', pack: '', price: '', store: '' };
 const idOf = (loc: string) => Number(/\/prices\/(\d+)/.exec(loc)![1]);
 const keys = (h: string) => [...h.matchAll(/name="take" value="(l\d)" class="pcard([^"]*)"/g)].map((m) => m[1] + m[2]);
-interface Card { v: FormValues; net: string; lidl: string; gone: string; back: Source[]; src: string; say: string }
+interface Card { v: FormValues; net: string; lidl: string; gone: string; off: string; same?: boolean; back: Source[]; src: string; say: string }
 const json = async (w: Web, url: string, form: Record<string, string>) => {
   const r = await w.app.inject({ method: 'POST', url, headers: { cookie: w.cookie, origin: ORIGIN, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, payload: new URLSearchParams(form).toString() });
   return { status: r.statusCode, ...JSON.parse(r.body) } as { status: number; html: string; pick: string; pics: string; say: string; on: string; card: Card };
@@ -37,7 +37,7 @@ async function shot(read: Partial<ProductPhotoT> = YOGURT, o: Parameters<typeof 
   const form: Record<string, string> = { ...EMPTY, name: read.nameUk ?? '', web_pick: file, web_pt: read.namePt ?? '', net: '{}', lidl: '', photo_pick: '' };
   return { w, url, file, form, cards: (await json(w, '/prices/shot/lidl', form)).html };
 }
-const take = async (w: Web, form: Record<string, string>, key = 'l0') => { const a = await json(w, '/prices/photo/take', { ...form, take: key }); return { a, form: { ...form, ...a.card?.v, net: a.card?.net ?? form.net, lidl: a.card?.lidl ?? form.lidl, photo_pick: a.pick } as Record<string, string> }; };
+const take = async (w: Web, form: Record<string, string>, key = 'l0') => { const a = await json(w, '/prices/photo/take', { ...form, take: key }); return { a, form: { ...form, ...a.card?.v, net: a.card?.net ?? form.net, lidl: a.card?.lidl ?? form.lidl, lidl_gone: a.card?.gone ?? form.lidl_gone ?? '', lidl_off: a.card?.off ?? form.lidl_off ?? '', photo_pick: a.pick } as Record<string, string> }; };
 const c = (o: Partial<LidlCandidate> = {}): LidlCandidate => ({ title: 'Milbona Iogurte', url: 'https://www.lidl.pt/x', image: 'https://mam.cdn.schwarz/m/1.png', pack: '500g', plusId: 'a', priceCents: 165, brand: 'Milbona', ...o });
 
 test('lidl_measured', () => {
@@ -199,7 +199,7 @@ test('own_price_comes_back', async () => { // review 2 of the merge, F10; every 
   const start = async (over: Record<string, string> = {}, stored: Record<string, unknown> = {}) => {
     const { w, form } = await shot(); const id = createProduct(w.db, { name: 'Йогурт', base_unit: 'g', pack_qty: 250, store: 'Continente', price_cents: 200, price_date: '2026-12-01', ...stored } as Parameters<typeof createProduct>[1], NOW); const p = getProduct(w.db, id)!;
     const t = await take(w, { ...form, name: 'Йогурт', unit: 'g', pack: '250', price: p.price_cents === null ? '' : '2', store: p.store, product: String(id), photo_was: '', ...over });
-    const save = async (o: Record<string, string>, from: Record<string, string> = t.form) => { const f = { ...from, ...o }; const r = await w.post(`/prices/${id}`, f); return { r, form: r.status === 409 ? { ...f, ...Object.fromEntries(['unit', 'pack', 'price', 'store', 'net', 'lidl', 'lidl_gone'].map((k) => [k, value(r.body, k)])) } as Record<string, string> : f }; };
+    const save = async (o: Record<string, string>, from: Record<string, string> = t.form) => { const f = { ...from, ...o }; const r = await w.post(`/prices/${id}`, f); return { r, form: r.status === 409 ? { ...f, ...Object.fromEntries(['unit', 'pack', 'price', 'store', 'net', 'lidl', 'lidl_gone', 'lidl_off'].map((k) => [k, value(r.body, k)])) } as Record<string, string> : f }; };
     return { w, id, t, save };
   };
   const amount = (f: Record<string, string>) => [f.unit, f.pack, f.price];
@@ -222,7 +222,7 @@ test('own_price_comes_back', async () => { // review 2 of the merge, F10; every 
   const s = await start({ store: 'Auchan' }); assert.deepEqual([...amount(s.t.form), s.t.form.store], ['g', '250', '2', 'Auchan']);
   // a new product: the price from her photo, with its pack
   const v = await shot({ ...YOGURT, unit: 'g', packQty: 450, packPriceEur: 1.8, store: 'Continente' }); const x = await take(v.w, { ...v.form, unit: 'g', pack: '450', price: '', store: 'Continente' }); assert.deepEqual(amount(x.form), ['g', '500', '1,65']);
-  const r = await v.w.post('/prices', { ...x.form, store: 'Continente' }); assert.equal(r.status, 409); assert.deepEqual(values(r.body).slice(1), ['g', '450', '1,80', 'Continente']); assert.match(r.body, /тому повернуто ціну з фото: 1,80 €/);
+  const r = await v.w.post('/prices', { ...x.form, store: 'Continente' }); assert.equal(r.status, 409); assert.deepEqual([value(r.body, 'pack'), value(r.body, 'price')], ['500', ''], 'she emptied the photographed price before the card: it stays empty (F8)');
   const y = await v.w.post('/prices', { ...x.form, store: 'Auchan' }); assert.equal(y.status, 409); assert.equal(value(y.body, 'price'), '', 'the photo was taken at Continente'); assert.equal(listProducts(v.w.db).length, 0);
 });
 
@@ -233,17 +233,26 @@ const pageRule = (() => {
   return new Function(`${cut[1]}; return settlePrice;`)() as typeof settlePrice;
 })();
 type Form = Record<string, string>;
+const DARK_TAG: Partial<ProductPhotoT> = { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' };
 const PARTS = ['unit', 'pack', 'price', 'store'] as const;
 const plain = (s: string) => s.replace(/&quot;/g, '"').replace(/[\u00a0\u202f]/g, ' ');
 /** A listed or a new product, its snapshot and a card tapped in its form; every step is also worked out by the page's function. */
-async function stand(w: Web, o: { own: { store: string; cents: number | null } | null; card: number | null; before?: Form }) {
-  w.ai.photos.push(YOGURT); const { file } = await shoot(w, await plainJpeg()); const blank: Form = { ...EMPTY, web_pick: file, web_pt: YOGURT.namePt!, net: '{}', lidl: '', photo_pick: '', lidl_gone: '' };
+async function stand(w: Web, o: { own: { store: string; cents: number | null } | null; card: number | null; before?: Form; tapLater?: boolean }) {
+  w.ai.photos.push(YOGURT); const { file } = await shoot(w, await plainJpeg()); const blank: Form = { ...EMPTY, web_pick: file, web_pt: YOGURT.namePt!, net: '{}', lidl: '', photo_pick: '', lidl_gone: '', lidl_off: '' };
   await json(w, '/prices/shot/lidl', blank); const s = loadShot(w.mediaDir, file)!; saveNotes(w.mediaDir, file, { ...s, lidl: s.lidl!.map((x) => ({ ...x, pack: '500g', priceCents: o.card })) });
   const id = o.own && createProduct(w.db, { name: `Йогурт ${file.slice(5, 13)}`, base_unit: 'g', pack_qty: 250, store: o.own.store, price_cents: o.own.cents, price_date: o.own.cents === null ? null : '2026-12-01' }, NOW);
   const p = id ? getProduct(w.db, id)! : null; const url = id ? `/prices/${id}` : '/prices';
   const start: Form = { ...blank, name: p?.name ?? `Новий ${file.slice(5, 13)}`, ...(p ? { product: String(id), photo_was: '', unit: 'g', pack: '250', price: storedValues(p).price, store: p.store } : {}), ...o.before };
-  const tap = async (f: Form) => { const a = await json(w, '/prices/photo/take', { ...f, take: 'l0' }); return { form: { ...f, ...a.card.v, net: a.card.net, lidl: a.card.lidl, lidl_gone: a.card.gone, photo_pick: a.pick } as Form, line: plain(a.card.src), back: a.card.back }; };
-  const first = await tap(start);
+  const tap = async (f: Form) => { const a = await json(w, '/prices/photo/take', { ...f, take: 'l0' }); return { form: { ...f, ...a.card.v, net: a.card.net, lidl: a.card.lidl, lidl_gone: a.card.gone, lidl_off: a.card.off, photo_pick: a.pick } as Form, line: plain(a.card.src), back: a.card.back }; };
+  /** A photographed tag; the page takes the answer as public/app.js does. */
+  const snap = async (f: Form, read: Partial<ProductPhotoT>, had: { line: string; back: Source[] }) => {
+    w.ai.photos.push({ ...DARK_TAG, ...read }); const r = JSON.parse((await tag(w, await plainJpeg(), f)).body) as { card: Card; say: string; priced: boolean }; const k = r.card;
+    w.ai.photos.push({ ...DARK_TAG, ...read }); const page = await tag(w, await plainJpeg(), f, false); assert.deepEqual(PARTS.map((x) => value(page.body, x)), PARTS.map((x) => k.v[x]), 'the same without the script');
+    for (const [name, x] of [['lidl_gone', k.gone], ['lidl_off', k.off]]) assert.equal(value(page.body, name), x);
+    const form = k.same ? f : { ...f, ...k.v, net: k.net, lidl: k.lidl, lidl_gone: k.gone, lidl_off: k.off } as Form; if (k.same) assert.deepEqual([...PARTS.map((x) => k.v[x]), k.gone, k.off], [...PARTS.map((x) => f[x]), f.lidl_gone, f.lidl_off], 'an unreadable tag changes nothing');
+    return { form, line: k.same ? had.line : plain(k.src), back: k.same ? had.back : k.back, say: plain(r.say), priced: r.priced };
+  };
+  const first = o.tapLater ? { form: start, line: '', back: [] as Source[] } : await tap(start);
   /** She changes something; the page works it out, then the form without the script is sent as it was and must come to the same. */
   const change = async (f: Form, over: Form, back = first.back) => {
     const sent = { ...f, ...over }; const page = pageRule(sent as unknown as FormValues, JSON.parse(sent.net), sent.lidl_gone, back);
@@ -255,7 +264,7 @@ async function stand(w: Web, o: { own: { store: string; cents: number | null } |
     }
     return { form: now, line: plain(page.line) };
   };
-  return { w, id, url, first, change, tap, start };
+  return { w, id, url, first, change, tap, snap, start };
 }
 const at = (f: Form) => `${f.price || '-'}/${f.pack || '-'}/${f.store || '-'}`;
 
@@ -305,6 +314,118 @@ test('price_source_table', async () => {
     const r = await w.post(x.url, f); assert.equal(r.status, 303, where); const p = getProduct(w.db, x.id || idOf(r.location))!; const s = storedValues(p); assert.deepEqual([s.price, s.pack, s.store], [f.price, f.pack, f.store || 'Інше'], where);
   }
   assert.equal(seen, 14 * 12);
+});
+
+/** The tag is photographed before or after the card, then the shop changes. */
+const TAGS: Record<string, Partial<ProductPhotoT>> = { full: { unit: 'g', packQty: 400, packPriceEur: 1.29, store: 'Auchan' }, price: { packPriceEur: 1.29 }, shop: { store: 'Auchan' }, dark: {} };
+const THEN: Record<string, (home: string) => string[]> = { stays: () => [], away: () => ['Pingo Doce'], 'away, home': (h) => ['Pingo Doce', h], 'away, Auchan': () => ['Pingo Doce', 'Auchan'] };
+
+/** price/pack/shop in the order of THEN; the same whether the card or the tag came first. */
+const TAG_TABLE: Record<string, string> = {
+  'Continente 200 | price | full': '1,29/400/Auchan  -/400/Pingo_Doce  2/250/Continente  1,29/400/Auchan',
+  'Continente 200 | price | price': '1,29/250/Continente  1,29/250/Pingo_Doce  1,29/250/Continente  1,29/250/Auchan',
+  'Continente 200 | price | shop': '-/250/Auchan  -/250/Pingo_Doce  2/250/Continente  -/250/Auchan',
+  'Continente 200 | price | dark': '1,65/500/Lidl  -/500/Pingo_Doce  2/250/Continente  -/500/Auchan',
+  'Continente 200 | none | full': '1,29/400/Auchan  -/400/Pingo_Doce  2/250/Continente  1,29/400/Auchan',
+  'Continente 200 | none | price': '1,29/250/Continente  1,29/250/Pingo_Doce  1,29/250/Continente  1,29/250/Auchan',
+  'Continente 200 | none | shop': '-/250/Auchan  -/250/Pingo_Doce  2/250/Continente  -/250/Auchan',
+  'Continente 200 | none | dark': '2/250/Continente  2/250/Pingo_Doce  2/250/Continente  2/250/Auchan',
+  'Lidl 150 | price | full': '1,29/400/Auchan  -/400/Pingo_Doce  1,5/250/Lidl  1,29/400/Auchan',
+  'Lidl 150 | price | price': '1,29/250/Lidl  1,29/250/Pingo_Doce  1,29/250/Lidl  1,29/250/Auchan',
+  'Lidl 150 | price | shop': '-/250/Auchan  -/250/Pingo_Doce  1,5/250/Lidl  -/250/Auchan',
+  'Lidl 150 | price | dark': '1,65/500/Lidl  -/500/Pingo_Doce  1,5/250/Lidl  -/500/Auchan',
+  'Lidl 150 | none | full': '1,29/400/Auchan  -/400/Pingo_Doce  1,5/250/Lidl  1,29/400/Auchan',
+  'Lidl 150 | none | price': '1,29/250/Lidl  1,29/250/Pingo_Doce  1,29/250/Lidl  1,29/250/Auchan',
+  'Lidl 150 | none | shop': '-/250/Auchan  -/250/Pingo_Doce  1,5/250/Lidl  -/250/Auchan',
+  'Lidl 150 | none | dark': '1,5/250/Lidl  1,5/250/Pingo_Doce  1,5/250/Lidl  1,5/250/Auchan',
+  'Continente - | price | full': '1,29/400/Auchan  -/400/Pingo_Doce  -/250/Continente  1,29/400/Auchan',
+  'Continente - | price | price': '1,29/250/Continente  1,29/250/Pingo_Doce  1,29/250/Continente  1,29/250/Auchan',
+  'Continente - | price | shop': '-/250/Auchan  -/250/Pingo_Doce  -/250/Continente  -/250/Auchan',
+  'Continente - | price | dark': '1,65/500/Lidl  -/500/Pingo_Doce  -/250/Continente  -/500/Auchan',
+  'Continente - | none | full': '1,29/400/Auchan  -/400/Pingo_Doce  -/250/Continente  1,29/400/Auchan',
+  'Continente - | none | price': '1,29/250/Continente  1,29/250/Pingo_Doce  1,29/250/Continente  1,29/250/Auchan',
+  'Continente - | none | shop': '-/250/Auchan  -/250/Pingo_Doce  -/250/Continente  -/250/Auchan',
+  'Continente - | none | dark': '-/250/Continente  -/250/Pingo_Doce  -/250/Continente  -/250/Auchan',
+  'new | price | full': '1,29/400/Auchan  -/400/Pingo_Doce  -/400/Continente  1,29/400/Auchan',
+  'new | price | price': '1,29/500/Lidl  1,29/500/Pingo_Doce  1,29/500/Continente  1,29/500/Auchan',
+  'new | price | shop': '-/500/Auchan  -/500/Pingo_Doce  -/500/Continente  -/500/Auchan',
+  'new | price | dark': '1,65/500/Lidl  -/500/Pingo_Doce  -/500/Continente  -/500/Auchan',
+  'new | none | full': '1,29/400/Auchan  -/400/Pingo_Doce  -/400/Continente  1,29/400/Auchan',
+  'new | none | price': '1,29/500/Lidl  1,29/500/Pingo_Doce  1,29/500/Continente  1,29/500/Auchan',
+  'new | none | shop': '-/500/Auchan  -/500/Pingo_Doce  -/500/Continente  -/500/Auchan',
+  'new | none | dark': '-/500/Lidl  -/500/Pingo_Doce  -/500/Continente  -/500/Auchan',
+};
+
+test('price_source_table_tag', async () => {
+  const w = await web({ images: true }); await connect(w); let seen = 0;
+  for (const own of [{ store: 'Continente', cents: 200 }, { store: 'Lidl', cents: 150 }, { store: 'Continente', cents: null }, null]) for (const card of [165, null]) for (const first of ['card', 'tag'] as const) for (const [kind, read] of Object.entries(TAGS)) for (const [then, go] of Object.entries(THEN)) {
+    const x = await stand(w, { own, card, tapLater: first === 'tag' }); let now: { form: Form; line: string; back: Source[] } = x.first; if (first === 'tag') { const s = await x.snap(now.form, read, now); now = s; now = await x.tap(now.form); } else now = await x.snap(now.form, read, now);
+    let f = now.form; let line = now.line; for (const store of go(own?.store || 'Continente')) ({ form: f, line } = await x.change(f, { store }, now.back));
+    const row = `${own ? `${own.store} ${own.cents ?? '-'}` : 'new'} | ${card ? 'price' : 'none'} | ${first} first | ${kind}`; const where = `${row} | ${then}: ${line}`; seen += 1;
+    assert.equal(at(f).replace(/ /g, '_'), TAG_TABLE[row.replace(`${first} first | `, '')].split('  ')[Object.keys(THEN).indexOf(then)], where);
+    const mine = x.id ? storedValues(getProduct(w.db, x.id)!) : null;
+    // whose price it is, with its pack and its shop
+    const from = !f.price ? 'none' : f.price === '1,29' ? 'tag' : f.price === '1,65' ? 'card' : 'own'; const named = kind === 'full';
+    if (from === 'tag') assert.ok(!named || (f.pack === '400' && f.store === 'Auchan'), where); if (from === 'card') assert.ok(f.pack === '500' && f.store === 'Lidl', where);
+    if (from === 'own') { assert.equal(f.price, mine!.price, where); assert.equal(f.pack, '250', where); if (then === 'stays' || f.lidl_gone === 'own') assert.equal(f.store, mine!.store, where); }
+    if (x.id) assert.equal(f.unit, 'g', 'a listed product keeps its unit');
+    const shop = /магазин ([^,]+),/.exec(line)?.[1]; if (shop) assert.equal(shop, f.store, where);
+    if (line === 'Ціна з Lidl.') assert.equal(from, 'card', where); if (/цінника/.test(line) && !/лише за|сфотографуйте/.test(line)) assert.equal(from, 'tag', where); if (/повернуто його/.test(line)) assert.equal(from, 'own', where);
+    if (/лише за|попередню ціну прибрано|ціну з Lidl прибрано|Впишіть її самі/.test(line)) assert.equal(f.price, '', where);
+    const r = await w.post(x.url, f); assert.equal(r.status, 303, where); const s = storedValues(getProduct(w.db, x.id || idOf(r.location))!); assert.deepEqual([s.price, s.pack, s.store], [f.price, f.pack, f.store || 'Інше'], where);
+  }
+  assert.equal(seen, 8 * 2 * 4 * 4);
+});
+
+test('tag_price_equal_to_the_stored_one', async () => { // F1
+  const w = await web({ images: true }); await connect(w);
+  for (const store of ['', 'Continente']) {
+    const x = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165 }); const r = await x.snap(x.first.form, { unit: 'g', packQty: 500, packPriceEur: 2, store }, x.first);
+    assert.equal(at(r.form), '2/500/Continente'); assert.equal(r.line, 'Ціна з цінника.'); assert.match(r.say, /^Ціна 2,00 €/); assert.equal((await w.post(x.url, r.form)).status, 303); const p = getProduct(w.db, x.id as number)!; assert.deepEqual([p.price_cents, p.pack_qty, p.store], [200, 500, 'Continente']);
+  }
+});
+
+test('unreadable_tag_changes_nothing', async () => { // F2, F3
+  const w = await web({ images: true }); await connect(w); const x = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165 });
+  const there = await x.change(x.first.form, { store: 'Auchan' }); assert.match((await x.snap(x.first.form, {}, x.first)).say, /^Ціну на знімку не видно/, 'the card\'s price is not called hers');
+  const d = await x.snap(there.form, {}, { ...there, back: x.first.back }); const home = await x.change(d.form, { store: 'Continente' }, d.back); assert.equal(at(home.form), '2/250/Continente');
+  const e = await x.snap(home.form, {}, { ...home, back: x.first.back }); assert.equal(e.form.lidl_gone, 'own'); assert.equal(at((await x.change(e.form, { store: 'Auchan' }, e.back)).form), '-/250/Auchan');
+});
+
+test('tag_line_names_the_tag', async () => { // F5
+  const w = await web({ images: true }); await connect(w); const x = await stand(w, { own: null, card: 165 }); const r = await x.snap(x.first.form, { packPriceEur: 1.65, store: 'Auchan' }, x.first);
+  assert.equal(at(r.form), '1,65/500/Auchan'); assert.equal(r.line, 'Ціна з цінника.'); assert.equal(JSON.parse(r.form.net).price, undefined);
+});
+
+test('tag_keeps_the_unit', async () => { // F6
+  const w = await web({ images: true }); await connect(w);
+  for (const read of [{ unit: 'g' as const, packQty: 500, packPriceEur: 2, store: 'Auchan' }, { unit: 'g' as const, packQty: 400, packPriceEur: 1.65, store: '' }]) {
+    const x = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165 }); const r = await x.snap(x.first.form, read, x.first); assert.equal(r.form.unit, 'g'); const s = r.back.find((y) => y.kind === 'tag')!; assert.equal(s.unit, 'g'); assert.match(plain(s.other), new RegExp(`лише за ${read.packQty} г,`));
+  }
+});
+
+test('tag_of_another_shop_than_hers', async () => {
+  const w = await web({ images: true }); await connect(w); const x = await stand(w, { own: null, card: 165, before: { store: 'Casa' } });
+  const r = await x.snap(x.first.form, { packPriceEur: 1.29, store: 'Auchan' }, x.first); assert.equal(r.form.price, ''); assert.equal(r.form.store, 'Casa'); assert.equal(r.priced, false); assert.equal(r.say, 'На ціннику магазин Auchan, а в формі Casa, тому ціну 1,29 € не вписано.');
+  const t = await x.snap({ ...x.first.form, price: '9' }, { packPriceEur: 1.29, store: '' }, x.first); assert.equal(t.form.price, '9', 'typed stays');
+});
+
+test('shop_in_another_spelling', async () => { // F7
+  const w = await web({ images: true }); await connect(w);
+  for (const [typed, want] of [['континенте', '2/250/Continente'], ['Lidl Setúbal', '1,65/500/Lidl']]) {
+    const x = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165 }); const left = pageRule({ ...x.first.form, store: typed } as unknown as FormValues, JSON.parse(x.first.form.net), '', x.first.back); assert.equal(left.v.price, '', 'the page does not know this spelling');
+    const r = await w.post(x.url, { ...x.first.form, ...Object.fromEntries(PARTS.map((k) => [k, left.v[k]])), net: JSON.stringify(left.net), lidl_gone: left.gone, store: '+', store_new: typed }); assert.equal(r.status, 409); const f: Form = { ...x.first.form, ...Object.fromEntries([...PARTS, 'net', 'lidl_gone'].map((k) => [k, value(r.body, k)])) }; assert.equal(at(f), want);
+    assert.equal((await w.post(x.url, f)).status, 303); assert.equal(at(storedValues(getProduct(w.db, x.id as number)!) as unknown as Form), want);
+  }
+  const y = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165 }); const gone = { price: '', lidl_gone: '1:mercado azul', store: '+', store_new: 'Mercado Azul' }; assert.equal((await w.post(y.url, { ...y.first.form, ...gone })).status, 303, 'a third shop is saved at once');
+});
+
+test('emptied_price_stays_empty', async () => { // F8
+  const w = await web({ images: true }); await connect(w); const x = await stand(w, { own: { store: 'Continente', cents: 200 }, card: 165, before: { price: '' } }); assert.equal(at(x.first.form), '1,65/500/Lidl'); assert.equal(x.first.form.lidl_off, 'own');
+  assert.equal(at((await x.change(x.first.form, { store: 'Continente' })).form), '-/250/Continente');
+  // a tag read after that is a new price; another card does not bring the old one either
+  const t = await x.snap(x.first.form, { packPriceEur: 1.29, store: 'Auchan' }, x.first); assert.equal(t.form.price, '1,29'); assert.equal(at((await x.change(t.form, { store: 'Continente' }, t.back)).form), '-/250/Continente');
+  const again = await x.tap(x.first.form); assert.equal(again.form.lidl_off, 'own');
 });
 
 test('own_lidl_price_comes_back', async () => { // F1
