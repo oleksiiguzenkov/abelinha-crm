@@ -1,0 +1,17 @@
+{
+  "snapshot": "680ee7eaa657861d5f6e12408ea7bcd7c92a62c0",
+  "summary": "Ship. The request is met: in a real browser the second visit to the product list and a reload asked the server for 0 pictures. A replaced photo shows as new on the product page, in the list and on hover, and logout empties the cache. One unfiled observation: if a photo is removed in the milliseconds while its first small copy is being made, that picture request answers 500 instead of 404 (9 of 120 requests in a forced race); nothing stale or left over remains and a person would not notice. Within probe 6 only logout replay was run; credential change and expiry were not, as the session code is unchanged. Within probe 7 file modes, deletion and cache headers were run; the backup exclusion was checked by reading.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no public create, lookup, code or token in this change",
+    "4",
+    "5 skipped: no configuration or secret changed; the Docker image was not built",
+    "6",
+    "7",
+    "8 skipped: no normaliser or identity field changed",
+    "9 skipped: single-owner app with no second user or role; access without a session is covered under probe 4"
+  ],
+  "findings": []
+}
