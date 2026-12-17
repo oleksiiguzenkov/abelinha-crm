@@ -37,3 +37,33 @@ test('a deleted price stays deleted after a dark tag', async ({ page }) => {
 test('another brand shows nothing', async ({ page }) => {
   await shoot(page, 'Розпушувач без карток', { namePt: 'Royal Fermento em Pó' }); await page.waitForLoadState('networkidle'); await expect(lidlCards(page)).toHaveCount(0); await expect(page.locator('main')).not.toContainText('Схоже в Lidl');
 });
+
+test('what she types while the tag is being read stays', async ({ page }) => {
+  await shoot(page, 'Йогурт під час читання', { namePt: 'Milbona Morango Iogurte Grego' });
+  const f = form(page); const DARK = { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' };
+  // the answer is held in the page: WebKit loses a file upload that goes through page.route
+  await page.evaluate(() => {
+    const w = window as unknown as { held: number; open: () => void }; const real = window.fetch; w.held = 0;
+    window.fetch = async (...a) => { const got = await real(...a); if (String(a[0]).endsWith('/prices/tag')) await new Promise<void>((ok) => { w.open = ok; w.held += 1; }); return got; };
+  });
+  const held = () => page.evaluate(() => (window as unknown as { held: number }).held);
+  /** the card is in the form; she does `what` while the tag is being read */
+  const during = async (what: () => Promise<unknown>, read: Record<string, unknown> = {}) => {
+    await lidlCards(page).first().click(); await reads(page, { ...DARK, ...read });
+    const was = await held(); await page.locator('[data-shot=tag] input').setInputFiles(SMALL); await expect.poll(held).toBe(was + 1); await what();
+    await page.evaluate(() => (window as unknown as { open: () => void }).open()); await expect(page.locator('[data-shot=tag]')).toHaveAttribute('aria-busy', 'false');
+  };
+  await expect(lidlCards(page).first()).toBeVisible();
+  await during(() => f.price.fill('9')); await expect(page.locator('main')).toContainText('Ціну на знімку не видно'); await expect(f.price).toHaveValue('9'); await expect(f.pack).toHaveValue('500'); await expect(f.store).toHaveValue('Lidl');
+  await f.price.fill(''); await during(() => f.price.fill('')); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('500');
+  // the pack she typed stays, and the tag's own pack does not replace the price's
+  await during(() => f.pack.fill('450')); await expect(f.pack).toHaveValue('450'); await f.pack.fill('');
+  await during(() => f.store.selectOption('Auchan'), { store: 'Continente' }); await expect(f.store).toHaveValue('Auchan'); await f.store.selectOption('Lidl');
+  await f.unit.selectOption('g'); await f.price.fill('9'); await f.save.click(); await expect(page).toHaveURL(/t=added/); await expect(f.price).toHaveValue('9');
+});
+
+test('another shop on the tag takes the Lidl price away', async ({ page }) => {
+  await shoot(page, 'Йогурт іншої крамниці', { namePt: 'Milbona Morango Grego Iogurte' });
+  const f = form(page); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await reads(page, { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: 'Continente' });
+  await page.locator('[data-shot=tag] input').setInputFiles(SMALL); await expect(page.locator('[data-card-src]')).toHaveText('На ціннику магазин Continente, тому ціну з Lidl прибрано.'); await expect(f.store).toHaveValue('Continente'); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('500');
+});

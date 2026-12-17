@@ -615,7 +615,7 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   const cardSrc = (t: Taken, c: LidlCandidate): string => {
     const pk = packFromText(c.pack);
     return t.left === 'photo' ? 'Ціну залишено з фото.' : t.left === 'typed' ? 'Вашу ціну залишено.' : t.left === 'none' ? 'Lidl не показує ціни цього товару. Впишіть її самі або сфотографуйте цінник.'
-      : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.net.price ? CARD_PRICE : '';
+      : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.left === 'shop' ? `На ціннику магазин ${t.v.store}, тому ціну з Lidl прибрано.` : t.net.price ? CARD_PRICE : '';
   };
   // The free Lidl lookup, asked by the page itself; the form never waits for it.
   app.post('/prices/shot/lidl', async (req, reply) => {
@@ -740,7 +740,9 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     if (priced && p && f.filled.includes('store')) lines.push(`Магазин: був ${was!.store}, стане ${f.v.store}.`);
     const pt = !p && !b.web_pt?.trim() ? r.namePt : '';
     const s = loadShot(ctx.paths.mediaDir, b.web_pick); const c = lidlAt(s, b.lidl);
-    const t = c && s ? keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, f.filled)) : null; const v = t?.v ?? f.v;
+    // a shop that an earlier tag already said is said again now
+    const held = r.store && f.v.store === r.store ? [...f.filled, 'store' as const] : f.filled;
+    const t = c && s ? keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, held)) : null; const v = t?.v ?? f.v;
     if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) },
       ...(t ? { card: { v, net: JSON.stringify(t.net), lidl: b.lidl, src: cardSrc(t, c!), say: String(sayText(cardSay(p, v))) } } : {}) });
     return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: t ? cardSrc(t, c!) : undefined });

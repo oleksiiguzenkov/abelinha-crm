@@ -80,7 +80,7 @@ export function findLidlCards(d: LidlCardDeps, file: string): Promise<void> {
   jobs.set(file, p); return p;
 }
 
-export interface Taken { v: FormValues; /** the values of `v` that came from the card */ net: Partial<FormValues>; /** why the card's price is not in the form */ left: 'typed' | 'photo' | 'pack' | 'none' | null }
+export interface Taken { v: FormValues; /** the values of `v` that came from the card */ net: Partial<FormValues>; /** why the card's price is not in the form */ left: 'typed' | 'photo' | 'pack' | 'shop' | 'none' | null }
 /** The form as it stood without the card: what the photo or the stored product says comes back. */
 export function withoutNet(from: FormValues, net: Partial<FormValues>, read: Partial<FormValues>, stored?: FormValues): FormValues {
   return Object.fromEntries(FORM_FIELDS.map((k) => [k, net[k] && from[k] === net[k] ? (stored ?? read)[k] ?? '' : from[k]])) as unknown as FormValues;
@@ -99,8 +99,10 @@ export function takeCard(from: FormValues, net: Partial<FormValues>, read: Parti
   if (pk && !same && !hers('pack') && !hers('unit') && !(keepPrice && has('pack')) && !(stored && (stored.unit !== pk.unit || !price))) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
   else if (pk && !has('pack') && (base.unit === pk.unit || !has('unit')) && !held.includes('pack')) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
   const fits = !pk || (v.unit === pk.unit && packOf(v.pack) === pk.qty);
-  const left: Taken['left'] = keepPrice ? (price && price !== base.price ? (photo('price') ? 'photo' : 'typed') : null) : !price ? 'none' : fits ? null : 'pack';
-  if (!keepPrice && price && fits) v.price = price;
+  // the tag names another shop: Lidl's price is not that shop's
+  const elsewhere = held.includes('store') && base.store !== 'Lidl';
+  const left: Taken['left'] = keepPrice ? (price && price !== base.price ? (photo('price') ? 'photo' : 'typed') : null) : !price ? 'none' : !fits ? 'pack' : elsewhere ? 'shop' : null;
+  if (!keepPrice && price && fits && !elsewhere) v.price = price;
   if (!hers('store') && !(photo('store') && photo('price')) && (!stored || v.price !== base.price)) v.store = 'Lidl';
   return { v, net: Object.fromEntries(FORM_FIELDS.filter((k) => v[k] !== base[k]).map((k) => [k, v[k]])), left };
 }
@@ -110,7 +112,7 @@ export function keepCard(posted: FormValues, net: Partial<FormValues>, now: Form
   const stood = FORM_FIELDS.filter((k) => !!net[k] && posted[k] === net[k]); const v = { ...now }; const kept: Partial<FormValues> = {};
   // a price never comes back beside a pack it is not for; the other fields stay where she left them
   for (const k of stood) { v[k] = t.v[k] || (k === 'price' ? '' : posted[k]); if (v[k] && (t.net[k] === v[k] || v[k] === net[k])) kept[k] = v[k]; }
-  return { v, net: kept, left: t.left === 'pack' && !v.pack.trim() ? null : t.left };
+  return { v, net: kept, left: (t.left === 'pack' && !v.pack.trim()) || (t.left === 'shop' && !stood.includes('price')) ? null : t.left };
 }
 /** The card's price still stands in the form, but the pack beside it is another one now. */
 export function strayPrice(v: FormValues, net: Partial<FormValues>, c: LidlCandidate | undefined): boolean {

@@ -485,6 +485,9 @@
     const pics = box && $('[data-find-pics]', box); const list = box && $('[data-find-body]', box); const say = box && $('[data-find-say]', box);
     const vals = () => Object.fromEntries(FORM_FIELDS.map((n) => [n, el(n).value]));
     const same = (a, b) => FORM_FIELDS.every((n) => a[n] === b[n]);
+    const otherShop = () => (el('store_new') ? el('store_new').value : '');
+    /** the form as it goes to the server: what differs from it when the answer comes is hers */
+    const asked = () => ({ ...vals(), store_new: otherShop(), lidl: atOf() });
     /** until the page is in front and online again, or a moment later */
     const awake = () => new Promise((ok) => { const t = setTimeout(ok, 3000); ['online', 'pageshow'].forEach((n) => addEventListener(n, () => { clearTimeout(t); ok(); }, { once: true })); });
     const ask = async (url, extra = {}, limit = 45_000) => {
@@ -538,22 +541,33 @@
       if (lidl) $$('.pcard', lidl).forEach((c) => { const y = c.value === `l${at}`; c.classList.toggle('on', y); c.setAttribute('aria-pressed', String(y)); });
     };
     const atOf = () => (el('lidl') ? el('lidl').value : '');
-    const putCard = (c) => {
-      el('net').value = c.net; el('lidl').value = c.lidl;
-      for (const n of FORM_FIELDS) { if (el(n).value === c.v[n]) continue; setValue(el(n), c.v[n]); el(n).dispatchEvent(new Event('input', { bubbles: true })); }
-      const src = $('[data-card-src]'); if (src) src.textContent = c.src;
-      const top = $('[data-shot-say]'); if (top) top.innerHTML = c.say;
+    const putCard = (c, before) => {
+      const hers = new Set(FORM_FIELDS.filter((n) => el(n).value !== before[n])); if (otherShop() !== before.store_new) hers.add('store');
+      const amount = ['unit', 'pack', 'price']; const moved = amount.some((n) => hers.has(n));
+      const was = netOf(form); const net = JSON.parse(c.net);
+      for (const n of FORM_FIELDS) {
+        const now = el(n).value; const v = c.v[n];
+        // typed or emptied while the answer was on its way: it stays, and it is not the card's any more
+        if (hers.has(n)) { delete net[n]; continue; }
+        // a pack and a price belong together: once she changed one, the other may be emptied but not replaced
+        if (moved && amount.includes(n) && now && v && now !== v) { if (was[n]) net[n] = was[n]; else delete net[n]; continue; }
+        if (now === v || (n === 'store' && now === '+' && v === otherShop().trim())) continue;
+        setValue(el(n), v); el(n).dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      el('net').value = JSON.stringify(net); el('lidl').value = c.lidl;
+      const src = $('[data-card-src]'); if (src) src.textContent = moved ? '' : c.src;
+      const top = $('[data-shot-say]'); if (top && !hers.size) top.innerHTML = c.say;
     };
     const showPics = (h, fold) => { pics.innerHTML = h; const d = $('details', list || box); if (d) d.open = !fold; };
     const take = async (b) => {
       if (b.getAttribute('aria-disabled') === 'true') return;
       const key = b.value; const fromLidl = key[0] === 'l'; b.classList.add('is-busy');
-      let got;
-      for (let i = 0; i < 3; i++) { const before = vals(); got = await ask('/prices/photo/take', { take: key }); if (!got.d || !got.d.card || same(before, vals())) break; }
+      let got; let before;
+      for (let i = 0; i < 3; i++) { before = asked(); got = await ask('/prices/photo/take', { take: key }); if (!got.d || !got.d.card || same(before, vals())) break; }
       b.classList.remove('is-busy'); const { status, d } = got; if (leaving) return;
       if (status !== 200 || !d) { lost(status, d); return; }
       keepPlace(() => {
-        el('photo_pick').value = d.pick; showPics(d.pics, d.state === 'ok' && !fromLidl); if (d.card) putCard(d.card); mark(d.on, atOf()); tell(d.say);
+        el('photo_pick').value = d.pick; showPics(d.pics, d.state === 'ok' && !fromLidl); if (d.card) putCard(d.card, before); mark(d.on, atOf()); tell(d.say);
         if (d.state === 'bad') { b.classList.add('bad'); b.setAttribute('aria-disabled', 'true'); $('.pcard-m', b).textContent = 'Фото недоступне'; }
       });
       if (d.state === 'ok' && !fromLidl) { const f = $('[data-photo-back]', pics); if (f) f.focus({ preventScroll: true }); const y = box.getBoundingClientRect().top; if (y < 0 || y > innerHeight / 2) box.scrollIntoView({ block: 'start', behavior: 'instant' }); }
@@ -586,7 +600,7 @@
       }
     })();
     if (box && box.dataset.state === 'running') search(true);
-    return { putCard: (c) => keepPlace(() => putCard(c)), settled: () => taking || Promise.resolve() };
+    return { asked, putCard: (c, before) => keepPlace(() => putCard(c, before)), settled: () => taking || Promise.resolve() };
   })();
   $$('[data-shot]').forEach((z) => {
     const kind = z.dataset.shot; const inp = $('input[type=file]', z); const img = $('[data-shot-img]', z);
@@ -612,11 +626,12 @@
     const filled = (d, before) => {
       const moved = ['unit', 'pack', 'price'].some((n) => field(n).value !== before[n]);
       if (moved && d.priced) { status.textContent = 'Поки читався цінник, ви змінили форму, тому ціну не вписано. Сфотографуйте ще раз або впишіть її самі.'; return; }
+      // another card tapped meanwhile stays; otherwise the card's answer already holds what the tag said
+      const card = d.card && photoFind && field('lidl').value === before.lidl ? d.card : null; if (card) photoFind.putCard(card, before);
       for (const [n, v] of Object.entries(d.fill || {})) {
-        const el = field(n); if (!el || (n in before && el.value !== before[n])) continue;
+        const el = field(n); if (!el || (card && FORM_FIELDS.includes(n)) || (n in before && el.value !== before[n])) continue;
         setValue(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      if (d.card && photoFind) photoFind.putCard(d.card);
       status.textContent = d.say;
     };
     const saved = (d) => {
@@ -639,6 +654,7 @@
       if (form) {
         // the whole form goes along: the server knows which values came from a photo and keeps the ones she typed
         for (const n of FORM_FIELDS) before[n] = field(n).value;
+        if (photoFind) Object.assign(before, photoFind.asked());
         for (const n of [...FORM_FIELDS, 'store_new', 'product', 'web_pick', 'web_pt', 'net', 'lidl', 'photo_pick']) { const el = field(n); if (el) fd.append(n, el.value); }
       }
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), SHOT_WAIT);
@@ -684,6 +700,8 @@
     const unitSync = () => {
       const c = qf.querySelector('input[name=cakeId]:checked'); if (!c) return;
       $$('[data-unit-field]', qf).forEach((el) => { el.hidden = el.getAttribute('data-unit-field') !== c.getAttribute('data-unit'); });
+      // a price agreed in the chat belongs to its cake; the server ignores it for another one too
+      $$('[data-price-for]', qf).forEach((el) => { el.hidden = el.getAttribute('data-price-for') !== c.value; });
     };
     const run = () => {
       if (ctl) ctl.abort();

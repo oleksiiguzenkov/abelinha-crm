@@ -61,6 +61,13 @@ export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, no
   // how the fake picture search behaves (part of FakeImagesState); GET counts the searches a tap has spent
   app.post('/__test/images', async (req, reply) => { if (images) Object.assign(images, req.body as Partial<FakeImagesState>); return reply.send({ ok: true }); });
   app.get('/__test/images', async (_req, reply) => reply.send({ searches: images?.urls.filter((u) => new URL(u).pathname === '/search').length ?? 0 }));
+  // the orders the fake AI finds at its next look at a chat (parts of AgreementT); a name picks the cake from the catalogue
+  app.post('/__test/agreements', async (req, reply) => {
+    const { next } = req.body as { next: FakeAi['agreements'][number] };
+    const idOf = (name?: string) => (db.prepare('SELECT id FROM cakes WHERE name = ?').get(name ?? '') as { id: number } | undefined)?.id ?? null;
+    if (ai instanceof FakeAi) ai.agreements.push(next.map((a) => ({ cakeId: idOf(a.cakeName), ...a })));
+    return reply.send({ ok: true });
+  });
   app.post('/__test/ingest', async (req, reply) => {
     const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });

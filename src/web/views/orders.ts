@@ -18,6 +18,8 @@ const unitWrap = (unit: 'kg' | 'piece', hide: boolean) => `data-unit-field="${un
 export interface FormVals {
   cakeId: string; weight: string; qty: string; packaging: string; decor: string;
   dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; notes: string;
+  /** the price agreed in the chat and the cake it was agreed for (AI confirm form only) */
+  unitPrice?: string; unitPriceFor?: string;
 }
 
 /** What the decor is has no field of its own (owner 2026-12-16): found by the AI or kept on an older order, it is a line of the notes. */
@@ -34,6 +36,7 @@ export function valsFromInput(i: Partial<OrderInput> & { cakeName?: string }, cl
     decor: i.decorCents ? num(i.decorCents / 100) : '',
     dueDate: i.dueDate ?? '', dueTime: i.dueTime ?? '12:00', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
     notes: withDecorNote(i.notes ?? '', i.decorLabel),
+    ...(i.unitPriceCents ? { unitPrice: num(i.unitPriceCents / 100), unitPriceFor: i.cakeId ? String(i.cakeId) : '' } : {}),
   };
 }
 
@@ -54,7 +57,10 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
   const packCents = b.packaging?.trim() ? parseEur(b.packaging) ?? NaN : 0;
   const decor = b.decor?.trim() ? parseEur(b.decor) ?? NaN : 0;
   const weight = b.weight?.trim() ? parseKgToGrams(b.weight) ?? NaN : null;
+  // an agreed price belongs to its cake: for another cake, or left empty, the catalogue price applies
+  const own = !!b.unitPrice?.trim() && (!b.unitPriceFor || b.unitPriceFor === b.cakeId);
   return {
+    ...(own ? { unitPriceCents: parseEur(b.unitPrice) ?? NaN } : {}),
     cakeId: Number(b.cakeId) || 0, weightG: weight, qty: b.qty?.trim() ? Number(b.qty) : null,
     packagingLabel: packCents ? PACKAGING_LABEL : '', packagingCents: packCents, packagingCostCents: Number.isNaN(packCents) ? null : packCents,
     decorLabel: '', decorCents: decor,
@@ -64,7 +70,7 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
 }
 
 export function valsFromBody(b: Record<string, string>): FormVals {
-  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes'] as const;
+  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes', 'unitPrice', 'unitPriceFor'] as const;
   return Object.fromEntries(k.map((x) => [x, b[x] ?? ''])) as unknown as FormVals;
 }
 
@@ -76,7 +82,14 @@ ${cakeThumb(c.photo_url, c.name, 'thumb')}<span class="nm">${c.name}</span><span
 ${err ? html`<span class="err" id="e-cakeId">${err.message}</span>` : ''}</fieldset>`;
 }
 
-export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: { lockCake?: boolean } = {}): Raw {
+export interface OrderFieldOpts {
+  lockCake?: boolean;
+  /** the chat has another price than the catalogue: its field and the sentence that says so */
+  agreedPrice?: { hint: string; unit: 'kg' | 'piece'; /** not clear that it was agreed: «check the price» */ doubt?: boolean };
+  /** shown under the time when the chat has none */
+  timeHint?: string;
+}
+export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: OrderFieldOpts = {}): Raw {
   const s = getSettings(db);
   const cakes = listCakes(db);
   const cake = cakes.find((c) => String(c.id) === v.cakeId);
@@ -84,11 +97,12 @@ export function orderFields(db: DB, v: FormVals, errors: FieldErr[], opts: { loc
   const clients = db.prepare('SELECT id, name FROM clients ORDER BY name COLLATE NOCASE LIMIT 500').all() as { id: number; name: string }[];
   return html`${errorSummary(errors)}
 ${opts.lockCake ? html`<input type="hidden" name="cakeId" value="${v.cakeId}">` : cakePicker(cakes, v.cakeId, errors)}
+${opts.agreedPrice ? html`${field({ name: 'unitPrice', label: `${opts.agreedPrice.doubt ? 'Перевірте ціну' : 'Домовлена ціна'} за 1 ${opts.agreedPrice.unit === 'kg' ? 'кг' : 'шт'}, €`, value: v.unitPrice ?? '', inputmode: 'decimal', errors, hint: opts.agreedPrice.hint, wrap: v.unitPriceFor ? `data-price-for="${Number(v.unitPriceFor) || 0}"${v.cakeId !== v.unitPriceFor ? ' hidden' : ''}` : '' })}<input type="hidden" name="unitPriceFor" value="${v.unitPriceFor ?? ''}">` : ''}
 <div class="grid2">
 ${stepperField({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Від 0,2 кг. Напр. 1,5', step: 0.5, unit: 'кг', wrap: unitWrap('kg', piece) })}
 ${field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors, wrap: unitWrap('piece', !piece) })}
 ${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
-${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors })}
+${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors, hint: opts.timeHint })}
 ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off', cls: 'wide-m' })}
 </div>
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>

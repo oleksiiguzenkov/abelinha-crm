@@ -154,6 +154,21 @@ test('deleted_value_stays_deleted', async () => {
   const l = await take(w, { ...form, name: 'Йогурт', unit: 'g', pack: '500', price: '2', store: 'Auchan', product: String(id), photo_was: '' }); assert.equal(l.form.price, '1,65'); assert.equal((await ask({ ...l.form, price: '' })).v.price, '');
 });
 
+test('lidl_price_not_under_another_shop', async () => {
+  // review 2: the tag shows only a shop's name, and it is not Lidl
+  const SHOP: Partial<ProductPhotoT> = { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: 'CONTINENTE' };
+  const { w, form } = await shot(); const t = await take(w, form);
+  const ask = async (f: Record<string, string>, read = SHOP) => { w.ai.photos.push(read); return (JSON.parse((await tag(w, await plainJpeg(), f)).body) as { card: Card }).card; };
+  const a = await ask(t.form); assert.deepEqual([a.v.unit, a.v.pack, a.v.price, a.v.store], ['g', '500', '', 'Continente']); assert.equal(a.src, 'На ціннику магазин Continente, тому ціну з Lidl прибрано.'); assert.equal(JSON.parse(a.net).price, undefined);
+  const typed = await ask({ ...t.form, price: '9' }); assert.deepEqual([typed.v.price, typed.v.store], ['9', 'Continente'], 'her own price stays'); assert.doesNotMatch(typed.src, /прибрано/);
+  const gone = await ask({ ...t.form, price: '' }); assert.equal(gone.v.price, ''); assert.doesNotMatch(gone.src, /прибрано/, 'there was no price to remove');
+  const lidl = await ask(t.form, { ...SHOP, store: 'LIDL' }); assert.deepEqual([lidl.v.price, lidl.v.store], ['1,65', 'Lidl']);
+  const priced = await ask(t.form, { ...SHOP, packPriceEur: 1.29 }); assert.deepEqual([priced.v.price, priced.v.store], ['1,29', 'Continente']);
+  // without JavaScript, then saved: no price and no Lidl link under the other shop
+  const v = await shot(); const u = await take(v.w, v.form); v.w.ai.photos.push(SHOP); const page = await tag(v.w, await plainJpeg(), u.form, false); assert.match(page.body, /тому ціну з Lidl прибрано/); assert.equal(value(page.body, 'price'), '');
+  const p = getProduct(v.w.db, idOf((await v.w.post('/prices', { ...u.form, price: value(page.body, 'price'), store: value(page.body, 'store'), net: value(page.body, 'net') })).location))!; assert.deepEqual([p.store, p.price_cents, p.lidl_plus_id], ['Continente', null, null]);
+});
+
 test('lidl_silent_failures', async () => {
   const quiet = async (w: Web, url: string) => { const h = (await w.get(url)).body; assert.deepEqual(keys(h), []); assert.doesNotMatch(h, /Схоже в Lidl/); };
   const off = await web(); off.ai.photos.push(YOGURT); const s = await shoot(off, await plainJpeg()); const h = (await off.get(s.url)).body; assert.doesNotMatch(h, /data-look/); await quiet(off, s.url); assert.equal(off.lidlPlus.requests.length, 0);
