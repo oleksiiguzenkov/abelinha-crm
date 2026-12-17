@@ -1418,7 +1418,7 @@
     let ctl = null, lastQ = ''; let told = '';
     // the picked product's price and what stood there before it, for settlePrice; `it` = the picked product
     let picked = null; let stood = null;
-    const listed = lidlBox.dataset.listed; // a listed product's unit: recipes count in it, so a pick never changes it
+    const listed = !!lidlBox.dataset.listed; // a listed product: recipes count in its unit, so a pick never changes it
     const eur = eurOf;
     const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) { setValue(el, v); el.dispatchEvent(new Event('change', { bubbles: true })); } };
     const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'].forEach((n) => { hid(n).value = ''; }); };
@@ -1437,24 +1437,25 @@
     const fillIds = (it) => { hid('plus_id').value = it.id; hid('plus_q').value = lastQ; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || ''; };
     const at = (n) => form.elements.namedItem(n); const AMOUNT = ['unit', 'pack', 'price'];
     const pick = (it) => {
-      clearWeb(); fillIds(it); const shopWas = at('store').value === '+' ? at('store_new').value.trim() : at('store').value;
-      const read = packOf(it.pack); const odd = !!listed && !!read && read.unit !== listed; const pk = odd ? null : read; const now = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value])); const was = picked; picked = null; told = '';
+      clearWeb(); fillIds(it); const shopNow = at('store').value === '+' ? at('store_new').value.trim() : at('store').value;
+      const read = packOf(it.pack); const own = at('unit').value; const odd = listed && (!read || read.unit !== own); const pk = odd ? null : read; const now = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value])); const was = picked; picked = null; told = '';
       // what stood there before the first card: it comes back when Lidl's price goes. A second pick: the first one's price and pack go first
-      if (!was || !(was.gone || (was.net.price && now.price === was.net.price))) stood = now;
+      const untouched = listed && was && shopNow === 'Lidl' && AMOUNT.every((n) => now[n] === was.left[n]); // a pick that gave no price
+      if (!was || !(was.gone || untouched || (was.net.price && now.price === was.net.price))) stood = { ...now, store: shopNow };
       else { set('f-price', stood.price); ['unit', 'pack'].forEach((n) => { if (now[n] === was.net[n]) set(`f-${n}`, stood[n]); }); }
       const net = {}; const price = it.priceCents != null && !odd ? (it.priceCents / 100).toFixed(2).replace('.', ',') : '';
+      // a listed product's price belongs to the shop it was saved with, not to the shop of an earlier pick
+      if (listed && !price && stood.store.toLowerCase() !== 'lidl') set('f-price', '');
       // no price in Lidl and hers is there: it stays with the pack she typed it for
       if (pk && (price || !at('price').value.trim() || !at('pack').value.trim())) { net.unit = pk.unit; net.pack = String(Math.round(pk.qty * 100) / 100).replace('.', ','); set('f-unit', net.unit); set('f-pack', net.pack); }
       set('f-store', 'Lidl'); if (price) { net.price = price; set('f-price', price); }
-      // a listed product's price belongs to the shop it was saved with
-      else if (listed && shopWas.toLowerCase() !== 'lidl') set('f-price', '');
       const b = stood; picked = { it, net, gone: '', sources: [
         ...(price ? [{ kind: 'card', shops: ['lidl'], unit: pk ? net.unit : '', pack: pk ? net.pack : '', price, say: '', other: `ціна там ${price} € лише за ${it.pack}, тому ціну не вписано.` }] : []),
-        ...(b.price ? [{ kind: 'before', shops: listed && shopWas ? [shopWas.toLowerCase()] : null, ...b, say: `тому повернуто вашу ціну: ${b.price} €.`, other: `ваша ціна ${b.price} € була за іншу упаковку, тому її не вписано.` }] : []),
+        ...(b.price ? [{ kind: 'before', shops: listed && b.store ? [b.store.toLowerCase()] : null, unit: b.unit, pack: b.pack, price: b.price, say: `тому повернуто вашу ціну: ${b.price} €.`, other: `ваша ціна ${b.price} € була за іншу упаковку, тому її не вписано.` }] : []),
       ] };
       lidlName.value = lidlName.value.trim() || lastQ;
-      showChosen(it);
-      if (odd) { const p = document.createElement('p'); p.className = 'small'; p.dataset.lidlNote = ''; p.textContent = `У Lidl упаковка ${it.pack}, а в рецептах цей продукт рахується ${{ g: 'у грамах', ml: 'у мілілітрах', pcs: 'у штуках' }[listed]}. Впишіть упаковку й ціну самі.`; lidlBox.append(p); }
+      showChosen(it); picked.left = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value]));
+      if (odd) { const p = document.createElement('p'); p.className = 'small'; p.dataset.lidlNote = ''; p.textContent = read ? `У Lidl упаковка ${it.pack}, а в рецептах цей продукт рахується ${{ g: 'у грамах', ml: 'у мілілітрах', pcs: 'у штуках' }[own]}. Впишіть упаковку й ціну самі.` : 'Lidl не каже розмір упаковки. Впишіть упаковку й ціну самі.'; lidlBox.append(p); }
     };
     // the same for the Lidl search of a new product (settlePrice): the price stands only with its own shop and pack, unless she typed it
     form.addEventListener('input', (e) => { if (picked && e.target.name === 'price' && e.isTrusted) { picked.gone = ''; delete picked.net.price; } });

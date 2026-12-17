@@ -22,4 +22,22 @@ export async function listedLidl(page: Page) {
   const pcs = await make(`Кориця палички ${Date.now()}`, 'pcs');
   await page.goto(pcs); await f.name.fill('кориця'); await f.name.press('Space'); await tile.click();
   await expect(f.unit).toHaveValue('pcs'); await expect(f.pack).toHaveValue('40'); await expect(f.price).toHaveValue(''); await expect(box).toContainText('цей продукт рахується у штуках');
+  // she says it is sold in grams now: the gram tile fills the form
+  await page.goto(pcs); await f.unit.selectOption('g'); await f.name.fill('кориця'); await f.name.press('Space'); await tile.click(); await expect(f.pack).toHaveValue('30'); await expect(f.price).toHaveValue('0,78');
+  // a second pick: without a price, in another unit, or with a pack that cannot be read (review F1–F4)
+  const item = (id: string, pack: string | null, priceCents: number | null) => ({ id, title: `Canela ${id}`, pack, priceCents, image: 'https://mam.cdn.schwarz/m/1_m.png', img: '/static/cake-placeholder.svg' });
+  await page.route('**/prices/lidl-search?*', (r) => r.fulfill({ json: { pt: 'canela', items: [item('a', '30g', 78), item('b', '50g', null), item('c', '0,5l', 120), item('d', 'Emb. especial', 150)] } }));
+  const at = (n: number) => box.locator('.lidl-it').nth(n); const other = box.getByRole('button', { name: 'Інший' });
+  const listed = await make(`Кориця мелена ${Date.now()}`, 'g');
+  const open = async () => { await page.goto(listed); await f.name.fill('кориця'); await f.name.press('Space'); };
+  for (const [first, second, pack] of [[0, 1, '50'], [0, 2, '40'], [0, 3, '40'], [1, 2, '40'], [2, 1, '50'], [3, 1, '50']] as const) {
+    await open(); await at(first).click(); await other.click(); await at(second).click();
+    await expect(f.price, `${first}→${second}`).toHaveValue(''); await expect(f.pack, `${first}→${second}`).toHaveValue(pack); await expect(f.unit).toHaveValue('g'); await expect(f.store).toHaveValue('Lidl');
+    if (second !== 1) await expect(box).toContainText('Впишіть упаковку й ціну самі.');
+  }
+  for (const [first, second] of [[0, 0], [2, 0], [1, 0]] as const) {
+    await open(); await at(first).click(); await other.click(); await at(second).click(); await expect(f.price).toHaveValue('0,78'); await expect(f.pack).toHaveValue('30');
+    await pickStore(page, 'Continente'); await expect(f.price, `${first}→${second}→Continente`).toHaveValue('2,5'); await expect(f.pack).toHaveValue('40');
+  }
+  await page.unroute('**/prices/lidl-search?*');
 }
