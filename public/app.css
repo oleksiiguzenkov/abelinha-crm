@@ -25,7 +25,7 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; overflow-wrap: break-word; } /* a pasted link breaks instead of widening the page past the phone */
 /* the installed app keeps its scale, like any app: a pinch or a double tap left the page enlarged and shifted sideways (owner 2026-12-17) */
 @media (display-mode: standalone) { html { touch-action: pan-x pan-y; } }
 body { margin: 0; background: var(--cream); color: var(--cocoa); font: 500 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
@@ -581,6 +581,7 @@ label.iconbtn { cursor: pointer; }
 
 /* ---- order card */
 .ohero { display: grid; gap: 14px; }
+.ohero > * { min-width: 0; } /* a link in the notes widened the order and bake pages (review 212839 F1) */
 .ohero .photo { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: 280px; object-fit: cover; border-radius: var(--r-card); background: var(--sand); display: block; }
 .ohero .kicker { font-size: 13px; font-weight: 700; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ohero h2 { font: 600 26px/1.15 var(--serif); letter-spacing: -.01em; }
