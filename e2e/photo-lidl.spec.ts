@@ -76,7 +76,7 @@ test('she picks another shop: the Lidl price goes', async ({ page }) => {
   // a name that is not in the list
   await f.store.selectOption('Lidl'); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await pickStore(page, 'Mercado Azul'); await page.locator('#f-store-new').blur(); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Mercado Azul, тому ціну з Lidl прибрано.');
   // typed by her, even the same number: it stays
-  await f.store.selectOption('Lidl'); await lidlCards(page).first().click(); await f.price.fill(''); await f.price.fill('1,65'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('1,65');
+  await f.store.selectOption('Lidl'); await lidlCards(page).first().click(); await expect(page.locator('.pcard.is-busy')).toHaveCount(0); await f.price.fill(''); await f.price.fill('1,65'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('1,65');
   await f.save.click(); await expect(page).toHaveURL(/t=added/); await expect(f.price).toHaveValue('1,65'); await expect(f.store).toHaveValue('Continente');
 });
 
