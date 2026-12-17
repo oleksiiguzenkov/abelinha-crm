@@ -120,7 +120,7 @@ test('lidl_typed_values_stay', () => {
   assert.equal(t({}, { card: { priceCents: null } }).left, 'none');
   const stored: FormValues = { name: 'Йогурт', unit: 'pcs', pack: '4', price: '1', store: 'Lidl' }; const s = t(stored, { stored }); assert.deepEqual(s.v, stored, 'a listed product keeps its unit, and so its price'); assert.equal(s.left, 'pack');
   const card: Source[] = [{ kind: 'card', shops: ['lidl'], unit: 'g', pack: '500', price: '1,65', say: '', other: '' }]; const left = (over: Partial<FormValues>) => settlePrice({ ...l.v, ...over }, l.net, '', card).v.price;
-  assert.equal(left({ pack: '400' }), '', 'the card\'s price does not stay beside another pack'); assert.equal(left({ unit: 'ml' }), ''); assert.equal(left({}), '1,65'); assert.equal(left({ pack: '400', price: '2' }), '2');
+  assert.equal(left({ pack: '400' }), '', 'the card\'s price does not stay beside another pack'); assert.equal(left({ unit: 'pcs' }), ''); assert.equal(left({ unit: 'ml' }), '1,65', '1 ml = 1 g (owner 2026-12-17)'); assert.equal(left({}), '1,65'); assert.equal(left({ pack: '400', price: '2' }), '2');
 });
 
 test('card_price_of_another_pack', async () => {

@@ -8,7 +8,8 @@ import { web, ORIGIN, type Web } from './webkit.ts';
 import { shoot, tag, value, values } from './photoKit.ts';
 import { plainJpeg } from './photoFixtures.ts';
 import { FAKE_KEY, solidPng } from '../src/integrations/imageSearch.ts';
-import type { ProductPhotoT } from '../src/ai/client.ts';
+import type { AiClient, ProductPhotoT } from '../src/ai/client.ts';
+import { productQuery } from '../src/domain/photoSearch.ts';
 import { createProduct, getProduct, listProducts } from '../src/domain/catalog.ts';
 import { saveOwnPhoto } from '../src/domain/productPhotos.ts';
 import { retention } from '../src/jobs/maintenance.ts';
@@ -82,6 +83,14 @@ test('cards_up_to_12', async () => {
     assert.match(s.html, /<span class="pcard-m">Continente<\/span>/); assert.equal((s.html.match(/<img src="\/prices\/photo\/small\//g) ?? []).length, want);
     assert.doesNotMatch(s.html, /img\.example\.pt/, 'no address of another site');
   }
+});
+
+test('slow_translation_never_holds_the_search', async () => {
+  const { w } = await royal(); const p = getProduct(w.db, listed(w, { name: 'Смородина' }))!; const t = Date.now();
+  const ai = (f: () => Promise<{ pt: string }>) => ({ groceryPt: f }) as unknown as AiClient;
+  assert.equal(await productQuery(w.db, ai(() => new Promise(() => {})), p, t, 50), 'Смородина supermercado Portugal'); assert.ok(Date.now() - t < 2000);
+  assert.equal(await productQuery(w.db, ai(() => Promise.reject(new Error('down'))), p, t), 'Смородина supermercado Portugal');
+  assert.equal(await productQuery(w.db, ai(async () => ({ pt: 'groselha' })), p, t), 'groselha supermercado Portugal');
 });
 
 test('query_words', async () => {

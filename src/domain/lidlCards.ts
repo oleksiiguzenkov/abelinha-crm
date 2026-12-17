@@ -1,7 +1,7 @@
 // «Схоже в Lidl» on the form of a photographed product (owner 2026-12-16): free goods from the connected Lidl Plus catalogue, without AI.
 // Plain word rules choose them: the catalogue's brand must be on the pack, and at least one more word of the title too.
 import type { DB } from '../db/index.ts';
-import { packFromText } from '../integrations/lidlShopping.ts';
+import { packFromText, sameMeasure } from '../integrations/lidlShopping.ts';
 import type { LidlCandidate } from '../integrations/lidlSite.ts';
 import { loadShot, noSize, packOf, saveNotes, FORM_FIELDS, type FormValues, type Reading, type Unit } from './photoProduct.ts';
 import { hold } from './photoSearch.ts';
@@ -127,7 +127,7 @@ export interface Settled { v: FormValues; net: Partial<FormValues>; gone: string
  *  public/app.js has the same function for the page; the test `price_source_table` runs both on every case. */
 export function settlePrice(v: FormValues, net: Partial<FormValues>, gone: string, sources: Source[], typed = false): Settled {
   const shop = v.store.trim(); const at = shop.toLowerCase(); const size = ['unit', 'pack'] as const; const amount = (s: string) => Number(s.replace(/\s/g, '').replace(',', '.'));
-  const here = (s: Source) => !s.shops || s.shops.includes(at); const same = (k: 'unit' | 'pack', s: Source) => (k === 'unit' ? v.unit === s.unit : amount(v.pack) === amount(s.pack)); const fit = (s: Source) => !s.pack || size.every((k) => same(k, s));
+  const here = (s: Source) => !s.shops || s.shops.includes(at); const same = (k: 'unit' | 'pack', s: Source) => (k === 'unit' ? sameMeasure(v.unit, s.unit) : amount(v.pack) === amount(s.pack)); const fit = (s: Source) => !s.pack || size.every((k) => same(k, s));
   const put = v.price.trim() ? sources.find((s) => s.kind === gone && s.price === v.price) : undefined;
   const now = net.price && v.price === net.price ? 'card' : put ? put.kind : gone.startsWith('1') && !v.price.trim() ? 'none' : 'hers';
   const head = shop ? `Обрано магазин ${shop}, ` : 'Магазин не обрано, ';

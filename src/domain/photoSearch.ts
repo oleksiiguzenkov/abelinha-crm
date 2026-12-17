@@ -55,9 +55,10 @@ export const queryFor = (name: string) => { const n = clean(name, QUERY_MAX - 9)
 export const shotQuery = (r: Reading, typed: string) => queryFor(r.namePt || r.name || typed);
 /** A listed product is found as it stands in a shop, not as a berry on its bush (owner 2026-12-17): its name from a receipt or Lidl, else
  *  the Portuguese word of the Lidl search (the same kept translation), with the shop words. */
-export async function productQuery(db: DB, ai: AiClient, p: Product, now: number): Promise<string> {
+export async function productQuery(db: DB, ai: AiClient, p: Product, now: number, limitMs = 6000): Promise<string> {
   const seen = ptNameFor(db, p.id, p.store); if (seen) return queryFor(seen);
-  const pt = await ptTerm(db, ai, p.name, now).catch((e) => { log('photo_words_failed', { err: errCode(e) }); return ''; });
+  // a slow translation never holds the search back: it goes on by itself and is kept for the next one
+  let pt = ''; await hold(ptTerm(db, ai, p.name, now).then((w) => { pt = w; }).catch((e) => log('photo_words_failed', { err: errCode(e) })), limitMs);
   const n = clean(pt || p.name, QUERY_MAX - 22); return n ? `${n} supermercado Portugal` : '';
 }
 
