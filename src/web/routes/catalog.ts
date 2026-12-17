@@ -131,7 +131,7 @@ ${missing.has(c.id) ? chip('Немає рецепта', 'warn') : cost?.costInco
     const videos = loadVideos(db, id);
     const photo = html`<div class="card">${cakeThumb(c.photo_url, c.name, 'cover')}<div class="pad stack"><span class="small muted" lang="pt">${c.name_pt}</span>${row?.summary ? html`<p>${row.summary}</p>` : ''}
 </div></div>`;
-    const ingredients = section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`);
+    const ingredients = section(`Склад на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}`, r && r.lines.length ? html`<ul class="shop amounts">${r.lines.map((l) => html`<li class="row"><span class="grow"><strong>${l.name}</strong>${l.productId ? html` <span class="small muted pt" lang="pt">${ptNameFor(db, l.productId) ?? ''}</span>` : ''}</span><span class="num">${fmtNeed(l.qty, l.baseUnit)}</span></li>`)}</ul>` : html`<p class="small muted">Рецепта ще немає.</p>`);
     const how = steps.length ? section('Кроки', html`<ol class="stack">${steps.map((x) => html`<li>${x}</li>`)}</ol>`) : '';
     const side = html`<div class="stack r-side">${qt ? html`<div class="card pad lines">${moneyLine('Ціна', c.price_cents)}${moneyLine('Продукти', qt.ingredientsCents)}${moneyLine('Прибуток', c.price_cents - qt.ingredientsCents, { total: true })}${qt.costIncomplete ? html`<p class="small">${chip('Немає ціни', 'warn')} ${qt.missing.join(', ')}</p>` : ''}</div>` : ''}
 ${button('Змінити рецепт', { href: `/recipes/${id}/edit`, kind: 'primary' })}${button('Нове замовлення', { href: `/orders/new?cake=${id}` })}
@@ -388,7 +388,7 @@ ${photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', ca
 ${keptBanner(qs.kept)}
 <div class="lidl-find" data-lidl-list-find aria-live="polite"></div>
 ${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name, 'md')}
-<span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)} · ${p.store}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
+<span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)}${p.store ? ` · ${p.store}` : ''}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
 <span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a></div>`; })}</div>
 <div class="hstack sticky-actions"><label class="pickall"><input type="checkbox" data-pick-all> Вибрати всі</label>${button('Видалити вибрані', { kind: 'danger', attrs: 'data-bulk-btn' })}</div></form>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new' }))}`;
     return sendHtml(reply, shell(db, { title: 'Ціни продуктів', active: 'more', body: body2, toast: qs.t }));
@@ -404,6 +404,9 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
     const find = photoFind(p, shot, v, note.find);
     const store = v.store_other === '1' && !v.store ? '+' : v.store === undefined ? p?.store ?? 'Lidl' : v.store === p?.store ? v.store : storeFor(db, v.store);
     const hist = p ? priceHistory(db, p.id) : [];
+    // a listed product with only a name (no price, no shop): its Lidl search starts by itself
+    const bare = !!p && p.price_cents === null && !p.store.trim();
+    const lidlSearch = (unit = '') => html`<div class="lidl-find" data-lidl-find data-listed="${unit}" aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`;
     const names = p ? ptNames(db, p.id) : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}
 ${shot ? html`<div class="stack shot-top"><div class="lidl-chosen web-chosen"><span class="pic"><img src="/prices/web-pick/${shot}" alt="Ваш знімок" data-zoom="Ваш знімок"></span>${sayBlock || html`<span class="grow shot-say" role="status" data-shot-say>${sayText(took ? { head: 'Ваш знімок', lines: [] } : SNAPSHOT)}</span>`}</div>
@@ -411,9 +414,9 @@ ${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'p
       : html`${say ? html`<div class="banner warn">${sayBlock}</div>` : ''}${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', camera: 'Сфотографувати товар', busy: 'Читаю упаковку…', errors, jsOnly: true })}`}<div class="cols">
 <form method="post" action="${p ? `/prices/${p.id}` : '/prices'}" class="card pad stack" id="pform">${shot || find ? raw(ENTER_SAVES) : ''}${errorSummary(errors)}
 ${shot ? html`<div class="find" data-lidl-cards ${notes && !notes.lidl && lidlAsks(notes.reading) && secretGet(db, ctx.secretKey, 'lidl_refresh_token') ? raw('data-look') : ''}>${lidl}</div>${find}` : ''}
-${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${p || shot ? '' : ' data-lidl-search autocomplete="off"'}`, hint: p || shot ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
+${field({ name: 'name', label: 'Назва українською', value: v.name ?? p?.name ?? '', errors, multiline: true, attrs: `maxlength="${Math.max(HTML_MAX, p?.name.length ?? 0)}"${shot ? '' : ` data-lidl-search${bare ? '="now"' : ''} autocomplete="off"`}`, hint: shot ? undefined : 'Напишіть назву й поставте пробіл — покажу товари з Lidl' })}
 ${shot ? html`<input type="hidden" name="web_pick" value="${shot}">${p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<input type="hidden" name="web_pt" value="${v.web_pt ?? ''}">`}<input type="hidden" name="net" value="${JSON.stringify(netOf(v))}"><input type="hidden" name="lidl" value="${v.lidl ?? ''}"><input type="hidden" name="lidl_gone" value="${/^(own|photo|tag|1(:.{0,200})?)$/.test(v.lidl_gone ?? '') ? v.lidl_gone : ''}"><input type="hidden" name="lidl_off" value="${offOf(v)}">`
-      : p ? html`<input type="hidden" name="product" value="${p.id}">` : html`<div class="lidl-find" data-lidl-find aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q', 'web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
+      : p ? html`<input type="hidden" name="product" value="${p.id}">${lidlSearch(p.base_unit)}` : html`${lidlSearch()}${(['web_pick', 'web_pt'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}
 <div class="webfind" data-web-find hidden><p class="small muted">Немає в Lidl? Надиктуйте або напишіть, що шукати (марка, вага), — знайду в португальських інтернет-магазинах і заповню форму.</p>
 <div class="hstack wrap"><button type="button" class="btn mic" data-web-mic aria-pressed="false" hidden>${icon('mic', 18)} <span class="lbl">Надиктувати</span></button><button type="button" class="btn" data-web-text>${icon('search', 18)} Знайти в інтернеті</button></div>
 <p class="small" data-web-status role="status" aria-live="polite"></p><div data-web-card></div></div>`}
@@ -472,7 +475,7 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   };
   // ?name= comes from the «Ціни продуктів» Lidl search when a pick's pack could not be read: the form opens with the name and searches at once
   app.get('/prices/new', async (req, reply) => { if (q(req).shot) return shotForm(reply, q(req).shot, q(req).new === '1'); return productForm(reply, null, [], 200, q(req).name ? { name: String(q(req).name).replace(/\s+/g, ' ').trim().slice(0, 120) } : {}); });
-  /** A product picked in the «Новий продукт» Lidl search (hidden fields): only a Lidl Plus CDN image, short texts. */
+  /** A product picked in the form's Lidl search (hidden fields): only a Lidl Plus CDN image, short texts. */
   const plusPick = (b: Record<string, string>): LidlCandidate | null => {
     const id = String(b.plus_id ?? '').trim(); const title = String(b.plus_title ?? '').trim(); const image = String(b.plus_image ?? '').trim();
     if (!/^[\w.-]{1,64}$/.test(id) || !title || title.length > 120) return null;
@@ -941,6 +944,9 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
       updateProduct(db, p.id, { name: x.name, base_unit: x.unit, pack_qty: pack, store: x.store, price_cents: x.price }, today(), ctx.now());
       const card = cardOf(b, { store: x.store, pack }, x.unit ?? p.base_unit); const said: PhotoSaid = SHOT.test(b.web_pick ?? '') ? shotPhotoFor(p.id, b) : foundPhotoFor(p.id, b) ? 'saved' : 'saved_no_photo';
       if (card) await adoptPlusCandidate(photoDeps(), p.id, card, true);
+      // picked in the form's Lidl search: the Lidl link and photo, as for a new product; an own photo stays
+      const pick = SHOT.test(b.web_pick ?? '') || x.store !== 'Lidl' ? null : plusPick(b);
+      if (pick) await adoptPlusCandidate(photoDeps(), p.id, pick);
       return seeBack(reply, b.back, '/prices', said);
     }
     catch (e) { const f = fieldErrors(e, 'name'); return productForm(reply, p, f.errors, f.status, b); }
@@ -1097,7 +1103,7 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
 <form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to === ALL_TO ? '' : r.to })}${button('Показати', { sm: true })}</form>
 <p class="muted small">${r.to === ALL_TO ? `Усі замовлення з ${ukDayShort(r.from)}` : `${ukDayShort(r.from)} – ${ukDayShort(r.to)}`} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
 ${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
-${l.groups.length ? l.groups.map((g) => section(`${g.store} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
+${l.groups.length ? l.groups.map((g) => section(`${g.store || 'Магазин не вказано'} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="need" value="${i.toBuy}"><input type="hidden" name="back" value="${kind}">
 <button class="check" type="submit" aria-pressed="${i.bought}" aria-label="${i.bought ? 'Не куплено' : 'Куплено'}: ${i.name}">${i.bought ? '✓' : ''}</button></form>` : ''}
 ${productThumb(i.photo, i.name, 'md')}

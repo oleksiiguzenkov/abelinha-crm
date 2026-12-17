@@ -5,7 +5,7 @@ import { web } from './webkit.ts';
 import { TEST_ENV, NOW, freshDb } from './helpers.ts';
 import { deriveKey } from '../src/lib/crypto.ts';
 import { kvGet, secretSet } from '../src/domain/kv.ts';
-import { getProduct } from '../src/domain/catalog.ts';
+import { createProduct, getProduct } from '../src/domain/catalog.ts';
 import { ptNameFor } from '../src/domain/receipts.ts';
 import { ptTerm, cleanName } from '../src/domain/lidlSearch.ts';
 import { FakeAi } from '../src/ai/client.ts';
@@ -225,4 +225,23 @@ test('quick_pick_reuses_the_product_with_the_same_unit', async () => {
   const r = await w.post('/products/quick', { name: 'Кориця', unit: 'g', pack: '30', price: '0,78', plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png', plus_pack: '30g' });
   const j = JSON.parse(r.body);
   assert.equal(j.id, g.id); assert.equal(j.existed, true); assert.equal(j.name, 'Кориця');
+});
+
+// owner 2026-12-17 Desktop/1.png: «почему тут нет поиска по Лидлу при наборе названия?» — on the page of a listed product
+const CANELA = { plus_id: '8835544065899_PT', plus_title: 'Kania Canela em Pau', plus_image: 'https://mam.cdn.schwarz/m/6597020_m.png?im=Resize%3D%28768%29', plus_pack: '30g' };
+test('a_listed_product_has_the_lidl_search_and_a_pick_links_it', async () => {
+  const w = await web(); secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
+  const bare = createProduct(w.db, { name: 'Імбир мелений', base_unit: 'g', pack_qty: 1000, store: '', price_cents: null });
+  const page = (await w.get(`/prices/${bare}`)).body;
+  assert.match(page, /data-lidl-search="now"/, 'only a name: the search starts by itself'); assert.match(page, /data-lidl-find data-listed="g"/); assert.match(page, /name="plus_id"/);
+  const full = createProduct(w.db, { name: 'Мед', base_unit: 'g', pack_qty: 500, store: 'Lidl', price_cents: 309 });
+  assert.doesNotMatch((await w.get(`/prices/${full}`)).body, /data-lidl-search="now"/);
+  const r = await w.post(`/prices/${bare}`, { name: 'Імбир мелений', unit: 'g', pack: '30', price: '0,78', store: 'Lidl', ...CANELA });
+  assert.equal(r.status, 303, r.body.slice(0, 300));
+  const p = getProduct(w.db, bare)!;
+  assert.deepEqual([p.name, p.pack_qty, p.price_cents, p.store, p.lidl_plus_id, p.photo_source], ['Імбир мелений', 30, 78, 'Lidl', '8835544065899_PT', 'lidlplus']);
+  assert.equal(ptNameFor(w.db, bare, 'Lidl'), 'Kania Canela em Pau');
+  // saved for another shop: no Lidl link
+  await w.post(`/prices/${full}`, { name: 'Мед', unit: 'g', pack: '500', price: '4', store: 'Continente', ...CANELA });
+  assert.equal(getProduct(w.db, full)!.lidl_plus_id ?? null, null);
 });

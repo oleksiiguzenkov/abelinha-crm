@@ -144,18 +144,20 @@ ${q.ingredients.length ? html`<details open><summary><strong>Що купити</
 }
 
 function ingredientList(db: DB, q: Quote): Raw {
-  return html`<ul class="shop">${q.ingredients.map((i) => {
+  return html`<ul class="shop amounts">${q.ingredients.map((i) => {
     const p = i.productId ? getProduct(db, i.productId) : undefined;
     const pt = i.productId ? ptNameFor(db, i.productId, p?.store) : null;
     return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
-<span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)} · ${i.store}</span></span>
+<span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.store ? ` · ${i.store}` : ''}</span></span>
 <span class="num">${i.costCents === null ? '—' : eur(i.costCents)}</span></li>`;
   })}</ul>`;
 }
 
+/** Under 10 g or ml one decimal stays: 0,5 г of gelatine is not 1 г. */
+const small = (n: number) => (n < 10 ? num(n, n < 0.1 ? 2 : 1) : String(Math.round(n)));
 export function fmtNeed(n: number, unit: string): string {
-  if (unit === 'g') return n >= 1000 ? `${num(n / 1000)} кг` : `${Math.round(n)} г`;
-  if (unit === 'ml') return n >= 1000 ? `${num(n / 1000)} л` : `${Math.round(n)} мл`;
+  if (unit === 'g') return n >= 1000 ? `${num(n / 1000)} кг` : `${small(n)} г`;
+  if (unit === 'ml') return n >= 1000 ? `${num(n / 1000)} л` : `${small(n)} мл`;
   return `${num(n, n % 1 ? 1 : 0)} шт`;
 }
 

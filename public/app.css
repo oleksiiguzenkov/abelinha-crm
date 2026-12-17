@@ -953,6 +953,11 @@ dialog.zoom .zoom-x { position: absolute; top: -14px; right: -14px; width: 44px;
   ul.shop .shop-r:has(> details.home[open]) { flex: initial; }
   ul.shop details.home[open] { flex: 1 0 100%; }
   ul.shop details.home[open] > form { width: 100%; box-sizing: border-box; }
+  /* a recipe's or an order's ingredients: name left, amount right on one line */
+  ul.shop.amounts > li, ul.shop.amounts > li.row:has(> .thumb.md) { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+  ul.shop.amounts > li > .grow { display: block; flex: 1 1 auto; min-width: 0; }
+  ul.shop.amounts > li > .grow > strong { font-size: 15px; overflow-wrap: anywhere; }
+  ul.shop.amounts > li > .num { flex: none; }
 }
 
 /* «Новий продукт» → «Знайти в інтернеті» (owner 2026-12-14): voice or typed search in Portuguese shops */
