@@ -14,6 +14,7 @@ import type { ProductPhotoT } from '../src/ai/client.ts';
 import { near, pickLidl, lidlQueries, weakQueries, takeCard, strayPrice } from '../src/domain/lidlCards.ts';
 import type { FormValues } from '../src/domain/photoProduct.ts';
 import { createProduct, getProduct, listProducts } from '../src/domain/catalog.ts';
+import { fillPlusPrice } from '../src/domain/productPhotos.ts';
 import { ptNames } from '../src/domain/receipts.ts';
 
 const MEASURED = fakeLidlShopping().state.measured;
@@ -97,7 +98,7 @@ test('lidl_card_taken', async () => {
   assert.equal(p.lidl_plus_id, '7700000000021_PT'); assert.match(p.lidl_title!, /Iogurte Grego de Morango/); assert.deepEqual(fs.readFileSync(path.join(w.mediaDir, 'products', path.basename(p.photo_url!))), pic);
   // given back, the values and the link stay; another shop or pack: no link
   const b = await shot(); const u = await take(b.w, b.form); const q = getProduct(b.w.db, idOf((await b.w.post('/prices', { ...u.form, photo_pick: '' })).location))!; assert.equal(q.lidl_plus_id, '7700000000021_PT'); assert.equal(q.photo_source, 'own');
-  const d = await shot(); const v = await take(d.w, d.form); assert.equal(getProduct(d.w.db, idOf((await d.w.post('/prices', { ...v.form, store: 'Continente' })).location))!.lidl_plus_id, null);
+  const d = await shot(); const v = await take(d.w, d.form); assert.equal(getProduct(d.w.db, idOf((await d.w.post('/prices', { ...v.form, store: 'Continente', price: '' })).location))!.lidl_plus_id, null);
   // a listed product gets the card's price and its link too
   const e = await shot(); const id = createProduct(e.w.db, { name: 'Йогурт', base_unit: 'g', pack_qty: 500, store: 'Auchan', price_cents: 200, price_date: '2026-12-01' }, NOW);
   const x = await take(e.w, { ...e.form, name: 'Йогурт', unit: 'g', pack: '500', price: '2', store: 'Auchan', product: String(id), photo_was: '' }); await e.w.post(`/prices/${id}`, x.form);
@@ -112,11 +113,12 @@ test('lidl_typed_values_stay', () => {
   const read = { unit: 'g', pack: '450' }; assert.deepEqual([t(read, { read }).v.pack, t(read, { read }).v.price], ['500', '1,65'], 'a size read on the photo gives way');
   const priced = { unit: 'g', pack: '450', price: '1,80', store: 'Continente' }; const p = t(priced, { read: priced }); assert.deepEqual([p.v.pack, p.v.price, p.v.store, p.left], ['450', '1,80', 'Continente', 'photo'], 'a photographed price stays with its pack and shop');
   // another card replaces only what the first one brought
-  const a = t({ store: 'Auchan' }); const b = takeCard(a.v, a.net, {}, c({ pack: '1kg', priceCents: 249 })); assert.deepEqual([b.v.pack.replace(/\s/g, ''), b.v.price, b.v.store], ['1000', '2,49', 'Auchan']);
+  const a = t({ store: 'Auchan' }); const b = takeCard(a.v, a.net, {}, c({ pack: '1kg', priceCents: 249 })); assert.deepEqual([b.v.pack.replace(/\s/g, ''), b.v.price, b.v.store, b.left], ['1000', '', 'Auchan', 'shop'], 'her shop stays, and Lidl\'s price is not put under it (review 3)');
+  const l = t({}); const l2 = takeCard(l.v, l.net, {}, c({ pack: '1kg', priceCents: 249 })); assert.deepEqual([l2.v.pack.replace(/\s/g, ''), l2.v.price, l2.v.store], ['1000', '2,49', 'Lidl']);
   const typed = takeCard({ ...a.v, price: '9' }, a.net, {}, c({ pack: '500g', priceCents: 99 })); assert.equal(typed.v.price, '9', 'typed after the card');
   assert.equal(t({}, { card: { priceCents: null } }).left, 'none');
   const stored: FormValues = { name: 'Йогурт', unit: 'pcs', pack: '4', price: '1', store: 'Lidl' }; const s = t(stored, { stored }); assert.deepEqual(s.v, stored, 'a listed product keeps its unit, and so its price'); assert.equal(s.left, 'pack');
-  assert.ok(strayPrice({ ...a.v, pack: '400' }, a.net, c())); assert.ok(!strayPrice(a.v, a.net, c())); assert.ok(!strayPrice({ ...a.v, pack: '400', price: '2' }, a.net, c()));
+  assert.ok(strayPrice({ ...l.v, pack: '400' }, l.net, c())); assert.ok(!strayPrice(l.v, l.net, c())); assert.ok(!strayPrice({ ...l.v, pack: '400', price: '2' }, l.net, c()));
 });
 
 test('card_price_of_another_pack', async () => {
@@ -167,6 +169,27 @@ test('lidl_price_not_under_another_shop', async () => {
   // without JavaScript, then saved: no price and no Lidl link under the other shop
   const v = await shot(); const u = await take(v.w, v.form); v.w.ai.photos.push(SHOP); const page = await tag(v.w, await plainJpeg(), u.form, false); assert.match(page.body, /тому ціну з Lidl прибрано/); assert.equal(value(page.body, 'price'), '');
   const p = getProduct(v.w.db, idOf((await v.w.post('/prices', { ...u.form, price: value(page.body, 'price'), store: value(page.body, 'store'), net: value(page.body, 'net') })).location))!; assert.deepEqual([p.store, p.price_cents, p.lidl_plus_id], ['Continente', null, null]);
+});
+
+test('lidl_price_gone_when_she_picks_another_shop', async () => { // review 3, F7
+  const { w, form } = await shot();
+  // the shop first, then the card: the pack comes, the price does not
+  const { a, form: f } = await take(w, { ...form, store: 'Continente' }); assert.deepEqual([a.card.v.unit, a.card.v.pack, a.card.v.price, a.card.v.store], ['g', '500', '', 'Continente']); assert.equal(a.card.src, 'Обрано магазин Continente, тому ціну з Lidl прибрано.');
+  const p = getProduct(w.db, idOf((await w.post('/prices', f)).location))!; assert.deepEqual([p.store, p.price_cents, p.lidl_plus_id], ['Continente', null, null]);
+  // the card first, then the shop, and saved without the script: nothing is saved at Lidl's price
+  for (const shop of [{ store: 'Continente' }, { store: '+', store_new: 'Mercado Azul' }] as Record<string, string>[]) {
+    const v = await shot(); const t = await take(v.w, v.form); assert.equal(t.form.price, '1,65'); const name = shop.store_new ?? shop.store; const before = listProducts(v.w.db).length;
+    const r = await v.w.post('/prices', { ...t.form, ...shop }); assert.equal(r.status, 409); assert.ok(r.body.includes(`Обрано магазин ${name}, тому ціну з Lidl прибрано.`)); assert.equal(value(r.body, 'price'), ''); assert.equal(listProducts(v.w.db).length, before);
+    const q = getProduct(v.w.db, idOf((await v.w.post('/prices', { ...t.form, ...shop, price: '', net: value(r.body, 'net') })).location))!; assert.deepEqual([q.store, q.price_cents, q.lidl_plus_id], [name, null, null]);
+  }
+  // her own price stays, also the same number: the page takes a typed price out of «net»
+  const v = await shot(); const t = await take(v.w, { ...v.form, store: 'Continente', price: '2,10' }); assert.deepEqual([t.form.price, t.form.store], ['2,10', 'Continente']); assert.doesNotMatch(t.a.card.src, /прибрано/);
+  const u = await shot(); const x = await take(u.w, u.form); const { price: _p, ...net } = JSON.parse(x.form.net) as Record<string, string>;
+  const q = getProduct(u.w.db, idOf((await u.w.post('/prices', { ...x.form, store: 'Continente', net: JSON.stringify(net) })).location))!; assert.deepEqual([q.store, q.price_cents], ['Continente', 165]);
+  // and the background lookup never fills Lidl's price into another shop's product
+  const id = createProduct(u.w.db, { name: 'Цукор', base_unit: 'g', pack_qty: 1000, store: 'Continente', price_cents: null, price_date: null }, NOW); assert.equal(fillPlusPrice(u.w.db, id, 158, '2kg', NOW), false); assert.equal(getProduct(u.w.db, id)!.price_cents, null);
+  // Lidl picked by hand keeps Lidl's price
+  const l = await shot(); assert.deepEqual([(await take(l.w, { ...l.form, store: 'Lidl' })).form.price], ['1,65']);
 });
 
 test('lidl_silent_failures', async () => {

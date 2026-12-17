@@ -541,6 +541,13 @@
       if (lidl) $$('.pcard', lidl).forEach((c) => { const y = c.value === `l${at}`; c.classList.toggle('on', y); c.setAttribute('aria-pressed', String(y)); });
     };
     const atOf = () => (el('lidl') ? el('lidl').value : '');
+    /** Lidl's price does not stay under another shop: it goes, and one line says why. A price she typed is not in «net» and stays. */
+    const strayShop = () => {
+      const net = netOf(form); const shop = el('store').value === '+' ? otherShop().trim() : el('store').value;
+      if (!net.price || el('price').value !== net.price || !shop || shop.toLowerCase() === 'lidl') return;
+      delete net.price; el('net').value = JSON.stringify(net); setValue(el('price'), ''); el('price').dispatchEvent(new Event('input', { bubbles: true }));
+      const src = $('[data-card-src]'); if (src) src.textContent = `Обрано магазин ${shop}, тому ціну з Lidl прибрано.`;
+    };
     const putCard = (c, before) => {
       const hers = new Set(FORM_FIELDS.filter((n) => el(n).value !== before[n])); if (otherShop() !== before.store_new) hers.add('store');
       const amount = ['unit', 'pack', 'price']; const moved = amount.some((n) => hers.has(n));
@@ -557,6 +564,7 @@
       el('net').value = JSON.stringify(net); el('lidl').value = c.lidl;
       const src = $('[data-card-src]'); if (src) src.textContent = moved ? '' : c.src;
       const top = $('[data-shot-say]'); if (top && !hers.size) top.innerHTML = c.say;
+      strayShop(); // she picked a shop while the answer was on its way
     };
     const showPics = (h, fold) => { pics.innerHTML = h; const d = $('details', list || box); if (d) d.open = !fold; };
     const take = async (b) => {
@@ -592,6 +600,8 @@
     if (box) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.name === 'photo_q') { e.preventDefault(); search(false); } });
     // another price than the card's: the line about the card's price goes
     if (el('price')) form.addEventListener('input', (e) => { if (e.target.name === 'price' && e.isTrusted) { const src = $('[data-card-src]'); if (src && el('price').value !== netOf(form).price) src.textContent = ''; } });
+    if (el('price')) form.addEventListener('input', (e) => { if (e.target.name === 'price' && e.isTrusted) { const net = netOf(form); if (net.price) { delete net.price; el('net').value = JSON.stringify(net); } } }); // typed: hers from now on
+    if (el('store')) form.addEventListener('change', (e) => { if (['store', 'store_new'].includes(e.target.name)) strayShop(); });
     if (lidl && lidl.hasAttribute('data-look')) (async () => {
       for (let i = 0; i < 3; i++) {
         const { status, d } = await ask('/prices/shot/lidl', {}, 20_000); if (leaving || (status >= 400 && status < 500)) return;
@@ -1376,7 +1386,7 @@
   if (lidlName && lidlBox) {
     const form = lidlName.form;
     const hid = (n) => form.querySelector(`input[type=hidden][name="${n}"]`);
-    let ctl = null, lastQ = '';
+    let ctl = null, lastQ = ''; let fromLidl = '';
     const eur = eurOf;
     const set = (id, v) => { const el = document.getElementById(id); if (el && v != null) { setValue(el, v); el.dispatchEvent(new Event('change', { bubbles: true })); } };
     const clearPick = () => { ['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'].forEach((n) => { hid(n).value = ''; }); };
@@ -1397,11 +1407,19 @@
       hid('plus_id').value = it.id; hid('plus_q').value = lastQ; hid('plus_title').value = it.title; hid('plus_image').value = it.image; hid('plus_pack').value = it.pack || '';
       const pk = packOf(it.pack);
       if (pk) { set('f-unit', pk.unit); set('f-pack', String(Math.round(pk.qty * 100) / 100).replace('.', ',')); }
-      if (it.priceCents != null) set('f-price', (it.priceCents / 100).toFixed(2).replace('.', ','));
-      set('f-store', 'Lidl');
+      set('f-store', 'Lidl'); fromLidl = '';
+      if (it.priceCents != null) { fromLidl = (it.priceCents / 100).toFixed(2).replace('.', ','); set('f-price', fromLidl); }
       lidlName.value = lidlName.value.trim() || lastQ;
       showChosen(it);
     };
+    // the same for the Lidl search of a new product: the price goes when she picks another shop, unless she typed it
+    form.addEventListener('input', (e) => { if (e.target.name === 'price' && e.isTrusted) fromLidl = ''; });
+    form.addEventListener('change', (e) => {
+      if (!['store', 'store_new'].includes(e.target.name) || !fromLidl) return;
+      const f = (n) => form.elements.namedItem(n); const shop = (f('store').value === '+' ? f('store_new').value : f('store').value).trim();
+      if (!shop || shop.toLowerCase() === 'lidl' || f('price').value !== fromLidl) return;
+      fromLidl = ''; f('price').value = ''; clearPick(); lidlStatus(lidlBox, `Обрано магазин ${shop}, тому ціну з Lidl прибрано.`);
+    });
     const render = (data) => lidlTiles(lidlBox, data, pick, (pt) => `Lidl: «${pt}» — оберіть товар`);
     const search = async (force) => {
       const q = lidlName.value.replace(/\s+/g, ' ').trim();

@@ -38,11 +38,11 @@ export function plusPricer(db: DB, api: LidlShoppingApi, key: Buffer, now: () =>
 }
 
 /** A product without a price takes the Lidl price and pack (owner 2026-12-14: «Где цены?»). Only when the pack is readable in the
- *  product's own unit; a price already there (receipt, typed) is never replaced. True when the price was set. */
+ *  product's own unit; a price already there (receipt, typed) is never replaced, and another shop's product never gets it. True when the price was set. */
 export function fillPlusPrice(db: DB, id: number, priceCents: number | null | undefined, packText: string | null | undefined, now: number): boolean {
   const p = getProduct(db, id);
   const pk = packFromText(packText);
-  if (!p || p.price_cents !== null || !priceCents || !pk || pk.unit !== p.base_unit) return false;
+  if (!p || p.store !== 'Lidl' || p.price_cents !== null || !priceCents || !pk || pk.unit !== p.base_unit) return false;
   const day = localDate(now);
   return db.transaction(() => {
     const r = db.prepare('UPDATE products SET price_cents = ?, pack_qty = ?, price_date = ? WHERE id = ? AND price_cents IS NULL').run(priceCents, pk.qty, day, id);

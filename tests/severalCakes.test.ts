@@ -355,7 +355,7 @@ test('totals_are_not_a_price_list', async () => { // F3
   const { db, V, H, read, say } = kit();
   for (const t of ['Красный бархат с вишней 45€/кг, медовик 33€/кг, вместе 117€, предоплата 50€', 'С вишней 45€/кг: 1,5 кг = 67,50€, коробка 4€, итого 71,50€',
     'Червоний оксамит з вишнею 45€/кг, медовик і естерхазі за каталогом', 'З вишнею 45 € за кг, коробка 4 €, доставка 5 €, разом 76,50 €']) {
-    const price = (eur: number) => { const [e] = checkEntries([entry({ cakeId: V.cakeId, agreedPriceEur: eur })], listCakes(db), [{ dir: 'out', text: t, at: '' }]); return [e.agreedPriceEur, e.priceCheck]; };
+    const price = (eur: number) => { const [e] = checkEntries([entry({ cakeId: V.cakeId, agreedPriceEur: eur, quote: V.quote })], listCakes(db), [{ dir: 'out', text: t, at: '' }]); return [e.agreedPriceEur, e.priceCheck]; };
     assert.deepEqual(price(45), [45, false], t);
     for (const other of [117, 50, 67.5, 4, 71.5, 76.5, 5]) if (t.includes(String(other).replace('.', ','))) assert.deepEqual(price(other), [other, true], `${other}: ${t}`);
   }
@@ -438,4 +438,145 @@ test('waiting_cake_replaced_by_another', async () => { // F2: the model calls it
     assert.deepEqual(cards(db, chatId).map((p) => [p.kind, data(p).cakeName]), [['new', 'Медовик'], ['new', 'Естерхазі']], String(ordered));
     assert.equal(getProposal(db, b.id)!.status, 'open');
   }
+});
+
+// ---- review round 3: a new sentence of the client never disappears, the same messages never add anything ----
+
+/** Everything the owner can see or is told: cards with their sentence, notifications, notes on orders. */
+const visible = (db: DB) => ({
+  quotes: (db.prepare("SELECT quote_text q FROM proposals WHERE status IN ('open','snoozed')").all() as { q: string }[]).map((r) => r.q),
+  cards: count(db, 'SELECT COUNT(*) n FROM proposals'), notes: notes(db).length, events: count(db, "SELECT COUNT(*) n FROM order_events WHERE kind = 'note'"),
+});
+
+test('new_words_never_disappear', async () => {
+  const NEW = 'Мне нужен такой же медовик для сестры';
+  let n = 0;
+  for (const state of ['waiting', 'accepted', 'rejected', 'closed']) for (const cardDate of ['2026-12-19', null]) for (const date of ['2026-12-19', '2026-12-26', null])
+    for (const words of ['new', 'reworded', 'same']) for (const separateFromLinked of [true, false]) for (const wishes of ['', 'напис «Марко»']) {
+      const label = JSON.stringify({ state, cardDate, date, words, separateFromLinked, wishes });
+      const { db, V, H, read, say } = kit(); const chatId = say(CHAT); const honey = { ...H, dueDate: cardDate, wishes: 'напис «Анна»' };
+      await read([V, honey])(chatId); const [a, b] = cards(db, chatId);
+      if (state === 'rejected') rejectProposal(db, b.id, NOW); else confirmProposal(db, state === 'waiting' ? a.id : b.id, { ...proposalInput(db, state === 'waiting' ? a : b), dueDate: '2026-12-19' }, { ...ctx, formToken: 't', expectedPriceCents: null });
+      if (state === 'closed') { const o = (db.prepare('SELECT MAX(id) n FROM orders').get() as { n: number }).n; closeOrder(db, o, { realWeightG: 1500, method: 'cash' }, getOrder(db, o)!.version, ctx); }
+      const before = visible(db);
+      say([['in', words === 'same' ? 'Спасибо!' : NEW], ['out', 'Хорошо']]);
+      const quote = words === 'new' ? NEW : words === 'reworded' ? 'Клієнтка хоче такий самий медовик сестрі' : H.quote!;
+      const e: Entry = { ...honey, dueDate: date, quote, separateFromLinked, wishes: words === 'same' ? 'текст: Анна' : wishes };
+      await read([e])(chatId);
+      const after = visible(db); n++;
+      if (words !== 'same') {
+        assert.ok(after.quotes.includes(quote), `${label}: the client's words are on a card`);
+        assert.ok(after.notes > before.notes || words === 'reworded', `${label}: she is told`);
+        if (state === 'waiting' && separateFromLinked && words === 'new') assert.equal(after.cards, before.cards + 1, `${label}: a card of its own`);
+        if (state === 'waiting') assert.ok(['open'].includes(getProposal(db, b.id)!.status), `${label}: the old card stays`);
+      } else if (date === cardDate) {
+        assert.deepEqual([after.cards, after.notes], [before.cards, before.notes], `${label}: nothing new was said`);
+      }
+      // the same messages again, the wish worded differently: no card, no notification
+      for (const w of [e.wishes!, e.wishes ? `з написом ${/Марко|Анна/.exec(e.wishes)![0]}` : '']) await read([{ ...e, wishes: w }], { force: true })(chatId);
+      const again = visible(db); assert.deepEqual([again.cards, again.notes, again.events], [after.cards, after.notes, after.events], `${label}: read again`);
+    }
+  assert.equal(n, 288);
+});
+
+test('rejection_is_for_that_agreement_only', async () => { // F1
+  for (const [first, next] of [[null, '2026-12-26'], ['2026-12-19', null], [null, null], ['2026-12-19', '2026-12-19']]) {
+    const { db, H, read, say } = kit(); const chatId = say(CHAT); const label = `${first} → ${next}`;
+    await read([{ ...H, dueDate: first }])(chatId); rejectProposal(db, cards(db, chatId)[0].id, NOW);
+    say([['in', 'Спасибо']]); await read([{ ...H, dueDate: first, wishes: 'інакше' }])(chatId);
+    assert.equal(cards(db, chatId).length, 0, `${label}: the same agreement is not offered again`);
+    say([['in', 'Хочу медовик 1.5 кг на праздник'], ['out', 'Хорошо, сделаю']]);
+    await read([{ ...H, dueDate: next, quote: 'Хочу медовик 1.5 кг на праздник' }])(chatId);
+    assert.deepEqual(cards(db, chatId).map((p) => data(p).dueDate), [next], label);
+  }
+});
+
+test('second_cake_with_other_details_without_flag', async () => { // F2
+  for (const [x, y] of [[{ wishes: 'напис Анна' }, { wishes: 'напис Марко' }], [{ wishes: 'напис «З днем народження, Анна»' }, { wishes: 'напис «З днем народження, Марко»' }],
+    [{ recipient: 'Анна' }, { recipient: 'Марко' }], [{ dueTime: '10:00' }, { dueTime: '18:00' }], [{ decorLabel: 'квіти' }, { decorLabel: 'машинка' }]] as [Entry, Entry][]) {
+    const { db, H, read, say } = kit(); const chatId = say(CHAT); const label = JSON.stringify(y);
+    await read([{ ...H, ...x }])(chatId); confirm(db, cards(db, chatId)[0].id);
+    say([['in', 'Нужен такой же медовик с надписью Марко'], ['out', 'Хорошо']]);
+    const e = { ...H, ...y, quote: 'Нужен такой же медовик с надписью Марко', separateFromLinked: false };
+    await read([e])(chatId); await read([e], { force: true })(chatId);
+    assert.deepEqual(cards(db, chatId).map((p) => [p.kind, p.another]), [['new', 1]], label);
+  }
+});
+
+test('one_more_beside_waiting_card', async () => { // F3: no word like «ещё»
+  const { db, chatId, H, read, say, a, b } = await two(); confirm(db, a.id);
+  say([['in', 'Мне нужен такой же медовик для сестры'], ['out', 'Хорошо']]);
+  const e = { ...H, separateFromLinked: true, quote: 'Мне нужен такой же медовик для сестры' };
+  await read([e])(chatId); await read([e], { force: true })(chatId);
+  assert.equal(cards(db, chatId).length, 2); assert.equal(notes(db).length, 3);
+  assert.equal(getProposal(db, b.id)!.quote_text, H.quote, 'the waiting card is as it was');
+  assert.equal(confirm(db, b.id).orderId !== confirm(db, cards(db, chatId)[0].id).orderId, true);
+});
+
+test('card_withdrawn_only_when_all_was_seen', async () => { // F4
+  // the card's own sentence is still in view, the two messages before it are not
+  const { db, chatId, V, read, say, b } = await two();
+  say(Array.from({ length: 23 }, (_, i) => ['in', `x${i}`] as ['in', string])); // 32 messages, the AI sees 30
+  await read([V])(chatId);
+  assert.equal(getProposal(db, b.id)!.status, 'open');
+  // the sentence does not name the cake, and the message that does has left
+  const k = kit(); const c = k.say([['out', 'Есть медовик и наполеон'], ['in', 'Медовик, пожалуйста'], ['in', '1.5 кг на 19.12 можно?'], ['out', 'Хорошо'], ['in', 'И красный бархат'], ['out', 'Да']]);
+  await k.read([{ ...k.H, quote: '1.5 кг на 19.12 можно?' }, { ...k.V, quote: 'И красный бархат' }])(c); const id = cards(k.db, c)[0].id;
+  k.say(Array.from({ length: 26 }, (_, i) => ['in', `x${i}`] as ['in', string])); await k.read([{ ...k.V, quote: 'И красный бархат' }])(c);
+  assert.equal(getProposal(k.db, id)!.status, 'open');
+});
+
+test('agreed_price_survives_next_reading', async () => { // F5
+  const { db, chatId, V, H, read, say, a } = await two();
+  say([['out', 'Вот адрес']]); await read([{ ...V, agreedPriceEur: null, wishes: '' }, H])(chatId);
+  const p = () => { const i = proposalInput(db, getProposal(db, a.id)!); return [i.unitPriceCents, i.doubtPriceCents, i.notes]; };
+  assert.deepEqual(p(), [null, 4500, 'Побажання: з вишнею'], 'she is asked to check it; the wish stays too');
+  await read([{ ...V, agreedPriceEur: null }, H], { force: true })(chatId); assert.deepEqual(p(), [null, 4500, 'Побажання: з вишнею'], 'and once more');
+  await read([V, H], { force: true })(chatId); assert.deepEqual(p(), [4500, null, 'Побажання: з вишнею'], 'named again: clear again');
+});
+
+test('price_words_on_both_sides', () => { // F6
+  const { db, V, H } = kit(); const cakes = listCakes(db); const nap = cakes.find((c) => c.name === 'Естерхазі')!;
+  const price = (eur: number, text: string, ...who: Entry[]) => { const [e] = checkEntries(who.map((w) => entry({ ...w, agreedPriceEur: w === who[0] ? eur : null })), cakes, [{ dir: 'out', text, at: '' }]); return e.priceCheck ? 'check' : e.agreedPriceEur; };
+  for (const [eur, t] of [[50, 'Нужно 50€ предоплаты'], [50, '45€/кг, 50€ предоплата'], [50, '45€/кг и 50€ передоплати на MB Way'], [67.5, 'Красный бархат 1,5 кг — 67,50€'],
+    [67.5, '45€/кг, за 1,5 кг выйдет 67,50€'], [67.5, 'С вас 67,50€'], [45, 'С вишней будет 45€'], [45, 'по 45 кг'], [45, 'раньше было 45€/кг'], [45, 'Медовик 45€/кг'], [45, '45€ за шт']] as [number, string][])
+    assert.equal(price(eur, t, V, H), 'check', t);
+  for (const t of ['45€/кг', '45 євро за кілограм', '45 за кг', 'За кг 45€', '45.00 €/kg', 'Красный бархат 45€/кг, медовик 33€/кг', '33€/кг медовик, 45€/кг красный бархат', 'Медовик 33€/кг и бархат 45€/кг',
+    'Червоний оксамит 1,5 кг 45€/кг, медовик за каталогом', 'Да, я готовлю красный бархат. С вишней стоимость будет 45€/кг']) assert.equal(price(45, t, V, H), 45, t);
+  // the price of one cake is never the price of the other
+  for (const t of ['Красный бархат 45€/кг, медовик 33€/кг', '33€/кг медовик, 45€/кг красный бархат', 'С вишней будет 45€/кг', 'Бархат с вишней 45€/кг, а медовик как в каталоге']) assert.equal(price(45, t, H, V), 'check', t);
+  assert.equal(price(45, 'Красный бархат 45€/кг, медовик 33€/кг', { cakeId: nap.id, quote: 'и ещё слоёный' }), 'check', 'a cake the message does not name');
+  assert.equal(price(38, 'Медовик і Естерхазі по 38€/кг', H, { cakeId: nap.id }), 38, 'one price for both');
+});
+
+test('orders_after_a_closed_one_and_changes_without_order', async () => { // silent branches found in round 3
+  const { db, H, read, say } = kit(); const chatId = say(CHAT); await read([H])(chatId);
+  const o = confirm(db, cards(db, chatId)[0].id).orderId; closeOrder(db, o, { realWeightG: 1500, method: 'cash' }, getOrder(db, o)!.version, ctx);
+  say([['in', 'Хочу медовик на 10 января'], ['out', 'Хорошо']]);
+  await read([{ ...H, kind: 'change', orderId: o, dueDate: '2027-01-10', quote: 'Хочу медовик на 10 января' }])(chatId);
+  assert.deepEqual(cards(db, chatId).map((p) => [p.kind, data(p).dueDate]), [['new', '2027-01-10']], 'a done order is not moved to another day');
+  // a «change» while there is no order and no card at all
+  const k = kit(); const c = k.say(CHAT); await k.read([{ ...k.H, kind: 'change' }])(c); assert.equal(cards(k.db, c).length, 1);
+  // «лучше на 20-е» about the only card, without naming the cake
+  k.say([['in', 'Лучше на 20-е']]); await k.read([{ kind: 'change', cakeName: '', dueDate: '2026-12-20', quote: 'Лучше на 20-е' }], { force: true })(c);
+  assert.deepEqual(cards(k.db, c).map((p) => [data(p).cakeName, data(p).dueDate]), [['Медовик', '2026-12-20']]);
+});
+
+test('two_changes_do_not_overwrite_each_other', async () => {
+  const { db, H, read, say } = kit(); const chatId = say(CHAT); await read([H])(chatId); const o = confirm(db, cards(db, chatId)[0].id).orderId;
+  say([['in', 'Медовик на 26.12'], ['in', 'И медовик на 30.12'], ['out', 'Хорошо']]);
+  const two = [{ ...H, dueDate: '2026-12-26', quote: 'Медовик на 26.12' }, { ...H, dueDate: '2026-12-30', quote: 'И медовик на 30.12' }];
+  for (let i = 0; i < 2; i++) { await read(two, { force: true })(chatId); assert.deepEqual(cards(db, chatId).map((p) => data(p).dueDate), ['2026-12-26', '2026-12-30']); }
+  assert.equal(getOrder(db, o)!.due_date, '2026-12-19');
+  // one change told in two entries is one card
+  const k = kit(); const c = k.say(CHAT); await k.read([k.H])(c); const id = confirm(k.db, cards(k.db, c)[0].id).orderId; k.say([['in', 'Медовик 2 кг и на 20'], ['out', 'Ок']]);
+  await k.read([{ ...k.H, kind: 'change', orderId: id, weightKg: 2, dueDate: null }, { ...k.H, kind: 'change', orderId: id, weightKg: null, dueDate: '2026-12-20' }])(c);
+  assert.deepEqual(cards(k.db, c).map((p) => [data(p).weightKg, data(p).dueDate]), [[2, '2026-12-20']]);
+});
+
+test('history_beside_an_order', async () => {
+  const { db, V, H, read, say } = kit(); const chatId = say(CHAT); await read([V])(chatId); confirm(db, cards(db, chatId)[0].id);
+  talk(db, 'whatsapp', [['in', 'И медовик на 26.12'], ['out', 'Хорошо']], { backfill: true });
+  await read([V, { ...H, dueDate: '2026-12-26', quote: 'И медовик на 26.12' }])(chatId);
+  assert.deepEqual(cards(db, chatId).map((p) => [p.kind, data(p).cakeName]), [['maybe_existing', 'Медовик']], 'agreed while the messenger was off');
 });

@@ -80,6 +80,7 @@ export function findLidlCards(d: LidlCardDeps, file: string): Promise<void> {
   jobs.set(file, p); return p;
 }
 
+const isLidl = (store: string) => store.trim().toLowerCase() === 'lidl';
 export interface Taken { v: FormValues; /** the values of `v` that came from the card */ net: Partial<FormValues>; /** why the card's price is not in the form */ left: 'typed' | 'photo' | 'pack' | 'shop' | 'none' | null }
 /** The form as it stood without the card: what the photo or the stored product says comes back. */
 export function withoutNet(from: FormValues, net: Partial<FormValues>, read: Partial<FormValues>, stored?: FormValues): FormValues {
@@ -99,8 +100,8 @@ export function takeCard(from: FormValues, net: Partial<FormValues>, read: Parti
   if (pk && !same && !hers('pack') && !hers('unit') && !(keepPrice && has('pack')) && !(stored && (stored.unit !== pk.unit || !price))) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
   else if (pk && !has('pack') && (base.unit === pk.unit || !has('unit')) && !held.includes('pack')) { v.unit = pk.unit; v.pack = num(pk.qty, pk.qty % 1 ? 2 : 0); }
   const fits = !pk || (v.unit === pk.unit && packOf(v.pack) === pk.qty);
-  // the tag names another shop: Lidl's price is not that shop's
-  const elsewhere = held.includes('store') && base.store !== 'Lidl';
+  // another shop, said by the tag or picked by her: Lidl's price is not that shop's
+  const elsewhere = hers('store') && !isLidl(base.store);
   const left: Taken['left'] = keepPrice ? (price && price !== base.price ? (photo('price') ? 'photo' : 'typed') : null) : !price ? 'none' : !fits ? 'pack' : elsewhere ? 'shop' : null;
   if (!keepPrice && price && fits && !elsewhere) v.price = price;
   if (!hers('store') && !(photo('store') && photo('price')) && (!stored || v.price !== base.price)) v.store = 'Lidl';
@@ -118,6 +119,8 @@ export function keepCard(posted: FormValues, net: Partial<FormValues>, now: Form
 export function strayPrice(v: FormValues, net: Partial<FormValues>, c: LidlCandidate | undefined): boolean {
   const pk = packFromText(c?.pack); return !!pk && !!net.price && v.price === net.price && (v.unit !== pk.unit || packOf(v.pack) !== pk.qty);
 }
+/** The card's price still stands in the form, but the shop beside it is not Lidl any more. A price she typed is not in `net`. */
+export const strayShop = (v: FormValues, net: Partial<FormValues>): boolean => !!net.price && v.price === net.price && !isLidl(v.store);
 /** May the saved product be linked to this Lidl product (its price is refreshed from there)? */
 export function sameAsCard(p: { store: string; unit: string | undefined; pack: number }, c: LidlCandidate): boolean {
   const pk = packFromText(c.pack); return p.store === 'Lidl' && (!pk || (pk.unit === p.unit && pk.qty === p.pack));

@@ -23,6 +23,12 @@ Rows A1–A40 of docs/compound-v/plans/2026-12-16-several-cakes.md hold by refer
 | A1–A40 | As in docs/compound-v/plans/2026-12-16-several-cakes.md | the checks named there | that plan |
 | M1 | Unit, pack, price or shop typed or emptied while the tag is being read stays as she left it; a pack and a price are never mixed from two sources; untouched fields may be filled | live: `photo-lidl.spec.ts › what she types while the tag is being read stays`, `photo-lidl-iphone.spec.ts › what she types while the tag is being read stays` | review 2 of 20261216-211606-run, F3 |
 | M2 | A tag that names only another shop takes the Lidl card's price away and says so in one sentence; a price she typed stays; nothing is saved at Lidl's price or with a Lidl link under that shop | test: `lidl_price_not_under_another_shop`; live: `photo-lidl.spec.ts › another shop on the tag takes the Lidl price away`, `photo-lidl-iphone.spec.ts › another shop on the tag takes the Lidl price away` | review 2, note |
+| M3 | A rejection hides only that agreement; a new one always gets a card (review F1) | test: `rejection_is_for_that_agreement_only` | review 1 of this run |
+| M4 | One more cake of the same kind and day gets its own card, after an order or beside a waiting card, with or without the model's flag (F2, F3) | test: `second_cake_with_other_details_without_flag`, `one_more_beside_waiting_card` | review 1 |
+| M5 | A card is withdrawn only when every one of its messages was read again (F4) | test: `card_withdrawn_only_when_all_was_seen` | review 1 |
+| M6 | An agreed price is not lost by a later reading; prepayments and totals are never a clear price (F5, F6) | test: `agreed_price_survives_next_reading`, `price_words_on_both_sides` | review 1 |
+| M7 | Lidl's price is never kept or saved under another shop, also by the background lookup, unless she typed it (F7) | test: `lidl_price_gone_when_she_picks_another_shop`; live: `photo-lidl.spec.ts`, `photo-lidl-iphone.spec.ts` | review 1 |
+| M8 | A client's new words never disappear, and reading the same words again adds nothing | test: `new_words_never_disappear` | lead |
 
 ## Checklists
 
@@ -50,7 +56,7 @@ Rows A1–A40 of docs/compound-v/plans/2026-12-16-several-cakes.md hold by refer
                 "src/web/views/orders.ts", "src/web/routes/orders.ts", "src/web/routes/chats.ts", "src/demo.ts", "public/app.js",
                 "tests/openai.test.ts", "tests/severalCakes.test.ts", "tests/severalCakesWeb.test.ts",
                 "e2e/several-cakes-kit.ts", "e2e/several-cakes.spec.ts", "e2e/several-cakes-iphone.spec.ts", "DESIGN.md", "OPERATOR.md",
-                "src/domain/lidlCards.ts", "src/web/routes/catalog.ts", "tests/lidlCards.test.ts", "e2e/photo-lidl.spec.ts", "e2e/photo-lidl-iphone.spec.ts",
+                "src/domain/lidlCards.ts", "src/domain/productPhotos.ts", "src/web/routes/catalog.ts", "tests/lidlCards.test.ts", "e2e/photo-lidl.spec.ts", "e2e/photo-lidl-iphone.spec.ts",
                 "docs/compound-v/plans/2026-12-16-several-cakes.md", "docs/compound-v/plans/2026-12-16-release-merge.md",
                 "docs/compound-v/specs/2026-12-16-several-cakes.md", "docs/compound-v/runs/**"],
  "budget_usd": 7, "timeout_s": 1800}

@@ -43,3 +43,10 @@ test('another shop on the tag takes the Lidl price away', async ({ page }) => {
   const f = form(page); await lidlCards(page).first().tap(); await expect(f.price).toHaveValue('1,65'); await reads(page, { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: 'Continente' });
   await page.locator('[data-shot=tag] input').setInputFiles(SMALL); await expect(page.locator('[data-card-src]')).toHaveText('На ціннику магазин Continente, тому ціну з Lidl прибрано.'); await expect(f.store).toHaveValue('Continente'); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('500');
 });
+
+test('she picks another shop: the Lidl price goes', async ({ page }) => {
+  await page.request.post('/more/connections/lidl', { headers: { origin: ORIGIN }, form: { refreshToken: 'e2e-refresh-token-0001' } }); await reads(page, { nameUk: 'Йогурт іншої полиці', namePt: 'Milbona Grego Iogurte Morango', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' });
+  await page.goto('/prices/new'); await page.locator('form[data-shot=new] input[type=file]').setInputFiles(SMALL); await expect(page).toHaveURL(/shot=/);
+  const f = form(page); await lidlCards(page).first().tap(); await expect(f.price).toHaveValue('1,65'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue(''); await expect(page.locator('[data-card-src]')).toHaveText('Обрано магазин Continente, тому ціну з Lidl прибрано.');
+  await lidlCards(page).first().tap(); await expect(f.store).toHaveValue('Continente'); await expect(f.price).toHaveValue('');
+});

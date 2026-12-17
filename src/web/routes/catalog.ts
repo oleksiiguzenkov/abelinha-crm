@@ -15,7 +15,7 @@ import { isLidlPlusHost, sniffImage, type LidlCandidate } from '../../integratio
 import { localPhoto, plusSearcher, plusPricer, adoptPlusCandidate, findPhoto, chooseCandidate, setNoPhoto, saveOwnPhoto, storeOwnPhoto, preparePhoto, deleteProductWithPhoto, candidatesOf, MAX_OWN_BYTES, type PreparedPhoto } from '../../domain/productPhotos.ts';
 import { UNREAD, readingFrom, fillForm, formValues, storedValues, knownProducts, keepShot, loadShot, typedIn, noteRead, netOf, shotBytes, dropShot, shotProduct, markShotSaved, waitingDir, SHOT, WAITING, FORM_FIELDS, type Reading, type Filled, type FormValues, type Shot } from '../../domain/photoProduct.ts';
 import { searchPhotos, searching, foundFor, cardAt, takePicture, takenPicture, unusable, dropKept, productHolder, shotQuery, productQuery, hold, type PhotoSearchDeps } from '../../domain/photoSearch.ts';
-import { findLidlCards, lidlAsks, takeCard, keepCard, strayPrice, sameAsCard, withoutNet, type Taken } from '../../domain/lidlCards.ts';
+import { findLidlCards, lidlAsks, takeCard, keepCard, strayPrice, strayShop, sameAsCard, withoutNet, type Taken } from '../../domain/lidlCards.ts';
 import { photoFindBody, photoPair, lidlCards, foundSays, SAYS, BACK, FORM } from '../views/photoFind.ts';
 import { storePicker } from '../views/storePicker.ts';
 import { SerpApiImages } from '../../integrations/imageSearch.ts';
@@ -612,10 +612,11 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
     const miss = FORM_FIELDS.filter((k) => !v[k].trim()).map((k) => FIELD_WORD[k]);
     return miss.length ? { head: `Залишилось вписати: ${miss.join(', ')}`, lines: v.price.trim() ? [] : ['Ціну можна сфотографувати на ціннику.'] } : { head: 'Перевірте й натисніть «Зберегти»', lines: [] };
   };
-  const cardSrc = (t: Taken, c: LidlCandidate): string => {
+  const shopGone = (store: string, onTag = false) => `${onTag ? 'На ціннику магазин' : 'Обрано магазин'} ${store}, тому ціну з Lidl прибрано.`;
+  const cardSrc = (t: Taken, c: LidlCandidate, onTag = false): string => {
     const pk = packFromText(c.pack);
     return t.left === 'photo' ? 'Ціну залишено з фото.' : t.left === 'typed' ? 'Вашу ціну залишено.' : t.left === 'none' ? 'Lidl не показує ціни цього товару. Впишіть її самі або сфотографуйте цінник.'
-      : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.left === 'shop' ? `На ціннику магазин ${t.v.store}, тому ціну з Lidl прибрано.` : t.net.price ? CARD_PRICE : '';
+      : t.left === 'pack' ? `У Lidl ціна за ${fmtNeed(pk!.qty, pk!.unit)}, а в формі ${packSaid(t.v)}, тому ціну не вписано.` : t.left === 'shop' ? shopGone(t.v.store, onTag) : t.net.price ? CARD_PRICE : '';
   };
   // The free Lidl lookup, asked by the page itself; the form never waits for it.
   app.post('/prices/shot/lidl', async (req, reply) => {
@@ -667,9 +668,10 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
       if (!ext) throw new DomainError('photo', 'not a picture'); return { bytes, ext };
     });
   });
-  /** «Зберегти» while the price of a Lidl card stands beside another pack: nothing is saved, the form comes back without that price. */
+  /** «Зберегти» while the price of a Lidl card stands beside another pack or shop: nothing is saved, the form comes back without that price. */
   const strayFound = (reply: Rep, b: Record<string, string>) => {
     const f = formOf(b); const v = formValues(b); const { price, ...net } = netOf(b); const c = lidlAt(f?.s ?? null, b.lidl);
+    if (f?.s && strayShop(v, { ...net, price })) return productForm(reply, f.p, [], 409, { ...b, price: '', net: JSON.stringify(net) }, undefined, { head: 'Ще не збережено: ціна була з Lidl', lines: [`${v.store ? shopGone(v.store) : 'Магазин не Lidl, тому ціну з Lidl прибрано.'} Впишіть ціну цього магазину або збережіть без ціни.`] });
     if (!f || !strayPrice(v, { ...net, price }, c)) return null; const pk = packFromText(c!.pack)!;
     return productForm(reply, f.p, [], 409, { ...b, price: '', net: JSON.stringify(net) }, undefined, { head: 'Ще не збережено: ціна була за іншу упаковку', lines: [`У Lidl ціна за ${fmtNeed(pk.qty, pk.unit)}. Впишіть ціну за ${packSaid(v)} або збережіть без ціни.`] });
   };
@@ -741,11 +743,11 @@ ${button(r.priceCents !== null ? 'Так, оновити ціну' : 'Так, в
     const pt = !p && !b.web_pt?.trim() ? r.namePt : '';
     const s = loadShot(ctx.paths.mediaDir, b.web_pick); const c = lidlAt(s, b.lidl);
     // a shop that an earlier tag already said is said again now
-    const held = r.store && f.v.store === r.store ? [...f.filled, 'store' as const] : f.filled;
+    const onTag = !!r.store && f.v.store === r.store; const held = onTag ? [...f.filled, 'store' as const] : f.filled;
     const t = c && s ? keepCard(formValues(b), net, f.v, takeCard(f.v, {}, s.read, c, was, held)) : null; const v = t?.v ?? f.v;
     if (json) return reply.send({ priced, say: [head, ...lines].filter(Boolean).join(' '), fill: { ...Object.fromEntries(f.filled.map((k) => [k, f.v[k]])), ...(pt ? { web_pt: pt } : {}) },
-      ...(t ? { card: { v, net: JSON.stringify(t.net), lidl: b.lidl, src: cardSrc(t, c!), say: String(sayText(cardSay(p, v))) } } : {}) });
-    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: t ? cardSrc(t, c!) : undefined });
+      ...(t ? { card: { v, net: JSON.stringify(t.net), lidl: b.lidl, src: cardSrc(t, c!, onTag), say: String(sayText(cardSay(p, v))) } } : {}) });
+    return productForm(reply, p, [], 200, { ...b, ...v, net: JSON.stringify(t?.net ?? {}), ...(pt ? { web_pt: pt } : {}) }, undefined, { head: head || lines.shift() || '', lines, priced }, { card: t ? cardSrc(t, c!, onTag) : undefined });
   });
   /** «Зберегти» on a form opened from a snapshot: one product per snapshot, however many times the form is sent. */
   const saveFromShot = async (reply: Rep, b: Record<string, string>, x: ReturnType<typeof productInput>) => {

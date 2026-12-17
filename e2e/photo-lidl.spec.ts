@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { ORIGIN, SMALL, cards, form, keyOff, keyOn, lidlCards, reads } from './photo-kit.ts';
+import { ORIGIN, SMALL, cards, form, keyOff, keyOn, lidlCards, pickStore, reads } from './photo-kit.ts';
 
 // «Схоже в Lidl» (owner 2026-12-16): free cards by themselves, nothing is filled in without a tap.
 const YOGURT = { namePt: 'Milbona Iogurte Grego de Morango', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: '' };
@@ -66,4 +66,23 @@ test('another shop on the tag takes the Lidl price away', async ({ page }) => {
   await shoot(page, 'Йогурт іншої крамниці', { namePt: 'Milbona Morango Grego Iogurte' });
   const f = form(page); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await reads(page, { kind: 'price_tag', nameUk: '', namePt: '', unit: null, packQty: null, packPriceEur: null, unitPriceEur: null, store: 'Continente' });
   await page.locator('[data-shot=tag] input').setInputFiles(SMALL); await expect(page.locator('[data-card-src]')).toHaveText('На ціннику магазин Continente, тому ціну з Lidl прибрано.'); await expect(f.store).toHaveValue('Continente'); await expect(f.price).toHaveValue(''); await expect(f.pack).toHaveValue('500');
+});
+
+test('she picks another shop: the Lidl price goes', async ({ page }) => {
+  await shoot(page, 'Йогурт іншої полиці', { namePt: 'Milbona Grego Iogurte Morango' }); const f = form(page); const src = page.locator('[data-card-src]');
+  await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Continente, тому ціну з Lidl прибрано.'); await expect(f.pack).toHaveValue('500');
+  // the shop before the card
+  await lidlCards(page).first().click(); await expect(src).toHaveText('Обрано магазин Continente, тому ціну з Lidl прибрано.'); await expect(f.price).toHaveValue(''); await expect(f.store).toHaveValue('Continente');
+  // a name that is not in the list
+  await f.store.selectOption('Lidl'); await lidlCards(page).first().click(); await expect(f.price).toHaveValue('1,65'); await pickStore(page, 'Mercado Azul'); await page.locator('#f-store-new').blur(); await expect(f.price).toHaveValue(''); await expect(src).toHaveText('Обрано магазин Mercado Azul, тому ціну з Lidl прибрано.');
+  // typed by her, even the same number: it stays
+  await f.store.selectOption('Lidl'); await lidlCards(page).first().click(); await f.price.fill(''); await f.price.fill('1,65'); await f.store.selectOption('Continente'); await expect(f.price).toHaveValue('1,65');
+  await f.save.click(); await expect(page).toHaveURL(/t=added/); await expect(f.price).toHaveValue('1,65'); await expect(f.store).toHaveValue('Continente');
+});
+
+test('another shop after the Lidl search of a new product', async ({ page }) => {
+  await page.goto('/prices/new'); const name = page.locator('[data-lidl-search]'); await name.fill('кориця'); await name.press('Space'); const tile = page.locator('[data-lidl-find] .lidl-it').first();
+  await tile.click(); const price = page.locator('#f-price'); await expect(price).not.toHaveValue(''); const was = await price.inputValue();
+  await pickStore(page, 'Continente'); await expect(price).toHaveValue(''); await expect(page.locator('[data-lidl-find]')).toHaveText('Обрано магазин Continente, тому ціну з Lidl прибрано.'); await expect(page.locator('input[name=plus_id]')).toHaveValue('');
+  await price.fill(was); await pickStore(page, 'Auchan'); await expect(price).toHaveValue(was);
 });
