@@ -1,0 +1,12 @@
+{
+  "snapshot": "5c30cadd69b4322150b0964c77bd0db5369531f7",
+  "summary": "Ship: F1-F5 from round 1 no longer reproduce, and one regression probe next to each also passed. Checked with an HTTP probe and a Chromium probe on port 4077 (.review-probes/r2.ts) plus tests/orderExtras.test.ts (9 passed). The full unit suite and the project's e2e suite were not run in this round.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5"
+  ],
+  "findings": []
+}

@@ -1,0 +1,78 @@
+{
+  "snapshot": "dc8daa1b7a5ca9facdfb892bce13c7990cd530ed",
+  "summary": "No-ship until F1 is fixed. The request is met for products with a settled unit: cost, shopping, merge refusal, edit and delete all hold. For a product whose unit was only guessed from a receipt, the form shows grams but stores pieces, so 300 g of cherry becomes 300 pcs costing 1197 EUR. The full unit suite passed; the project's e2e specs were not run (port 3999 was in use), the real-browser checks were done with a Chromium probe on port 4077.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: single-owner app behind one login, the change adds no public create or lookup; row limits were checked under probe 1 and unauthenticated calls under probe 4",
+    "4",
+    "5 skipped: the change adds no configuration or secrets",
+    "6 skipped: the change does not touch sessions or login",
+    "7 skipped: not run in full; only order deletion (rows removed) was run and the client export was read",
+    "8",
+    "9 skipped: single-owner app with one login"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "The order form shows grams for a guessed-unit product but saves pieces",
+      "evidence": "public/app.js:971,975: the picker label uses data-unit-default, which is 'g' for a base_unit='pcs', unit_guessed=1 product (src/web/views/productRows.ts defaultUnit). The recipe form posts its unit select and converts the product; the order form posts no unit and stores the product's own 'pcs'. Observed in Chromium: picking such a 'Вишня морожена' shows 'г', typing 300 saves 300 шт, ingredient cost rises to 1209.29 EUR and shopping asks for 300 packs. The edit page also shows 'г' again. Receipt lines without a unit create exactly these products (src/domain/receipts.ts:187).",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # 'unit label shown' is г, saved line is 300 шт",
+      "file": "public/app.js",
+      "line_start": 971,
+      "line_end": 975,
+      "confidence": 0.98,
+      "recommendation": "On the order form (non-SELECT unit label) show o.dataset.unit, the unit that is stored; or post the unit and convert a guessed product as the recipe form does. Add a browser test with a unit_guessed product."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Enter in the new-product pack or price field submits the order without the product",
+      "evidence": "src/web/views/productRows.ts newProductPanel: new_pack and new_price are plain inputs inside the order form, and the create button is type=button, so Enter triggers the form's own submit. Observed in Chromium: with the order fields filled, typing a new product, then Enter in its price field created order 2, created no product, and dropped the pending row silently because it was empty.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p2.ts  # last line: orders 1 -> 2, product made 0",
+      "file": "src/web/views/productRows.ts",
+      "line_start": 21,
+      "line_end": 28,
+      "confidence": 0.95,
+      "recommendation": "On Enter in an input inside [data-newprod], prevent the default and click [data-new-product], as app.js already does for the name textarea."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "Changing a product's unit silently reinterprets the amount in an active order",
+      "evidence": "src/domain/orders.ts orderExtras reads COALESCE(p.base_unit, i.base_unit), so the unit saved with the line is ignored while the product exists. Observed: an order with 3 pcs, then the product switched to g, gives 3 g in the order's ingredients and in shopping, with no warning; order_items still says pcs. Recipe quantities have the same older behaviour, but this table stores the unit and could detect it. Correcting a guessed unit (F1) leads here.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts  # line 'unit change'",
+      "file": "src/domain/orders.ts",
+      "line_start": 96,
+      "line_end": 101,
+      "confidence": 0.85,
+      "recommendation": "Refuse or warn on a unit change while an active order holds the product in the old unit, or flag the line when i.base_unit differs from p.base_unit."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "An amount below 0.0005 is accepted, then blocks every later edit of the order",
+      "evidence": "src/domain/orders.ts badExtra accepts any qty > 0, but valsFromInput (src/web/views/orders.ts) prints num(x.qty, 3). Observed: 0,0004 saves with 303, the edit form shows 0, and an untouched save is refused with 400.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/p1.ts  # line after qty \"0,0004\"",
+      "file": "src/domain/orders.ts",
+      "line_start": 102,
+      "line_end": 103,
+      "confidence": 0.95,
+      "recommendation": "Round to three decimals when parsing, and refuse a result of 0."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "The client data export leaves out an order's extra products",
+      "evidence": "src/domain/privacy.ts:105 exportClient ('everything stored about a client') selects order columns only; order_items, added by this change, is not read. Found by reading, not run. Deleting an order does remove its rows (checked).",
+      "reproduce": "grep -n order_items src/domain/privacy.ts  # no match",
+      "file": "src/domain/privacy.ts",
+      "line_start": 100,
+      "line_end": 107,
+      "confidence": 0.7,
+      "recommendation": "Add each order's order_items name, quantity and unit to the export."
+    }
+  ]
+}
