@@ -71,6 +71,8 @@ main { display: flex; flex-direction: column; gap: 20px; padding: 20px 20px calc
 .row { display: flex; align-items: center; gap: 12px; min-height: 52px; text-decoration: none; padding: 8px 0; }
 .row .grow { flex: 1; min-width: 0; }
 .row .sub { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+/* the cakes of a product: sugar is in 23 of them, so the rows are low */
+.used-in .row { padding: 4px 0; } .used-in .thumb { width: 44px; height: 44px; border-radius: 10px; } .used-in .num { white-space: nowrap; }
 .ico { flex: none; width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
 .ico.warn { background: var(--honey-tint); color: var(--honey-ink); } .ico.alert { background: var(--berry-tint); color: var(--berry-ink); } .ico.ok { background: var(--sage-tint); color: var(--sage); }
 section.block { display: flex; flex-direction: column; gap: 10px; }

@@ -7,7 +7,7 @@ import { type Ctx, body, bodyAll, q, idParam, sendHtml, see, seeBack, wantsJson,
 import { html, raw, type Raw } from '../../lib/html.ts';
 import { shell, fieldErrors } from '../views/common.ts';
 import { fileDrop, photoShot, topbar, section, videoBlock, button, postButton, field, errorSummary, banner, chip, chipRadios, icon, empty, moneyLine, cakeThumb, productThumb, type FieldErr } from '../ui.ts';
-import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, missingRecipes, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, type Product } from '../../domain/catalog.ts';
+import { listCakes, getCake, saveCake, setCakeArchived, saveRecipe, getRecipeRow, missingRecipes, listProducts, getProduct, createProduct, updateProduct, DomainError, cakePhoto, cakesByProduct, type Product, type ProductCake } from '../../domain/catalog.ts';
 import { storeFor, withStore } from '../../domain/stores.ts';
 import { parseVideos, loadVideos, linkText, MAX_VIDEOS, TOO_MANY_VIDEOS } from '../../domain/videos.ts';
 import { lidlSearchByName, ukNameFor } from '../../domain/lidlSearch.ts';
@@ -371,6 +371,9 @@ ${err ? html`<span class="err" id="e-video-${i}">${err.message}</span>` : ''}</l
   });
 
   // ---------- Prices
+  /** One line of a list row: up to two names, or one and how many more; the product's page has them all. */
+  const cakesLine = (cakes: ProductCake[]) => !cakes.length ? 'Немає в рецептах'
+    : `Торти: ${(cakes.length <= 2 ? cakes : cakes.slice(0, 1)).map((c) => c.name).join(', ')}${cakes.length > 2 ? ` і ще ${cakes.length - 1}` : ''}`;
   app.get('/prices', async (req, reply) => {
     const qs = q(req); const s = getSettings(db);
     const groups = [...MAIN_STORES, OTHER_STORES];
@@ -378,6 +381,7 @@ ${err ? html`<span class="err" id="e-video-${i}">${err.message}</span>` : ''}</l
     const stale = qs.stale === '1'; const term = (qs.q ?? '').trim().toLowerCase().slice(0, 60);
     const list = listProducts(db).filter((p) => (!store || storeGroup(db, p.store) === store) && (!stale || isStale(p.price_date, today(), s.staleDays))
       && (!term || p.name.toLowerCase().includes(term) || ptNames(db, p.id).some((n) => n.pt_name.toLowerCase().includes(term))));
+    const inCakes = cakesByProduct(db);
     const lidl = db.prepare("SELECT value FROM kv WHERE key = 'lidl'").get() as { value: string } | undefined;
     const lidlExpired = lidl ? (JSON.parse(lidl.value) as { status?: string }).status === 'expired' : false;
     const body2 = html`${topbar('Ціни продуктів', { back: '/more', right: html`<div class="hstack">${button('Завантажити чек', { href: '/receipts/new', sm: true })}${button('Додати продукт', { href: '/prices/new', sm: true })}</div>` })}
@@ -388,7 +392,7 @@ ${photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', ca
 ${keptBanner(qs.kept)}
 <div class="lidl-find" data-lidl-list-find aria-live="polite"></div>
 ${list.length ? html`<form method="post" action="/prices/delete" class="stack" data-bulk data-confirm="Видалити вибрані продукти? Це не можна скасувати."><div class="list">${list.map((p) => { const pt = ptNameFor(db, p.id, p.store); return html`<div class="pickrow"><input type="checkbox" class="pick" name="id" value="${p.id}" aria-label="Вибрати: ${p.name}"><a class="row" href="/prices/${p.id}">${productThumb(p.photo_url, p.name, 'md')}
-<span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)}${p.store ? ` · ${p.store}` : ''}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span></span>
+<span class="grow"><strong>${p.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(p.pack_qty, p.base_unit)}${p.store ? ` · ${p.store}` : ''}${p.price_date ? ` · ${ukDayShort(p.price_date)}` : ''}</span><span class="sub in-cakes">${cakesLine(inCakes.get(p.id) ?? [])}</span></span>
 <span class="stack" style="align-items:end"><span class="num">${p.price_cents === null ? '—' : eur(p.price_cents)}</span>${isStale(p.price_date, today(), s.staleDays) ? chip('давно', 'warn') : ''}</span></a></div>`; })}</div>
 <div class="hstack sticky-actions"><label class="pickall"><input type="checkbox" data-pick-all> Вибрати всі</label>${button('Видалити вибрані', { kind: 'danger', attrs: 'data-bulk-btn' })}</div></form>` : empty('Нічого не знайдено', 'Завантажте чек — ціни й продукти додадуться самі.', button('Завантажити чек', { href: '/receipts/new' }))}`;
     return sendHtml(reply, shell(db, { title: 'Ціни продуктів', active: 'more', body: body2, toast: qs.t }));
@@ -408,6 +412,7 @@ ${list.length ? html`<form method="post" action="/prices/delete" class="stack" d
     const bare = !!p && p.price_cents === null && !p.store.trim();
     const lidlSearch = (unit = '') => html`<div class="lidl-find" data-lidl-find data-listed="${unit}" aria-live="polite"></div>${(['plus_id', 'plus_title', 'plus_image', 'plus_pack', 'plus_q'] as const).map((k) => html`<input type="hidden" name="${k}" value="${v[k] ?? ''}">`)}`;
     const names = p ? ptNames(db, p.id) : [];
+    const cakes = p ? cakesByProduct(db, p.id).get(p.id) ?? [] : [];
     const body2 = html`${topbar(p ? p.name : 'Новий продукт', { back: '/prices' })}
 ${shot ? html`<div class="stack shot-top"><div class="lidl-chosen web-chosen"><span class="pic"><img src="/prices/web-pick/${shot}" alt="Ваш знімок" data-zoom="Ваш знімок"></span>${sayBlock || html`<span class="grow shot-say" role="status" data-shot-say>${sayText(took ? { head: 'Ваш знімок', lines: [] } : SNAPSHOT)}</span>`}</div>
 ${p ? '' : photoShot({ id: 'shot', kind: 'new', action: '/prices/shot', name: 'photo', camera: 'Сфотографувати ще раз', busy: 'Читаю упаковку…', errors, jsOnly: true })}</div>`
@@ -429,6 +434,7 @@ ${shot && p && p.photo_source !== 'own' ? html`<label class="hstack shot-own"><i
 ${tag ? photoShot({ id: 'tag', kind: 'tag', action: '/prices/tag', name: 'tag', camera: 'Сфотографувати цінник', busy: 'Читаю цінник…', errors }) : ''}
 ${button('Зберегти', { kind: 'primary' })}${tag || !p ? html`<noscript>${tag ? button('Прочитати цінник', { formaction: '/prices/tag', attrs: 'formenctype="multipart/form-data"' }) : html`<label class="field">Фото товару<input type="file" name="photo" accept="image/*" capture="environment"></label>`}${p ? '' : button(tag ? 'Це фото товару' : 'Надіслати фото товару', { formaction: '/prices/shot', attrs: 'formenctype="multipart/form-data"' })}</noscript>` : ''}</form>
 ${p ? html`<div class="stack">${photoSection(p, errors, shot ? '' : find)}
+${section('У яких тортах', cakes.length ? html`<ul class="list small used-in">${cakes.map((c) => html`<li><a class="row" href="/recipes/${c.id}">${cakeThumb(c.photo_url, '')}<span class="grow"><strong>${c.name}</strong>${c.archived ? html` ${chip('архів')}` : ''}</span><span class="num">${fmtNeed(c.qty, p.base_unit)} <span class="muted">на 1 ${c.unit === 'kg' ? 'кг' : 'шт'}</span></span></a></li>`)}</ul>` : html`<p class="small muted">Цього продукту ще немає в жодному рецепті.</p>`)}
 ${section('Назви в чеках', names.length ? html`<ul class="list small">${names.map((n) => html`<li class="row"><span class="grow" lang="pt"><strong>${n.pt_name}</strong></span><span class="muted">${n.store}</span></li>`)}</ul>` : html`<p class="small muted">Зʼявляться після першого чека з цим продуктом.</p>`)}
 ${section('Історія цін', hist.length ? html`<ul class="list small">${hist.map((h) => html`<li class="row"><span class="grow">${ukDayShort(h.purchased_at)} · ${h.store}${h.pt_name ? html` · <span lang="pt" class="muted">${h.pt_name}</span>` : ''}</span><span class="num">${eur(h.price_cents)}</span></li>`)}</ul>` : html`<p class="small muted">Історії ще немає.</p>`)}
 ${postButton(`/prices/${p.id}/delete`, 'Видалити продукт', { kind: 'danger', sm: true, confirm: 'Видалити продукт?' })}</div>` : ''}</div>`;

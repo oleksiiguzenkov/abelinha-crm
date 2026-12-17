@@ -114,6 +114,17 @@ export interface Product { id: number; name: string; base_unit: 'g' | 'ml' | 'pc
 export function getProduct(db: DB, id: number): Product | undefined { return db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Product | undefined; }
 export function listProducts(db: DB): Product[] { return db.prepare('SELECT * FROM products ORDER BY name COLLATE NOCASE').all() as Product[]; }
 
+export interface ProductCake { id: number; name: string; photo_url: string | null; unit: 'kg' | 'piece'; archived: number; qty: number }
+/** The cakes whose recipe has the product, by product id (owner 2026-12-17); a product on two lines of one recipe is one row with the sum. Archived cakes come last. */
+export function cakesByProduct(db: DB, productId?: number): Map<number, ProductCake[]> {
+  const rows = db.prepare(`SELECT i.product_id, c.id, c.name, c.photo_url, c.unit, c.archived, SUM(i.qty) AS qty FROM recipe_items i JOIN cakes c ON c.id = i.cake_id
+    WHERE i.product_id IS NOT NULL AND (@id IS NULL OR i.product_id = @id) GROUP BY i.product_id, c.id`).all({ id: productId ?? null }) as (ProductCake & { product_id: number })[];
+  rows.sort((a, b) => a.archived - b.archived || a.name.localeCompare(b.name, 'uk'));
+  const out = new Map<number, ProductCake[]>();
+  for (const { product_id, ...c } of rows) out.set(product_id, [...(out.get(product_id) ?? []), c]);
+  return out;
+}
+
 /** The shopping list groups by the shop and «Відправити в Lidl Plus» sends only the «Lidl» group, so a name is stored in one spelling only. */
 export { canonicalStore } from './stores.ts';
 

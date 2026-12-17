@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listCakes, setCakeArchived, deleteCake, getCake, cakePhoto, PLACEHOLDER_PHOTO, saveRecipe, getRecipeRow } from '../src/domain/catalog.ts';
+import { listCakes, setCakeArchived, deleteCake, getCake, cakePhoto, PLACEHOLDER_PHOTO, saveRecipe, getRecipeRow, createProduct, cakesByProduct } from '../src/domain/catalog.ts';
 import { createOrder, getOrder, orderQuote, closeOrder } from '../src/domain/orders.ts';
 import { freshDb, cakeId, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
 import { DomainError } from '../src/domain/catalog.ts';
@@ -88,4 +88,19 @@ test('product_unit_can_change_on_edit', async () => {
   const p = getProduct(w.db, id)!;
   assert.deepEqual([p.base_unit, p.pack_qty], ['ml', 250]);
   assert.equal((await w.post(`/prices/${id}`, { name: 'Збиті вершки', unit: 'kg', pack: '250', store: 'Lidl' })).status, 400, 'unknown unit refused');
+});
+
+test('cakes_by_product: each cake once, amounts summed, archived last, own lines only', () => {
+  const db = freshDb();
+  const mk = (name: string) => createProduct(db, { name, base_unit: 'g', pack_qty: 1000, store: 'Lidl', price_cents: null }, NOW);
+  const sugar = mk('Цукор A'); const salt = mk('Сіль A'); const unused = mk('Пусто A');
+  const save = (slug: string, items: [number | null, number][]) => saveRecipe(db, cakeId(db, slug), { summary: '', steps: [], items: items.map(([productId, qty]) => ({ productId, rawName: 'x', qty })) }, { manual: true });
+  save('trufelny', [[sugar, 100], [salt, 2], [sugar, 50]]); save('kyivskiy', [[sugar, 200], [null, 5]]); save('zefir', [[sugar, 10]]);
+  setCakeArchived(db, cakeId(db, 'kyivskiy'), true);
+  const all = cakesByProduct(db);
+  assert.deepEqual(all.get(sugar)!.map((c) => [c.id, c.qty, c.archived]).sort((a, b) => a[1] - b[1]), [[cakeId(db, 'zefir'), 10, 0], [cakeId(db, 'trufelny'), 150, 0], [cakeId(db, 'kyivskiy'), 200, 1]]);
+  assert.equal(all.get(sugar)!.at(-1)!.id, cakeId(db, 'kyivskiy'));
+  assert.deepEqual(all.get(salt)!.map((c) => c.qty), [2]);
+  assert.equal(all.get(unused), undefined);
+  assert.deepEqual([...cakesByProduct(db, salt).keys()], [salt]);
 });
