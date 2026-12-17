@@ -389,7 +389,7 @@ test('no_hotlinked_product_photos', async () => {
     assert.doesNotMatch(b, /<img[^>]+src="https?:/, `${url}: no outside image`);
   }
   w.db.prepare("UPDATE products SET photo_url = '/media/products/1-abc.png' WHERE id = ?").run(id);
-  assert.match((await w.get('/prices')).body, /<img class="thumb prod md" src="\/media\/products\/1-abc\.png"/);
+  assert.match((await w.get('/prices')).body, /<img class="thumb prod md" src="\/media\/products\/1-abc\.png\?small"/);
 });
 
 test('photo_routes_guarded', async () => {

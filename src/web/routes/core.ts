@@ -1,4 +1,5 @@
 // Login, health, webhooks, notifications, "Ще", settings, devices, connections, push, media, PWA files.
+import { smallPhoto } from '../../lib/smallPhoto.ts';
 import { newLoginAttempt } from '../../channels/live.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -491,7 +492,8 @@ ${lidlListCard(errors, input)}`)}`;
     return reply.send({ ok: true });
   });
 
-  // ---------- private media (A83): session only, no-store, never from /static
+  // ---------- private media (A83): session only, never from /static. Chat files and receipts are no-store; a product photo gets a new
+  // name with every change, so the device keeps it (logout clears it: Clear-Site-Data). `?small` = the copy for lists.
   app.get('/media/*', async (req, reply) => {
     const rel = String((req.params as { '*': string })['*'] ?? '');
     const full = path.resolve(ctx.paths.mediaDir, rel);
@@ -500,7 +502,13 @@ ${lidlListCard(errors, input)}`)}`;
     }
     const ext = path.extname(full).slice(1).toLowerCase();
     const type = ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', pdf: 'application/pdf', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', mp4: 'audio/mp4', m4a: 'audio/mp4', wav: 'audio/wav' } as Record<string, string>)[ext] ?? 'application/octet-stream';
-    reply.header('Content-Disposition', 'inline').header('Cache-Control', 'no-store, private');
+    const product = path.dirname(full) === path.resolve(ctx.paths.mediaDir, 'products');
+    reply.header('Content-Disposition', 'inline').header('Cache-Control', product ? 'private, max-age=31536000, immutable' : 'no-store, private');
+    if (product && 'small' in (req.query as Record<string, unknown>)) {
+      const small = await smallPhoto(ctx.paths.mediaDir, path.basename(full));
+      if (small) return reply.type('image/webp').send(small);
+      reply.header('Cache-Control', 'private, max-age=3600'); // the full picture stands in for a while only
+    }
     return reply.type(type).send(fs.createReadStream(full));
   });
 

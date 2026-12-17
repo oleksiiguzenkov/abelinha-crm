@@ -124,11 +124,15 @@ test('photo zoom: hover peek and lightbox without leaving the list', async ({ pa
   await expect(page.locator('#photo')).toContainText('Своє фото');
   await page.goto('/prices?q=' + encodeURIComponent('Кориця зум'));
   const img = page.locator('a.row img[data-zoom]').first();
+  await expect(img).toHaveAttribute('src', /\?small$/);
+  // the second time the list opens, the picture comes from the device (owner 2026-12-17: «каждый раз долго грузятся»)
+  const loaded = () => img.evaluate(async (i: HTMLImageElement) => { await i.decode(); return (performance.getEntriesByName(i.src)[0] as PerformanceResourceTiming).transferSize; });
+  await loaded(); await page.goto('/prices'); await page.goto('/prices?q=' + encodeURIComponent('Кориця зум')); expect(await loaded()).toBe(0);
   await img.hover();
   await expect(page.locator('.zoom-peek')).toBeVisible();
   await img.click();
   const dlg = page.getByRole('dialog', { name: 'Кориця зум' });
-  await expect(dlg).toBeVisible();
+  await expect(dlg).toBeVisible(); await expect(dlg.locator('img')).toHaveAttribute('src', /\/media\/products\/[^?]+$/); // the full one
   await expect(page).toHaveURL(/\/prices\?q=/);
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();

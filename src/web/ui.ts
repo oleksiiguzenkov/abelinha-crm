@@ -88,10 +88,12 @@ export function channelTag(id: string | null, extra?: string): Raw {
 export function cakeThumb(url: string | null | undefined, alt: string, cls = ''): Raw {
   return html`<img class="thumb ${cls}" src="${cakePhoto(url)}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`;
 }
+/** The small copy of a product photo, for lists (lib/smallPhoto.ts); app.js opens the full one on a tap. */
+export const smallSrc = (url: string) => (url.startsWith('/media/products/') ? `${url}?small` : url);
 /** A product photo: only a downloaded local file is shown (never an outside URL); otherwise the initials tile. */
 export function productThumb(url: string | null | undefined, name: string, cls = 'sm'): Raw {
   // data-zoom: app.js shows it big (hover on a mouse, tap opens a lightbox; owner 2026-12-13)
-  if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${url}" alt="" loading="lazy" width="56" height="56" data-zoom="${name}">`;
+  if (url && url.startsWith('/media/')) return html`<img class="thumb prod ${cls}" src="${cls === 'lg' ? url : smallSrc(url)}" alt="" loading="lazy" width="56" height="56" data-zoom="${name}">`;
   return html`<span class="thumb ini ${cls}" aria-hidden="true">${name.slice(0, 2).toUpperCase()}</span>`;
 }
 /** A recipe's YouTube videos, one under another: edge to edge on a phone, the whole content width on a computer, a Short upright.

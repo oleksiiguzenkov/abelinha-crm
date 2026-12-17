@@ -1,7 +1,7 @@
 // Order form, quote panel and order rows (canvas: NewOrder, EditOrder, Order, Orders).
 import type { DB } from '../../db/index.ts';
 import { html, raw, type Raw } from '../../lib/html.ts';
-import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, section, productThumb, videoBlock, type FieldErr } from '../ui.ts';
+import { field, stepperField, errorSummary, moneyLine, cakeThumb, statusChip, channelTag, button, chip, section, productThumb, smallSrc, videoBlock, type FieldErr } from '../ui.ts';
 import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
@@ -147,7 +147,7 @@ function ingredientList(db: DB, q: Quote): Raw {
   return html`<ul class="shop amounts">${q.ingredients.map((i) => {
     const p = i.productId ? getProduct(db, i.productId) : undefined;
     const pt = i.productId ? ptNameFor(db, i.productId, p?.store) : null;
-    return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${i.photo}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
+    return html`<li class="row">${i.photo ? html`<img class="thumb sm" src="${smallSrc(i.photo)}" alt="" loading="lazy" width="40" height="40">` : html`<span class="thumb sm ini" aria-hidden="true">${i.name.slice(0, 2).toUpperCase()}</span>`}
 <span class="grow"><strong>${i.name}</strong>${pt ? html` <span class="small muted pt" lang="pt">${pt}</span>` : ''}<span class="sub">${fmtNeed(i.need, i.baseUnit)}${i.store ? ` · ${i.store}` : ''}</span></span>
 <span class="num">${i.costCents === null ? '—' : eur(i.costCents)}</span></li>`;
   })}</ul>`;

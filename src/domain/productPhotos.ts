@@ -14,6 +14,7 @@ import { localDate } from '../lib/time.ts';
 import { LidlSite, LidlSiteError, rankCandidates, searchQuery, sniffImage, type LidlCandidate } from '../integrations/lidlSite.ts';
 import { log } from '../lib/log.ts';
 import { isHeic, heicToJpeg } from '../lib/heic.ts';
+import { smallPath } from '../lib/smallPhoto.ts';
 import { stripMetadata } from '../lib/imageMeta.ts';
 
 export const NEGATIVE_CACHE_MS = 7 * 86400_000;
@@ -80,7 +81,7 @@ function mustProduct(db: DB, id: number): Product {
 export function removePhotoFile(mediaDir: string, url: string | null | undefined): void {
   if (!url || !url.startsWith(PREFIX)) return;
   const name = path.basename(url);
-  try { fs.rmSync(path.join(mediaDir, 'products', name), { force: true }); } catch { /* already gone */ }
+  try { fs.rmSync(path.join(mediaDir, 'products', name), { force: true }); fs.rmSync(smallPath(mediaDir, name), { force: true }); } catch { /* already gone */ }
 }
 function writePhoto(mediaDir: string, productId: number, bytes: Buffer, ext: string): string {
   const dir = path.join(mediaDir, 'products');

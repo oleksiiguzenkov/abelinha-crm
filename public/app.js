@@ -929,7 +929,7 @@
     let seq = $$('[data-ing]', ings).length + 1000;
     const norm = (s) => String(s || '').toLocaleLowerCase('uk').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
     const thumb = (photo, name) => {
-      if (photo && photo.startsWith('/media/')) { const i = document.createElement('img'); i.className = 'thumb prod'; i.src = photo; i.alt = ''; i.loading = 'lazy'; return i; }
+      if (photo && photo.startsWith('/media/')) { const i = document.createElement('img'); i.className = 'thumb prod'; i.src = photo.startsWith('/media/products/') ? `${photo}?small` : photo; i.alt = ''; i.loading = 'lazy'; return i; }
       const s = document.createElement('span'); s.className = 'thumb ini'; s.setAttribute('aria-hidden', 'true'); s.textContent = String(name || '').slice(0, 2).toUpperCase(); return s;
     };
     const renumber = () => $$('[data-ing]', ings).forEach((row, k) => {
@@ -1330,12 +1330,17 @@
     document.body.append(zoomDlg);
     return zoomDlg;
   };
+  /** A list shows a small copy (`?small`): it stands in at once, and the full picture takes its place when it is here. */
+  const showFull = (big, img) => {
+    const from = img.currentSrc || img.src; const full = from.replace(/\?small$/, ''); big.src = from; big.dataset.full = full; if (full === from) return;
+    const i = new Image(); i.onload = () => { if (big.dataset.full === full) big.src = full; }; i.src = full;
+  };
   document.addEventListener('click', (e) => {
     const img = e.target.closest && e.target.closest('img[data-zoom]');
     if (!img) return;
     e.preventDefault(); e.stopPropagation(); hidePeek();
     const d = zoomDialog();
-    d.querySelector('img').src = img.currentSrc || img.src;
+    showFull(d.querySelector('img'), img);
     d.querySelector('figcaption').textContent = img.dataset.zoom || '';
     d.setAttribute('aria-label', img.dataset.zoom || 'Фото');
     d.showModal();
@@ -1349,7 +1354,7 @@
       clearTimeout(peekTimer);
       peekTimer = setTimeout(() => {
         if (!peek) { peek = document.createElement('div'); peek.className = 'zoom-peek'; peek.setAttribute('aria-hidden', 'true'); peek.innerHTML = '<img alt="">'; document.body.append(peek); }
-        peek.querySelector('img').src = img.currentSrc || img.src;
+        showFull(peek.querySelector('img'), img);
         peek.hidden = false;
         const r = img.getBoundingClientRect(), W = 300, gap = 12;
         const left = r.right + gap + W <= innerWidth - 8 ? r.right + gap : Math.max(8, r.left - gap - W);
