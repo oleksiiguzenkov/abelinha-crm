@@ -1,0 +1,54 @@
+{
+  "snapshot": "3f3bf4801b571fcd1af62f69f7c0490a5f8ffb1c",
+  "summary": "The change fixes what the owner showed: with a long link in a chat, the chat list and the open chat now fit 375/390/430 px in WebKit, and the recipe unit field is 16px, so after the change no field on any screen I checked is under 16px. The laptop layout is the same except for chats with an unbroken title. The same width bug remains on screens the owner uses: a link in order notes makes the order, close and bake pages about 400 px wider than an iPhone, and a link in a client message does the same to Сповіщення. The fix is fine to ship, but it covers only the chat screens.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: no server code, route, limiter or identity handling changed; CSS and an e2e spec only",
+    "4",
+    "5 skipped: no config or startup code changed",
+    "6 skipped: no session or auth code changed",
+    "7 skipped: no personal-data storage or erasure changed",
+    "8 skipped: no normaliser or stored value changed",
+    "9 skipped: single-account app and no server code changed"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "A link in order notes still makes the order page much wider than an iPhone",
+      "evidence": "src/web/routes/orders.ts:276 renders o.notes in <p class=\"small card pad\"> and no style breaks long words there. In WebKit iPhone 13 at 430 px, with notes 'Фото-зразок: https://www.instagram.com/p/…' the page's scrollWidth was 402 px over the viewport on /orders/:id, /orders/:id/close and /bakes/:id (457 px over at 375 px). The cake photo, the steps and the cards were cut off to the right (.review-probes/wide_orders_1.png). Before and after the change the numbers are the same. The owner's 'распирает по ширине' was reported for a chat, but this is the same defect on a main screen, and notes often hold a pasted reference link.",
+      "reproduce": "cd CHECKOUT && bash .review-probes/server.sh & then: bash scripts/n22.sh node --import tsx .review-probes/r.ts  (prints 'new 430 /orders/1 200 [402,...\"P.small card pad|Фото-зразок: https://www.instagram.com/p\"]')",
+      "file": "public/app.css",
+      "line_start": 1017,
+      "line_end": 1018,
+      "confidence": 0.9,
+      "recommendation": "Break long words in free text in one shared rule rather than one rule per screen, for example .card p, .small, .row .sub, .notif body { overflow-wrap: anywhere; }. Add /orders/:id with a link in the notes to the width check in e2e/chat-width-iphone.spec.ts."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A client message with a link still makes /notifications wider than an iPhone",
+      "evidence": "src/domain/sync.ts:92-94 puts up to 160 characters of the client's message into the notification body. With a body containing an Instagram link, /notifications measured 429 px wider than a 430 px viewport and 484 px wider at 375 px, before and after the change.",
+      "reproduce": "bash scripts/n22.sh node --import tsx .review-probes/r.ts (line 'new 430 /notifications 200 [429]')",
+      "file": "src/domain/sync.ts",
+      "line_start": 92,
+      "line_end": 94,
+      "confidence": 0.85,
+      "recommendation": "Apply the same shared overflow-wrap: anywhere rule to the notification row text, and add /notifications to the width check."
+    },
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "The new test only checks that the standalone touch-action rule is in the stylesheet, not that pinch zoom is blocked",
+      "evidence": "e2e/chat-width-iphone.spec.ts:40-45 checks that the CSS text contains 'touch-action: pan-x pan-y'. Playwright WebKit cannot run in display-mode: standalone, so nothing confirms on a device that iOS honours the rule. Reading public/app.js:1744-1771, the rule does not affect pull to refresh: it uses passive touch listeners and its own scale check, and pan-x pan-y still allows the horizontal scrollers. This is an inference from the code, not a test on a device.",
+      "reproduce": "sed -n 40,46p e2e/chat-width-iphone.spec.ts",
+      "file": "e2e/chat-width-iphone.spec.ts",
+      "line_start": 40,
+      "line_end": 45,
+      "confidence": 0.5,
+      "recommendation": "Before closing the owner's report, confirm on the installed iPhone app that a pinch and a double tap no longer change the scale."
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "snapshot": "7674d3c04823d256d7a01e18bc17fdf78bc6c096",
+  "summary": "F1 and F2 are fixed. With a long Instagram link in order notes and in a notification, /orders/:id, /orders/:id/close, /bakes/:id, /notifications and the chat and client pages are no wider than the screen at 320, 375 and 430 px in WebKit (iPhone 13). At 1280 px the order and bake pages still have two columns, and no text block on them breaks one letter per line. F3 cannot be checked without a device and stays as a low note. The e2e spec was read but not run, because its Playwright config is fixed to port 3999.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3"
+  ],
+  "findings": [
+    {
+      "id": "F3",
+      "severity": "low",
+      "title": "Pinch-zoom lock in the installed app is still only checked as a CSS rule, not on a device",
+      "evidence": "public/app.css:30 has @media (display-mode: standalone) { html { touch-action: pan-x pan-y; } }. The e2e test 'the installed app keeps its scale' only checks that this rule is in the stylesheet, because Playwright WebKit never runs in standalone mode. Nothing changed here since round 1.",
+      "reproduce": "grep -n 'touch-action' public/app.css; grep -n 'keeps its scale' -A6 e2e/chat-width-iphone.spec.ts",
+      "file": "e2e/chat-width-iphone.spec.ts",
+      "line_start": 40,
+      "line_end": 46,
+      "confidence": 0.5,
+      "recommendation": "Before closing the owner's report, confirm on the installed iPhone app that a pinch and a double tap no longer change the scale."
+    }
+  ]
+}
