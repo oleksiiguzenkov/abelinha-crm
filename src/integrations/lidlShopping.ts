@@ -77,6 +77,8 @@ export function catalogListItem(p: Record<string, unknown> | null, id: string, q
 }
 
 /** A Lidl pack text («2kg», «3x11g», «Emb. 125 g», «12Stk.», «1 un = 2.29» is not a pack) → amount in the CRM base unit. */
+/** Grams and millilitres stand for each other, 1 ml = 1 g (owner 2026-12-17: orange juice counted in grams got no Lidl price). Pieces never do. */
+export const sameMeasure = (a: string | null | undefined, b: string | null | undefined) => a === b || (['g', 'ml'].includes(a ?? '') && ['g', 'ml'].includes(b ?? ''));
 export function packFromText(s: string | null | undefined): { unit: 'g' | 'ml' | 'pcs'; qty: number } | null {
   // «1.000 g»: a Portuguese thousands dot (review 133430 L1)
   const t = String(s ?? '').trim().replace(/^emb\.?\s*/i, '').replace(/^(\d{1,3})\.(\d{3})(?!\d)/, '$1$2');

@@ -30,7 +30,10 @@ export async function listedLidl(page: Page) {
   const at = (n: number) => box.locator('.lidl-it').nth(n); const other = box.getByRole('button', { name: 'Інший' });
   const listed = await make(`Кориця мелена ${Date.now()}`, 'g');
   const open = async () => { await page.goto(listed); await f.name.fill('кориця'); await f.name.press('Space'); };
-  for (const [first, second, pack] of [[0, 1, '50'], [0, 2, '40'], [0, 3, '40'], [1, 2, '40'], [2, 1, '50'], [3, 1, '50']] as const) {
+  // sold in litres, counted in grams: 1 ml = 1 g
+  await open(); await at(2).click(); await expect(f.pack).toHaveValue('500'); await expect(f.price).toHaveValue('1,20'); await expect(f.unit).toHaveValue('g'); await expect(box).toContainText('1 мл = 1 г');
+  await pickStore(page, 'Continente'); await expect(f.price).toHaveValue('2,5'); await expect(f.pack).toHaveValue('40');
+  for (const [first, second, pack] of [[0, 1, '50'], [0, 3, '40'], [2, 3, '40'], [2, 1, '50'], [3, 1, '50']] as const) {
     await open(); await at(first).click(); await other.click(); await at(second).click();
     await expect(f.price, `${first}→${second}`).toHaveValue(''); await expect(f.pack, `${first}→${second}`).toHaveValue(pack); await expect(f.unit).toHaveValue('g'); await expect(f.store).toHaveValue('Lidl');
     if (second !== 1) await expect(box).toContainText('Впишіть упаковку й ціну самі.');

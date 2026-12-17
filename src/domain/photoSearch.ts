@@ -11,6 +11,8 @@ import { clean, loadShot, saveNotes, waitingDir, SHOT, WAITING, type Reading } f
 import { preparePhoto, MAX_OWN_BYTES } from './productPhotos.ts';
 import { ptNameFor } from './receipts.ts';
 import type { Product } from './catalog.ts';
+import type { AiClient } from '../ai/client.ts';
+import { ptTerm } from './lidlSearch.ts';
 import { ImageSearchError, MIN_SIDE, type FoundImage, type ImageSearch, type ImageSearchFailure } from '../integrations/imageSearch.ts';
 import { safeGet, type Resolve } from '../integrations/webShop.ts';
 import type { LidlSite } from '../integrations/lidlSite.ts';
@@ -51,7 +53,13 @@ export function dropKept(mediaDir: string, of: string): void {
 /** The words of the first search; she can correct them on the page. */
 export const queryFor = (name: string) => { const n = clean(name, QUERY_MAX - 9); return n ? `${n} Portugal` : ''; };
 export const shotQuery = (r: Reading, typed: string) => queryFor(r.namePt || r.name || typed);
-export const productQuery = (db: DB, p: Product) => queryFor(ptNameFor(db, p.id, p.store) ?? p.name);
+/** A listed product is found as it stands in a shop, not as a berry on its bush (owner 2026-12-17): its name from a receipt or Lidl, else
+ *  the Portuguese word of the Lidl search (the same kept translation), with the shop words. */
+export async function productQuery(db: DB, ai: AiClient, p: Product, now: number): Promise<string> {
+  const seen = ptNameFor(db, p.id, p.store); if (seen) return queryFor(seen);
+  const pt = await ptTerm(db, ai, p.name, now).catch((e) => { log('photo_words_failed', { err: errCode(e) }); return ''; });
+  const n = clean(pt || p.name, QUERY_MAX - 22); return n ? `${n} supermercado Portugal` : '';
+}
 
 export interface PhotoSearchDeps { db: DB; mediaDir: string; now: () => number; images: ImageSearch | null; web?: { fetchFn?: typeof fetch; resolve?: Resolve }; lidl: LidlSite; limitMs?: number }
 const jobs = new Map<string, Promise<void>>();

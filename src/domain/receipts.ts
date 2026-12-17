@@ -1,4 +1,5 @@
 // Receipts from any store (spec §2): draft -> owner edits -> "Оновити ціни". The one price-apply path (A49–A53, A56).
+import { sameMeasure } from '../integrations/lidlShopping.ts';
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
 import type { AiClient } from '../ai/client.ts';
@@ -144,7 +145,7 @@ function lastPurchase(db: DB, productId: number, excludeReceipt: number): string
 
 /** Price per the product's own pack (12 eggs at 3,19 € -> 2,66 € per 10). */
 export function normalisePrice(priceCents: number, linePack: number | null, lineUnit: string | null, p: Product): number {
-  if (!linePack || !lineUnit || lineUnit !== p.base_unit || linePack === p.pack_qty) return priceCents;
+  if (!linePack || !lineUnit || !sameMeasure(lineUnit, p.base_unit) || linePack === p.pack_qty) return priceCents;
   return Math.round((priceCents * p.pack_qty) / linePack);
 }
 

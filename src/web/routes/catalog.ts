@@ -667,7 +667,7 @@ ${photoShot({ id: 'pf', kind: 'own', action: `/prices/${p.id}/photo/upload`, nam
   // silent request), it never starts one.
   app.post('/prices/photo/search', async (req, reply) => {
     const b = posted(req); const json = wantsJson(req); const f = formOf(b); if (!f) return gone(reply, json, b);
-    const d = searchDeps(); const words = oneLine(b.photo_q ?? (f.s ? shotQuery(f.s.reading, oneLine(b.name)) : productQuery(db, f.p!)));
+    const d = searchDeps(); const words = oneLine(b.photo_q ?? (f.s ? shotQuery(f.s.reading, oneLine(b.name)) : await productQuery(db, ctx.ai, f.p!, ctx.now())));
     let say: string | Raw = ''; const holdMs = ctx.photoSearch?.holdMs ?? 20_000;
     if (charCount(words) > 400) return json ? reply.code(400).send({ error: SAYS.words }) : productForm(reply, f.p, [], 400, b);
     if (!d.images) say = SAYS.key;

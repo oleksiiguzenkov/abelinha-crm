@@ -88,7 +88,7 @@ test('query_words', async () => {
   const { w, form } = await royal(); const q = () => new URL(searches(w).at(-1)!).searchParams.get('q');
   const s = await ask(w, 'search', form); assert.equal(q(), 'Royal Baking Powder 113 g Portugal'); assert.equal(value('class="card pad stack"' + s.html, 'photo_q'), 'Royal Baking Powder 113 g Portugal');
   await ask(w, 'search', { ...form, photo_q: '  fermento  Royal ' }); assert.equal(q(), 'fermento Royal', 'her words go as they are');
-  const id = listed(w); await ask(w, 'search', { product: String(id) }); assert.equal(q(), 'Масло Portugal');
+  const id = listed(w); await ask(w, 'search', { product: String(id) }); assert.match(q()!, / supermercado Portugal$/); assert.doesNotMatch(q()!, /\p{Script=Cyrillic}/u, 'searched by the Portuguese shelf word');
   const b = listed(w, { name: 'Вершки' }); w.db.prepare("INSERT INTO product_names(product_id, store, pt_name) VALUES (?, 'Lidl', 'NATAS 35% UHT')").run(b);
   await ask(w, 'search', { product: String(b) }); assert.equal(q(), 'NATAS 35% UHT Portugal');
   const n = searches(w).length; const none = await ask(w, 'search', { ...form, photo_q: '   ' }); assert.match(none.say, /Напишіть, що шукати/); assert.equal(searches(w).length, n);

@@ -32,6 +32,7 @@ test('pack_normalisation', async () => {
   assert.equal(normalisePrice(319, 12, 'pcs', getProduct(db, eggs)!), 266);
   assert.equal(normalisePrice(319, 10, 'pcs', getProduct(db, eggs)!), 319);
   assert.equal(normalisePrice(319, 12, 'g', getProduct(db, eggs)!), 319, 'different units are not converted');
+  assert.equal(normalisePrice(120, 1000, 'ml', { ...getProduct(db, eggs)!, base_unit: 'g', pack_qty: 1500 }), 180, 'millilitres count as grams');
   const id = await draftFromUpload(db, new FakeAi(db, () => NOW), Buffer.from('jpg'), 'image/jpeg', 'r.jpg', NOW);
   applyReceipt(db, id, NOW);
   assert.equal(getProduct(db, eggs)!.price_cents, 266);

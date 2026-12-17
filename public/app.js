@@ -1438,7 +1438,8 @@
     const at = (n) => form.elements.namedItem(n); const AMOUNT = ['unit', 'pack', 'price'];
     const pick = (it) => {
       clearWeb(); fillIds(it); const shopNow = at('store').value === '+' ? at('store_new').value.trim() : at('store').value;
-      const read = packOf(it.pack); const own = at('unit').value; const odd = listed && (!read || read.unit !== own); const pk = odd ? null : read; const now = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value])); const was = picked; picked = null; told = '';
+      const read = packOf(it.pack); const own = at('unit').value; const wet = listed && !!read && read.unit !== own && read.unit !== 'pcs' && own !== 'pcs'; // 1 ml = 1 g, as on the server (sameMeasure)
+      const odd = listed && !wet && (!read || read.unit !== own); const pk = odd ? null : wet ? { unit: own, qty: read.qty } : read; const now = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value])); const was = picked; picked = null; told = '';
       // what stood there before the first card: it comes back when Lidl's price goes. A second pick: the first one's price and pack go first
       const untouched = listed && was && shopNow === 'Lidl' && AMOUNT.every((n) => now[n] === was.left[n]); // a pick that gave no price
       if (!was || !(was.gone || untouched || (was.net.price && now.price === was.net.price))) stood = { ...now, store: shopNow };
@@ -1455,6 +1456,7 @@
       ] };
       lidlName.value = lidlName.value.trim() || lastQ;
       showChosen(it); picked.left = Object.fromEntries(AMOUNT.map((n) => [n, at(n).value]));
+      if (wet) { const p = document.createElement('p'); p.className = 'small'; p.textContent = 'Перераховано: 1 мл = 1 г.'; lidlBox.append(p); }
       if (odd) { const p = document.createElement('p'); p.className = 'small'; p.dataset.lidlNote = ''; p.textContent = read ? `У Lidl упаковка ${it.pack}, а в рецептах цей продукт рахується ${{ g: 'у грамах', ml: 'у мілілітрах', pcs: 'у штуках' }[own]}. Впишіть упаковку й ціну самі.` : 'Lidl не каже розмір упаковки. Впишіть упаковку й ціну самі.'; lidlBox.append(p); }
     };
     // the same for the Lidl search of a new product (settlePrice): the price stands only with its own shop and pack, unless she typed it

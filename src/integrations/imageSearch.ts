@@ -25,10 +25,11 @@ const https = (v: unknown): string => {
   if (typeof v !== 'string' || v.length > 2000) return '';
   try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password ? u.toString() : ''; } catch { return ''; }
 };
-/** The service's answer → at most 12 pictures, in its order; anything unusable is left out. */
+/** The service's answer → at most 12 pictures: goods on sale first, else in its order; anything unusable is left out. */
 export function parseImages(v: unknown): FoundImage[] {
   const list = (v as { images_results?: unknown } | null)?.images_results; const out: FoundImage[] = []; const seen = new Set<string>();
-  for (const raw of Array.isArray(list) ? list : []) {
+  const sold = (x: unknown) => Number((x as { is_product?: unknown } | null)?.is_product === true);
+  for (const raw of Array.isArray(list) ? [...list].sort((a, b) => sold(b) - sold(a)) : []) {
     if (!raw || typeof raw !== 'object') continue;
     const o = raw as Record<string, unknown>; const thumbnail = https(o.thumbnail); const full = https(o.original);
     const side = Math.max(Number(o.original_width) || 0, Number(o.original_height) || 0);

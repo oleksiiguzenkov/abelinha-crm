@@ -52,6 +52,9 @@ test('price_filled_only_when_missing_and_pack_fits', () => {
   assert.equal(fillPlusPrice(db, eggs, 229, '1 un = 2.29', NOW), false, 'unreadable pack: no price');
   assert.equal(fillPlusPrice(db, eggs, 229, '500g', NOW), false, 'pack in another unit: no price');
   assert.equal(getProduct(db, eggs)!.price_cents, null);
+  const juice = noPrice(db, 'Апельсиновий сік');
+  assert.equal(fillPlusPrice(db, juice, 199, '1.5l', NOW), true, 'counted in grams, sold in litres: 1 ml = 1 g');
+  assert.deepEqual([getProduct(db, juice)!.price_cents, getProduct(db, juice)!.pack_qty, getProduct(db, juice)!.base_unit], [199, 1500, 'g']);
 });
 
 test('worker_fills_lidl_prices_once_a_day', async () => {
