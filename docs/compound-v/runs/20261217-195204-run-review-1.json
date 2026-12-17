@@ -1,0 +1,37 @@
+{
+  "snapshot": "6fb1f84caea9c0aeb763db238d48906009d5e7ed",
+  "summary": "Ship. Hidden chats store no new messages and download no files, edits and deletions of kept messages are applied when delivered, and deletions of unknown messages add nothing. The picker stays closed after a pick or after leaving the field on both forms; only two low items remain.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: the diff adds no create, login, code or rate-limited path",
+    "4 skipped: the diff adds or changes no HTTP route, method or form"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "The list can still reopen over a picked product when focus returns to the field before an in-flight Lidl answer arrives",
+      "evidence": "public/app.js:989: lidlSearch re-renders on its answer if the input has focus and its text equals the query; it lacks the 'already picked' check added to the lidlTrigger callback. Observed on the order and recipe forms (probe case 13): type the full product name with a trailing space, pick it, focus the field again by keyboard before the 900 ms mocked answer: listbox visible over the chosen product. Without returning to the field (case 12) it stays closed. Related, case 8: type, Tab away, focus back inside 1.2 s: the full product list opens on an empty field.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev2/tree && (bash .review-probes/server.sh >/dev/null 2>&1 &) ; sleep 6; bash scripts/n22.sh node --import tsx .review-probes/ui.mjs | grep -E ' (8|12|13) '",
+      "file": "public/app.js",
+      "line_start": 989,
+      "line_end": 989,
+      "confidence": 0.9,
+      "recommendation": "Use the same 'product already picked' check before the render() after lidlFetch, and cancel the pending timer and lidlCtl on pick and on blur."
+    },
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Pre-existing, not from this diff: Telegram edits arrive only at catch-up and Telegram deletions are never received, for hidden and visible chats alike",
+      "evidence": "src/channels/live.ts:237: the only event handler registered is NewMessage (probe prints tg handlers [\"NewMessage\"]); no edited or deleted message event is handled in src/. So the requested 'edit or deletion of a message stored before hiding is still applied' holds for Telegram only for edits seen in the 300-message catch-up. ingest() itself handles both correctly.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev2/tree && bash scripts/n22.sh node --import tsx --test .review-probes/ingest.test.ts | grep 'tg handlers'",
+      "file": "src/channels/live.ts",
+      "line_start": 237,
+      "line_end": 237,
+      "confidence": 0.6,
+      "recommendation": "No change needed for this diff; if live Telegram edits and deletions are wanted, add EditedMessage and DeletedMessage handlers as separate work."
+    }
+  ]
+}

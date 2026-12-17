@@ -1,0 +1,78 @@
+{
+  "snapshot": "4edc7e5982c7619072e68ae2d5da817b6eede200",
+  "summary": "The core request is met: new text and files of hidden chats are not stored through Telegram, WhatsApp or the Instagram webhook, and storing resumes after «Показати». Not ready as is: Telegram catch-up edits of older messages are dropped, against the stated intent (F1), and deleting a skipped message after showing creates an empty unread message with a push (F2). The unit tests and type check pass; the browser suite was not run.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 skipped: n.a., the change adds no public create, login, code or token; the only public entry, the Instagram webhook, keeps its signature check",
+    "4 (hide route: GET, HEAD, OPTIONS, PUT, DELETE, bad %-encoding, cross-site, no cookie, double submit; oversized body and parameter floods not run, body parsing is unchanged)",
+    "5 skipped: no configuration change",
+    "6 skipped: no session or login change",
+    "7 (hidden chats only: messages table, media folder, photo in flight, queued reply; logs and backups not searched)",
+    "8 (chat identity only: phone id against @lid)",
+    "9 skipped: single-owner CRM, no second user or role"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "medium",
+      "title": "Telegram: an edit of a message stored before hiding is no longer applied at catch-up",
+      "evidence": "src/channels/live.ts:219 returns null for every message of a hidden chat before ingest can look for a stored one. Probe A, same stored message and same catch-up with editDate: visible chat 'old' -> 'edited'; hidden chat stays 'old'. The request says such an edit is still applied. Catch-up is the only path that applies Telegram edits (the live handler listens to NewMessage only). WhatsApp edits and deletions bypass map and are not affected.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev-hidden/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=tap .review-probes/p.test.ts | grep '>> A'",
+      "file": "src/channels/live.ts",
+      "line_start": 219,
+      "line_end": 219,
+      "confidence": 0.95,
+      "recommendation": "In map, for a chat that is hidden, skip only the download and still return the text, so ingest updates a stored message and answers skipped_hidden for a new one. Add a test of a catch-up edit in a hidden chat."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "After «Показати», deleting a message that was skipped while hidden creates an empty unread message and a push",
+      "evidence": "src/domain/sync.ts:68-71: when the message is not stored and the chat is visible again, ingest inserts it even when m.deleted is set. Probe B2 through the WhatsApp adapter: 'secret' skipped while hidden, chat shown, then delete-for-everyone -> row with text '', unread 1, push 'Нове повідомлення'. Probe B gives the same for an Instagram-shaped deletion. The fall-through existed before, but this change makes unstored messages routine. An edit of a skipped message is likewise inserted as a new one; the WhatsApp adapter always passes direction 'in' (live.ts:349), so by reading, the owner's own edited message would show as the client's.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev-hidden/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=tap .review-probes/p.test.ts | grep '>> B'",
+      "file": "src/domain/sync.ts",
+      "line_start": 68,
+      "line_end": 71,
+      "confidence": 0.95,
+      "recommendation": "Before the insert, return without storing when m.deleted is set and no stored message exists. For WhatsApp edits, pass the direction from key.fromMe. Add a hide, skip, show, delete test."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "WhatsApp: a person hidden under the phone-number id is stored again when the message arrives under the @lid id (inference: not seen on real traffic)",
+      "evidence": "src/domain/sync.ts:113-115 and :68 match only (channel, external_id). Probe E: chat 351900000001@s.whatsapp.net hidden; a message from 777@lid with remoteJidAlt of that number is inserted in a new visible chat with the same phone. The split identity is older than this change, and the code handles @lid chats (live.ts:309-316), but how often one person switches ids in production was not checked.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev-hidden/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=tap .review-probes/p.test.ts | grep '>> E'",
+      "file": "src/domain/sync.ts",
+      "line_start": 113,
+      "line_end": 115,
+      "confidence": 0.5,
+      "recommendation": "Check production for two WhatsApp chats with one phone. If they exist, treat a private @lid chat as hidden when a chat with the same phone (remoteJidAlt) is hidden."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Telegram catch-up after an outage stores messages sent while the chat was hidden, if the chat was shown before the reconnect",
+      "evidence": "src/channels/live.ts:246-248 reads from lost_at and checks only the current hidden flag. Probe C: channel lost, chat hidden then shown, reconnect -> 'sent while hidden' is stored. The request says new messages are stored from the moment of showing.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev-hidden/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=tap .review-probes/p.test.ts | grep '>> C'",
+      "file": "src/channels/live.ts",
+      "line_start": 246,
+      "line_end": 248,
+      "confidence": 0.8,
+      "recommendation": "Record when a chat was shown again and skip catch-up messages older than that, or have the owner accept this case."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "Instagram: a chat shown again can refuse replies although the client wrote while it was hidden",
+      "evidence": "src/domain/sync.ts:68 returns before last_inbound_at is updated. Probe F: last stored inbound 30 days ago, a webhook message at NOW skipped while hidden, chat shown -> policy allowed:false, 'клієнт писав понад 7 днів тому'. It clears with the client's next message.",
+      "reproduce": "cd /tmp/claude-1000/s/625048383240/scratchpad/rev-hidden/tree && bash scripts/n22.sh node --import tsx --test --test-reporter=tap .review-probes/p.test.ts | grep '>> F'",
+      "file": "src/domain/sync.ts",
+      "line_start": 68,
+      "line_end": 68,
+      "confidence": 0.85,
+      "recommendation": "Either update only last_inbound_at for a skipped incoming message (a time, no content), or accept it as a consequence of not storing."
+    }
+  ]
+}
