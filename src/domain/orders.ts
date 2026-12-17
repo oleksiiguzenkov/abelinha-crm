@@ -100,7 +100,7 @@ export function orderExtras(db: DB, orderId: number): RecipeLine[] {
     .map((l) => ({ productId: l.product_id, name: l.name, qty: l.qty, baseUnit: l.base_unit, packQty: l.pack_qty, packPriceCents: l.price_cents, store: l.store, photo: l.photo_url, group: l.group_name }));
 }
 const badExtra = (db: DB, x: ExtraItem): string | null => !getProduct(db, x.productId) ? 'Оберіть продукт зі списку'
-  : !(Number.isFinite(x.qty) && x.qty > 0 && x.qty <= 100000) ? `Вкажіть, скільки потрібно: «${getProduct(db, x.productId)!.name}» (більше 0, до 100 000)` : null;
+  : !(Number.isFinite(x.qty) && x.qty >= 0.001 && x.qty <= 100000) ? `Вкажіть, скільки потрібно: «${getProduct(db, x.productId)!.name}» (більше 0, до 100 000)` : null;
 function checkExtras(db: DB, list: ExtraItem[]): void {
   if (list.length > MAX_EXTRAS) throw new DomainError('extras', `Не більше ${MAX_EXTRAS} продуктів не за рецептом`, 400, 'extras');
   for (const x of list) { const m = badExtra(db, x); if (m) throw new DomainError('extras', m, 400, 'extras'); }

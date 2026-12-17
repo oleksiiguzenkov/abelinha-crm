@@ -72,7 +72,7 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
     dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
     chatId: b.chatId ? Number(b.chatId) : null, notes: b.notes ?? '',
     // a row left quite empty is no row; one half filled is refused by the domain with a message
-    ...(b.extras ? { extras: extraRows(b.extras).filter((r) => r.product || r.qty.trim()).map((r) => ({ productId: Number(r.product) || 0, qty: parseQty(r.qty) ?? NaN })) } : {}),
+    ...(b.extras ? { extras: extraRows(b.extras).filter((r) => r.product || r.qty.trim()).map((r) => ({ productId: Number(r.product) || 0, qty: Math.round((parseQty(r.qty) ?? NaN) * 1000) / 1000 })) } : {}),
   };
 }
 

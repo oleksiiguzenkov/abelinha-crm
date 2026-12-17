@@ -152,6 +152,11 @@ export function updateProduct(db: DB, id: number, p: { name?: string; base_unit?
     // a unit set by the owner is no longer a guess (the recipe offers grams first only for guessed «1 шт» products)
     // a new unit: the amount at home was in the old one (3 шт is not 3 г), so it is cleared (review F4)
     const unitChanged = p.base_unit !== undefined && p.base_unit !== cur.base_unit;
+    // 3 шт added to an order must not become 3 г (1 г = 1 мл stays the same amount)
+    if (unitChanged && (p.base_unit === 'pcs' || cur.base_unit === 'pcs')) {
+      const o = db.prepare("SELECT o.id FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.product_id = ? AND o.status NOT IN ('closed','cancelled') LIMIT 1").get(id) as { id: number } | undefined;
+      if (o) throw new DomainError('unit_in_order', `«${cur.name}» додано до замовлення № ${o.id} не за рецептом — спершу приберіть його там, потім змініть одиницю`, 409, 'unit');
+    }
     db.prepare(`UPDATE products SET name=?, base_unit=?, unit_guessed=?, pack_qty=?, store=?, price_cents=?, group_name=?, not_bought=?, price_date=?, home_qty=? WHERE id=?`).run(
       p.name ?? cur.name, p.base_unit ?? cur.base_unit, p.base_unit !== undefined ? 0 : cur.unit_guessed ?? 0, p.pack_qty ?? cur.pack_qty, store, p.price_cents === undefined ? cur.price_cents : p.price_cents,
       p.group_name ?? cur.group_name, p.not_bought === undefined ? cur.not_bought : p.not_bought ? 1 : 0,

@@ -30,8 +30,25 @@ test('a product missing from the list is created right in the order form, the or
   const row = page.locator('#f-extras [data-ing]').first();
   await row.getByRole('combobox').fill('Журавлина тест');
   await row.getByRole('option', { name: /Новий продукт/ }).click();
-  await page.getByRole('button', { name: 'Створити продукт' }).click();
+  // Enter in the panel creates the product, it never sends the order
+  await page.getByLabel(/^Упаковка ·/).fill('500');
+  await page.getByLabel(/^Ціна упаковки/).fill('3');
+  await page.getByLabel(/^Ціна упаковки/).press('Enter');
   await expect(row.getByRole('combobox')).toHaveValue('Журавлина тест');
   await expect(row.locator('[data-qty]')).toBeFocused();
   await expect(page).toHaveURL(/\/orders\/new$/);
+});
+
+test('a product whose unit was guessed from a receipt shows the unit its amount is stored in', async ({ page }) => {
+  const { default: Database } = await import('better-sqlite3');
+  const run = (sql: string) => { const d = new Database('.tmp/e2e/abelinha.sqlite'); try { d.prepare(sql).run(); } finally { d.close(); } };
+  run("INSERT INTO products(name, base_unit, unit_guessed, pack_qty, store, created_at) VALUES ('Здогадна вишня', 'pcs', 1, 1, 'Lidl', 0)");
+  try {
+    await page.goto('/orders/new');
+    await page.getByRole('button', { name: 'Додати продукт', exact: true }).click();
+    const row = page.locator('#f-extras [data-ing]').first();
+    await row.getByRole('combobox').fill('Здогадна вишня');
+    await row.getByRole('option', { name: 'Здогадна вишня' }).first().click();
+    await expect(row.locator('[data-unit-out]')).toHaveText('шт');
+  } finally { run("DELETE FROM products WHERE name = 'Здогадна вишня'"); }
 });

@@ -102,6 +102,7 @@ export function exportClient(db: DB, clientId: number) {
   if (!client) throw new DomainError('not_found', 'Клієнта не знайдено', 404);
   const chats = (db.prepare('SELECT id, channel, title, phone, handle FROM chats WHERE client_id = ?').all(clientId) as { id: number }[])
     .map((c) => ({ ...c, messages: db.prepare('SELECT direction, text, transcript, translation_uk, order_id, sent_at, media_kind FROM messages WHERE chat_id = ? ORDER BY sent_at').all(c.id) }));
-  const orders = db.prepare('SELECT id, cake_name, unit, weight_g, qty, real_weight_g, due_date, due_time, recipient, notes, status, final_price_cents, prepaid_cents FROM orders WHERE client_id = ?').all(clientId);
+  const orders = (db.prepare('SELECT id, cake_name, unit, weight_g, qty, real_weight_g, due_date, due_time, recipient, notes, status, final_price_cents, prepaid_cents FROM orders WHERE client_id = ?').all(clientId) as { id: number }[])
+    .map((o) => ({ ...o, extra_products: db.prepare('SELECT name, qty, base_unit FROM order_items WHERE order_id = ? ORDER BY position').all(o.id) }));
   return { exported_at: new Date().toISOString(), controller: 'Abelinha Feliz, Setúbal', client, chats, orders };
 }

@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOrder, updateOrder, mustOrder, orderQuote, orderExtras, previewQuote, previewEditQuote, closeOrder, deleteOrder, orderEvents, type OrderInput } from '../src/domain/orders.ts';
-import { createProduct, deleteProduct, getProduct, DomainError } from '../src/domain/catalog.ts';
+import { createProduct, deleteProduct, updateProduct, getProduct, DomainError } from '../src/domain/catalog.ts';
 import { shoppingList, periodRange } from '../src/domain/shopping.ts';
 import { orderIngredients } from '../src/domain/cooking.ts';
 import { mergeOrders, mergeMarks, mergeSuggestions, mergeHint } from '../src/domain/bakes.ts';
+import { exportClient } from '../src/domain/privacy.ts';
 import { loadRecipe } from '../src/domain/pricing.ts';
 import { freshDb, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
 import { web } from './webkit.ts';
@@ -104,4 +105,24 @@ test('the form: create, error keeps the rows, edit, and a form without the block
   const { x_form: _, ...old } = f;
   assert.equal((await w.post(`/orders/${id}`, { ...old, version: '1', notes: 'n' })).status, 303); assert.equal(orderExtras(w.db, id).length, 1);
   assert.equal((await w.post(`/orders/${id}`, { ...f, version: '2' })).status, 303); assert.equal(orderExtras(w.db, id).length, 0);
+});
+
+test('a unit change never turns pieces of an active order into grams; grams to millilitres is the same amount', () => {
+  const { db, cherry, eggs, order } = setup();
+  const id = order({ extras: [{ productId: eggs, qty: 3 }, { productId: cherry, qty: 300 }] });
+  assert.throws(() => updateProduct(db, eggs, { base_unit: 'g' }, TODAY, NOW), code('unit_in_order'));
+  assert.throws(() => updateProduct(db, cherry, { base_unit: 'pcs' }, TODAY, NOW), code('unit_in_order'));
+  updateProduct(db, cherry, { base_unit: 'ml' }, TODAY, NOW); updateProduct(db, eggs, { base_unit: 'pcs', price_cents: 300 }, TODAY, NOW);
+  updateOrder(db, id, { extras: [] }, 1, ctx);
+  updateProduct(db, eggs, { base_unit: 'g' }, TODAY, NOW);
+});
+
+test('a speck too small to show is refused, not stored as 0; the client file has the extras', async () => {
+  const w = await web(); const { cherry, cake } = setup(w.db);
+  const f = { cakeId: String(cake), weight: '1', dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana', x_form: '1', x_product: String(cherry) };
+  assert.equal((await w.post('/orders', { ...f, form_token: crypto.randomUUID(), x_qty: '0,0004' })).status, 400);
+  const ok = await w.post('/orders', { ...f, form_token: crypto.randomUUID(), x_qty: '0,001' }); assert.equal(ok.status, 303);
+  const o = mustOrder(w.db, Number(/\/orders\/(\d+)/.exec(ok.location!)![1]));
+  assert.equal((await w.post(`/orders/${o.id}`, { ...f, version: '1', x_qty: '0,001', notes: 'n' })).status, 303);
+  assert.deepEqual((exportClient(w.db, o.client_id!).orders[0] as unknown as { extra_products: unknown }).extra_products, [{ name: 'Вишня заморожена', qty: 0.001, base_unit: 'g' }]);
 });

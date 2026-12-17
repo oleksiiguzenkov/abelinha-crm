@@ -789,7 +789,7 @@
   if (growFallback) addEventListener('resize', () => $$('textarea.grow1').forEach(grow));
   document.addEventListener('keydown', (e) => {
     const el = e.target;
-    if (e.key !== 'Enter' || !el.matches || !el.matches('textarea[data-oneline]')) return;
+    if (e.key !== 'Enter' || !el.matches || !el.matches('textarea[data-oneline], [data-newprod] input')) return;
     e.preventDefault();
     const np = el.closest('[data-newprod]'); if (np) { const b = np.querySelector('[data-new-product]'); if (b) b.click(); }
   });
@@ -972,7 +972,7 @@
           // only when the product itself changed: the picker re-shows its choice on blur and must not undo a unit picked here
           const pid = has ? o.value : '';
           if (unitOut.tagName === 'SELECT') { if (unitOut.dataset.for !== pid) { unitOut.dataset.for = pid; unitOut.value = u; const uo = row.querySelector('[data-unit-orig]'); if (uo) uo.value = has ? o.dataset.unit || '' : ''; unitOut.dispatchEvent(new Event('change', { bubbles: true })); } }
-          else unitOut.textContent = has ? ({ g: 'г', ml: 'мл', pcs: 'шт' })[u] || '' : '';
+          else unitOut.textContent = has ? ({ g: 'г', ml: 'мл', pcs: 'шт' })[o.dataset.unit] || '' : ''; // text only: the unit the amount is stored in, never the offered one
         }
       };
       showChosen();
