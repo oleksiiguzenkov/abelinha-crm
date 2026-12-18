@@ -156,6 +156,11 @@ export class OpenAiClient implements AiClient {
     return parsed.data as z.infer<T>;
   }
 
+  /** Абелинья (src/voice/brain.ts): the owner's own words → slots; nothing from a client chat is ever in `text`. */
+  voiceIntent<T extends z.ZodType>(system: string, text: string, schema: T): Promise<z.infer<T>> {
+    return this.parse('voice', this.models().fast, system, text, schema, { maxTokens: 1500, effort: 'low', signal: AbortSignal.timeout(25_000) });
+  }
+
   async agreement(i: AgreementInput, task: Task = 'proposal') {
     const text = [
       `Today: ${i.today}`,

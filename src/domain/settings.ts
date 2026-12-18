@@ -1,6 +1,7 @@
 // Business settings: editable in the UI, read on every use (no restart, A104).
 import { z } from 'zod';
 import type { DB } from '../db/index.ts';
+import { kvGet } from './kv.ts';
 
 const Packaging = z.object({ label: z.string().min(1).max(40), priceCents: z.number().int().min(0).max(100000), costCents: z.number().int().min(0).max(100000) });
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -33,6 +34,18 @@ export const SettingsSchema = z.object({
   jevThreshold: z.number().min(0).max(1),
   /** Jev price, USD per million input tokens (output is free) */
   jevUsdPerMTok: z.number().min(0).max(100),
+  /** Абелинья speaks (ElevenLabs); off = text only */
+  voiceOn: z.boolean(),
+  /** the ElevenLabs voice in the owner's account; '' = none chosen yet (silent) */
+  voiceId: z.string().trim().max(40).regex(/^[A-Za-z0-9]*$/),
+  voiceName: z.string().trim().max(80),
+  /** the library voice it was added from (marks «Обрано» in the list) */
+  voiceSource: z.string().trim().max(40).regex(/^[A-Za-z0-9]*$/),
+  ttsModel: z.enum(['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_v3']),
+  /** € per 1000 spoken characters on the owner's plan */
+  ttsEurPer1000: z.number().min(0).max(10),
+  /** `enable_logging=false` (zero retention): only plans that allow it (Enterprise) */
+  ttsZeroRetention: z.boolean(),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
 
@@ -65,13 +78,39 @@ export const DEFAULTS: Settings = {
   modelSmart: 'gpt-6.2-sol',
   jevThreshold: 0.35, // low on purpose: real orders are not missed (spec 2026-12-11-jev-agreement-gate §4)
   jevUsdPerMTok: 0.042, // docs.typesafe.ai/models.md, read 2026-12-12
+  voiceOn: true,
+  voiceId: '',
+  voiceName: '',
+  voiceSource: '',
+  ttsModel: 'eleven_multilingual_v2',
+  ttsEurPer1000: 0.074, // $0.08 per 1000 characters (elevenlabs.io/pricing/api, read 2026-12-18) × 0.92
+  ttsZeroRetention: false,
 };
 
+/** The daily ECB rate (src/domain/fx.ts) as stored in kv. */
+export interface FxRate { usdToEur: number; date: string; source: 'ECB'; at: number }
+export const FX_KEY = 'fx_usd_eur';
+
+/** usdToEur: a stored `usdToEur` row is the owner's fixed rate; without it the daily ECB rate, before the first one the default. */
 export function getSettings(db: DB): Settings {
   const rows = db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
   const s: Record<string, unknown> = { ...DEFAULTS };
+  const fx = kvGet<FxRate | null>(db, FX_KEY, null);
+  if (fx && fx.usdToEur > 0) s.usdToEur = fx.usdToEur;
   for (const r of rows) if (r.key in DEFAULTS) s[r.key] = JSON.parse(r.value);
   return s as Settings;
+}
+
+/** Where today's USD→EUR rate comes from (Налаштування shows it). */
+export function rateSource(db: DB): { usdToEur: number; fixed: boolean; date: string | null } {
+  const fixed = !!db.prepare("SELECT 1 FROM settings WHERE key = 'usdToEur'").get();
+  const fx = kvGet<FxRate | null>(db, FX_KEY, null);
+  return { usdToEur: getSettings(db).usdToEur, fixed, date: fixed ? null : fx?.date ?? null };
+}
+
+/** Back to the default / the daily value: the row is removed. */
+export function clearSetting(db: DB, key: keyof Settings): void {
+  db.prepare('DELETE FROM settings WHERE key = ?').run(key);
 }
 
 export function saveSettings(db: DB, patch: Partial<Settings>): Settings {

@@ -200,6 +200,8 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - `empty()` has an icon tile, a serif title, a line of text and at most one action.
 - Chat: list | conversation | aside at ≥ 1200 px, list | conversation at ≥ 768 px; the composer (language chips, generate / warmer / shorter, one mic, one attach, text, send) sticks above the tab bar.
 - Charts are inline SVG from `src/web/charts.ts` (bars, stacked bars, scatter, heatmap) with a table beside every chart.
+- Абелинья (the voice assistant): a 56 px round button with the bee picture (`/static/abelinha-96.webp`, a soft honey-tint disc, the only radial gradient in the app) fixed bottom right on every signed-in page — above the tab bar and 72 px above the «+» on phones, 28 px from the corner on laptops; labelled «Абелинья — голосовий помічник». Listening = a honey ring that pulses; speaking = the bee bobs; no motion at all with reduced motion. Her panel is a card-coloured sheet above the tab bar on phones (full width minus 8 px) and a 400 px panel bottom right on laptops: bee + «Абелинья» + one-line state («Слухаю…», «Думаю…», «Говорю…») + «×»; then her messages (honey-tint bubbles left, the owner's sand bubbles right), her card, the choices; then «Говорити» (only when the mic could not reopen, pulsing) and a text field «Або напишіть…». The card: title, plain lines, «Підтвердити» (honey) and «Скасувати»; a deletion or a message to a client has a berry edge and a solid berry «Так, видалити» / «Так, надіслати». Choices are full-width tappable rows (name, then a muted line). Esc and «×» close; all her text is set with textContent.
+- «Інше» in «Закупівлі»: always the first list, in every period: a tick box, the text, the amount muted, «Змінити» (a closed `details` with the form), «Видалити»; a ticked row is crossed out until midnight. Under it one add form: «Що купити» · «Скільки» · «Додати».
 
 ## Do's and Don'ts
 
@@ -208,4 +210,4 @@ All markup comes from `src/web/ui.ts`; pages never paste markup from each other.
 - Do label every channel colour with its name.
 - Don't use emoji as icons; icons are the 1.8 px stroke set from the canvas.
 - Don't add gradients, glass or purple; don't put every element in a card.
-- Don't let the AI send or change anything without a visible button press.
+- Don't let the AI send or change anything without a visible button press (Абелинья too: her card's button).

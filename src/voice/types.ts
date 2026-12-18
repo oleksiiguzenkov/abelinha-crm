@@ -1,0 +1,62 @@
+// What the voice model may return: slots only, from a fixed list (spec 2026-12-18, plan C2). Every word Абелинья says is built by the server.
+import { z } from 'zod';
+
+export const ACTIONS = [
+  // Group A: orders, proposals, merged cakes
+  'order_create', 'order_prepay', 'order_step', 'order_close', 'order_cancel', 'order_delete', 'order_edit', 'order_extra',
+  'proposal_confirm', 'proposal_reject', 'proposal_snooze', 'proposal_paid', 'bake_merge', 'bake_unmerge', 'bake_close',
+  // Group B: shopping, products, recipes, clients, chats
+  'shop_bought', 'shop_home', 'free_add', 'free_remove', 'lidl_send', 'product_add', 'product_price', 'product_delete',
+  'cake_price', 'recipe_amount', 'recipe_archive', 'client_edit', 'client_merge', 'chat_reply', 'chat_hide', 'chat_link',
+  // questions (read only)
+  'q_due', 'q_owes', 'q_buy', 'q_month', 'q_order',
+] as const;
+export type ActionName = typeof ACTIONS[number];
+
+export const MANUAL_PAGES = ['login', 'password', 'devices', 'connections', 'settings', 'photos', 'erase', 'other'] as const;
+
+const n = <T extends z.ZodType>(t: T) => t.nullable();
+export const IntentSchema = z.object({
+  kind: z.enum(['action', 'question', 'answer', 'choose', 'cancel', 'confirm', 'manual_only', 'outside', 'unclear']),
+  action: n(z.enum(ACTIONS)),
+  client: n(z.string().max(120)),
+  client2: n(z.string().max(120)),
+  cake: n(z.string().max(120)),
+  product: n(z.string().max(120)),
+  orderNo: n(z.number().int()),
+  amountEur: n(z.number()),
+  weightKg: n(z.number()),
+  qty: n(z.number()),
+  unit: n(z.enum(['g', 'kg', 'ml', 'l', 'pcs'])),
+  weekday: n(z.number().int().min(1).max(7)),
+  date: n(z.string().max(10)),
+  relDays: n(z.number().int()),
+  hour: n(z.number().int()),
+  minute: n(z.number().int()),
+  partOfDay: n(z.enum(['morning', 'day', 'evening', 'night'])),
+  text: n(z.string().max(2000)),
+  amountText: n(z.string().max(60)),
+  method: n(z.enum(['mbway', 'cash', 'card', 'transfer'])),
+  refund: n(z.enum(['none', 'all', 'part'])),
+  field: n(z.enum(['date', 'time', 'weight', 'qty', 'filling', 'client', 'price', 'notes', 'name'])),
+  choice: n(z.number().int()),
+  store: n(z.string().max(40)),
+  month: n(z.string().max(7)),
+  page: n(z.enum(MANUAL_PAGES)),
+});
+export type Intent = z.infer<typeof IntentSchema>;
+export type Slots = Omit<Intent, 'kind' | 'action'>;
+
+export const EMPTY: Intent = {
+  kind: 'unclear', action: null, client: null, client2: null, cake: null, product: null, orderNo: null, amountEur: null, weightKg: null, qty: null, unit: null,
+  weekday: null, date: null, relDays: null, hour: null, minute: null, partOfDay: null, text: null, amountText: null, method: null, refund: null, field: null,
+  choice: null, store: null, month: null, page: null,
+};
+export function intent(p: Partial<Intent>): Intent { return { ...EMPTY, ...p }; }
+
+/** What the brain knows: today and what Абелинья just asked. Never a client message (plan A28). */
+export interface BrainContext { today: string; weekday: string; action: ActionName | null; asked: string | null }
+
+export interface Choice { id: number; label: string; sub: string }
+export interface Card { title: string; lines: string[]; confirm: string; danger: boolean }
+export interface Done { say: string; link?: { href: string; label: string } }

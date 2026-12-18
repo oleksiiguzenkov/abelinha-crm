@@ -302,4 +302,15 @@ CREATE TABLE order_items(
 CREATE INDEX order_items_order ON order_items(order_id);
 CREATE INDEX order_items_product ON order_items(product_id);
 `,
+  /* 25: Абелинья (spec 2026-12-18): free shopping items (undated text, ticked = crossed out until the end of that Lisbon day,
+     then purged); ElevenLabs history items still to delete (ids only, never text); the stored USD→EUR rate is dropped so the
+     daily ECB rate takes over (a row under that key is from now on only the owner's fixed override). */ `
+CREATE TABLE shopping_free(
+  id INTEGER PRIMARY KEY, text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 120), amount TEXT NOT NULL DEFAULT '' CHECK(length(amount) <= 40),
+  created_at INTEGER NOT NULL, bought_day TEXT, form_token TEXT UNIQUE);
+CREATE TABLE tts_cleanup(
+  id INTEGER PRIMARY KEY, history_item_id TEXT, request_id TEXT, voice_id TEXT, created_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
+DELETE FROM settings WHERE key = 'usdToEur';
+`,
 ];

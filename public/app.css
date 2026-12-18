@@ -1146,3 +1146,72 @@ ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 .pics .btn { grid-column: 1 / -1; }
 main:has(.find .pics) .shot-top .web-chosen .pic, body:has(.pics) .shot-own { display: none; }
 label.shot-own { flex-wrap: nowrap; } .shot-own input { flex: none; }
+
+/* ---------- Абелинья (spec 2026-12-18): the bee button, her panel, cards; «Інше» in Закупи */
+.bee { position: fixed; right: 20px; bottom: calc(var(--tab) + 16px); z-index: 22; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, #FFF8E4, var(--honey-tint)); box-shadow: 0 8px 20px rgba(122,82,6,.28), inset 0 0 0 2px var(--honey-light); cursor: pointer; display: grid; place-items: center; }
+.bee[hidden] { display: none; }
+.bee img { width: 50px; height: 50px; object-fit: contain; pointer-events: none; }
+body:has(.fab) .bee { bottom: calc(var(--tab) + 88px); }
+body:has(.sticky-actions) .bee { bottom: calc(var(--tab) + 96px); }
+body:has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 100px); }
+body:has(.fab):has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 170px); }
+.bee[data-state="listening"] { box-shadow: 0 0 0 4px var(--honey), 0 8px 20px rgba(122,82,6,.28); }
+@media (prefers-reduced-motion: no-preference) {
+  .bee[data-state="listening"]::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid var(--honey); animation: bee-ring 1.2s var(--ease, ease-out) infinite; }
+  .bee[data-state="speaking"] img, .bee-panel[data-state="speaking"] .bee-head img { animation: bee-bob .9s ease-in-out infinite alternate; }
+  .bee[data-state="thinking"] img { animation: bee-bob .45s ease-in-out infinite alternate; }
+  .bee-talk.pulse { animation: bee-pulse 1.4s ease-in-out infinite; }
+}
+@keyframes bee-ring { from { transform: scale(1); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
+@keyframes bee-bob { from { transform: translateY(1px) rotate(-3deg); } to { transform: translateY(-3px) rotate(3deg); } }
+@keyframes bee-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(233,168,37,.55); } 50% { box-shadow: 0 0 0 10px rgba(233,168,37,0); } }
+
+.bee-panel { position: fixed; left: 8px; right: 8px; bottom: calc(var(--tab) + 8px); z-index: 30; max-height: min(72vh, 620px); display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow); overflow: hidden; }
+.bee-panel[hidden] { display: none; }
+/* the panel opens above the bee, so a tap on the bee can always continue the dialogue */
+.bee-panel { bottom: calc(var(--tab) + 80px); max-height: min(calc(100dvh - var(--tab) - 96px), 620px); }
+body:has(.fab) .bee-panel { bottom: calc(var(--tab) + 152px); max-height: min(calc(100dvh - var(--tab) - 168px), 620px); }
+body:has(.sticky-actions) .bee-panel { bottom: calc(var(--tab) + 160px); max-height: min(calc(100dvh - var(--tab) - 176px), 620px); }
+@media (min-width: 768px) { .bee { right: 28px; bottom: 28px; } body:has(.fab) .bee { bottom: 100px; } body:has(.sticky-actions) .bee { bottom: 96px; }
+  .bee-panel, body:has(.fab) .bee-panel, body:has(.sticky-actions) .bee-panel { left: auto; right: 28px; bottom: 96px; width: 400px; max-height: min(calc(100dvh - 120px), 680px); }
+  body:has(.fab) .bee-panel { bottom: 168px; max-height: min(calc(100dvh - 192px), 680px); } body:has(.sticky-actions) .bee-panel { bottom: 164px; } }
+.bee-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 14px; border-bottom: 1px solid var(--line-soft); }
+.bee-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
+.bee-head h2 { margin: 0; font: 800 17px/1.2 var(--sans); }
+.bee-state { margin: 2px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.bee-log { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 80px; }
+.bee-msg { max-width: 88%; padding: 9px 12px; border-radius: 16px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.bee-msg.her { align-self: flex-start; background: var(--honey-tint); color: var(--cocoa); border-bottom-left-radius: 6px; }
+.bee-msg.me { align-self: flex-end; background: var(--sand, #F3ECE0); color: var(--cocoa); border-bottom-right-radius: 6px; }
+.bee-msg a { color: var(--honey-ink); font-weight: 800; }
+.bee-card { border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
+.bee-card.danger { border-color: var(--berry); box-shadow: inset 4px 0 0 var(--berry); }
+.bee-card h3 { margin: 0; font: 800 16px/1.25 var(--sans); }
+.bee-card ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.bee-card .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.bee-card .acts .btn { flex: 1 1 auto; }
+.btn.danger.strong { background: var(--berry); color: #fff; border-color: var(--berry); }
+.bee-choices { display: flex; flex-direction: column; gap: 6px; }
+.bee-choices button { text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; min-height: 48px; border-radius: 14px; border: 1px solid var(--line); background: #fff; color: var(--cocoa); font: 700 15px/1.3 var(--sans); cursor: pointer; }
+.bee-choices button .sub { font-size: 13px; font-weight: 500; color: var(--muted); }
+.bee-choices button:hover { border-color: var(--honey); }
+.bee-foot { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
+.bee-talk { background: var(--honey-light); border-color: var(--honey-light); }
+.bee-talk[hidden] { display: none; }
+.bee-type { display: flex; gap: 8px; }
+.bee-type input { flex: 1 1 auto; min-width: 0; }
+
+/* «Інше» at the top of Закупи */
+.free-list .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; }
+.free-list .row.done strong { text-decoration: line-through; color: var(--muted); }
+.free-list .check { width: 30px; height: 30px; flex: none; border-radius: 9px; border: 2px solid var(--line); background: #fff; color: var(--sage); font-weight: 900; cursor: pointer; }
+.free-list .row.done .check { background: var(--sage-tint); border-color: var(--sage); }
+.free-list .free-edit > summary { list-style: none; }
+.free-list .free-edit > summary::-webkit-details-marker { display: none; }
+.free-list .free-edit[open] { flex-basis: 100%; order: 5; }
+.free-list .inline { display: inline; margin: 0; }
+.free-add { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+@media (max-width: 520px) { .free-add { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto; gap: 6px; } }
+@media (max-width: 340px) { .free-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .free-add > .btn { grid-column: 1 / -1; } }

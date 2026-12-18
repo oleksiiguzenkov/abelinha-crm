@@ -27,10 +27,11 @@ The browser tests start the web process with `NODE_ENV=test ABELINHA_FAKES=1` (f
 |---|---|---|
 | `PUBLIC_ORIGIN` | yes | `https://crm.abelinhafeliz.pt` (https in production) |
 | `APP_SECRET_KEY`, `SESSION_SECRET` | yes | 32+ random chars each, different; the app refuses placeholders |
-| `OPENAI_API_KEY` | yes | the one AI key: order detection, replies and translation, receipts (photo/PDF) and speech-to-text. Models and the USD→EUR rate are set in **Ще → Налаштування** (defaults `gpt-6-luna` for detection, `gpt-6.2-sol` for the rest) |
+| `OPENAI_API_KEY` | yes | the one AI key: order detection, replies and translation, receipts (photo/PDF) and speech-to-text. Models are set in **Ще → Налаштування**; the USD→EUR rate is the ECB's daily rate (a fixed rate there overrides it) (defaults `gpt-6-luna` for detection, `gpt-6.2-sol` for the rest) |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | yes | from my.telegram.org |
 | `OPENAI_BASE_URL` | no | default `https://api.openai.com/v1` (e.g. an EU data-residency endpoint) |
 | `STT_MODEL`, `STT_BASE_URL`, `STT_API_KEY` | no | speech-to-text overrides; default `gpt-transcribe` at OpenAI with `OPENAI_API_KEY` |
+| `ELEVENLABS_API_KEY` | no | Абелинья's voice (ElevenLabs text-to-speech). Without it she answers in text only. Voice, model, price per 1000 characters and zero retention are set in **Ще → Налаштування → Голос Абелиньї**; see OPERATOR.md |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | yes | web push (`npx web-push generate-vapid-keys`) |
 | `INSTAGRAM_APP_SECRET`, `INSTAGRAM_VERIFY_TOKEN` | for Instagram | Meta app secret (webhook signature) and the verify token you choose |
 | `TRUSTED_PROXIES` | behind a proxy | proxy IPs or CIDR ranges whose `X-Forwarded-For` is honoured (docker-compose sets the Caddy network range) |

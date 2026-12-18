@@ -23,6 +23,13 @@ import { registerOrders } from './routes/orders.ts';
 import { registerChats } from './routes/chats.ts';
 import { registerCatalog } from './routes/catalog.ts';
 import { registerAnalytics } from './routes/analytics.ts';
+import { registerVoice } from './routes/voice.ts';
+import type { VoiceDeps } from '../voice/engine.ts';
+import { FakeBrain, OpenAiBrain } from '../voice/brain.ts';
+import { Dialogues } from '../voice/dialogue.ts';
+import { ElevenLabs, fakeEleven, type FakeElevenState } from '../voice/speech.ts';
+import { FakeAi } from '../ai/client.ts';
+import { OpenAiClient } from '../ai/openai.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { session: Session | null; realIp: string; rawBody?: Buffer; sessionToken?: string }
@@ -47,6 +54,17 @@ export interface AppDeps {
   /** the picture search (SerpApi; tests and fakes mode pass fakeImages), its time limit (default 30 s), how long one request waits for
    *  it before the page asks again (default 20 s), and the limit of the free Lidl lookup (default 10 s) */
   photoSearch?: { fetchFn?: typeof fetch; limitMs?: number; holdMs?: number; lidlMs?: number };
+  /** Абелинья: brain, voice and dialogue store; tests and fakes mode get fakes wired from the AI client (see voiceFor) */
+  voice?: AppVoice;
+}
+export type AppVoice = VoiceDeps & { fakeEleven?: FakeElevenState };
+
+/** Real OpenAI → the real brain and ElevenLabs; the fake AI (tests, fakes mode) → the fake brain and a fake ElevenLabs server. */
+function voiceFor(deps: AppDeps, now: () => number): AppVoice {
+  const store = new Dialogues();
+  if (deps.ai instanceof OpenAiClient) return { brain: new OpenAiBrain(deps.ai), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now), store };
+  const fe = fakeEleven();
+  return { brain: new FakeBrain(deps.ai instanceof FakeAi ? deps.ai : undefined), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now, fe.fetch), store, fakeEleven: fe.state };
 }
 export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean; lidl: LidlSite; lidlPlus: () => LidlShoppingApi }
 
@@ -58,13 +76,14 @@ export const PUBLIC_ROUTES = new Set(['/login', '/healthz', '/webhooks/instagram
 
 export const FORM_LIMIT = 256 * 1024;
 
-export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { routeTable: { method: string; url: string }[] }> {
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { routeTable: { method: string; url: string }[]; voice: AppVoice }> {
   const secretKey = deriveKey(deps.cfg.appSecret, 'secrets');
   const ctx: Ctx = {
     ...deps, lidl: deps.lidl ?? new LidlSite(deps.db), now: deps.now ?? Date.now, secretKey, https: deps.cfg.publicOrigin.startsWith('https://'),
     lidlPlus: () => new LidlShoppingApi(deps.db, secretKey, { fetchFn: deps.lidlPlusFetch, clock: deps.lidlPlusClock }),
   };
-  const app = Fastify({ logger: false, bodyLimit: FORM_LIMIT, trustProxy: false, return503OnClosing: true, routerOptions: { ignoreTrailingSlash: true } }) as unknown as FastifyInstance & { routeTable: { method: string; url: string }[] };
+  const app = Fastify({ logger: false, bodyLimit: FORM_LIMIT, trustProxy: false, return503OnClosing: true, routerOptions: { ignoreTrailingSlash: true } }) as unknown as FastifyInstance & { routeTable: { method: string; url: string }[]; voice: AppVoice };
+  app.voice = deps.voice ?? voiceFor(deps, ctx.now);
   const routeTable: { method: string; url: string }[] = [];
   app.routeTable = routeTable;
   app.addHook('onRoute', (r) => {
@@ -102,6 +121,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { route
     req.session = sessionFor(ctx.db, tok, ctx.now());
     if (!pub && !req.session) {
       if (req.method === 'GET') return reply.redirect(`/login?next=${encodeURIComponent(req.url)}`, 303);
+      if (wantsJson(req)) return reply.code(401).send({ error: 'Сеанс завершився. Увійдіть знову.', say: 'Сеанс завершився — увійдіть знову.' });
       return reply.code(401).type('text/html; charset=utf-8').send(errorPage(401, 'Потрібно увійти', 'Сеанс завершився. Увійдіть знову.', { href: '/login', label: 'Увійти' }));
     }
   });
@@ -134,6 +154,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { route
   registerChats(app, ctx);
   registerCatalog(app, ctx);
   registerAnalytics(app, ctx);
+  registerVoice(app, ctx, app.voice);
   return app;
 }
 

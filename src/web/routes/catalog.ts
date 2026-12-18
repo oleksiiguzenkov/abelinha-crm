@@ -28,6 +28,7 @@ import {
   draftFromUpload, getReceipt, editDraft, applyReceipt, priceHistory, isStale, storeGroup, ptNames, ptNameFor, MAIN_STORES, OTHER_STORES,
 } from '../../domain/receipts.ts';
 import { periodRange, shoppingList, setMark, setHome, ALL_TO, ALL_HOME, PERIODS, type ShopList } from '../../domain/shopping.ts';
+import { listFree, addFree, editFree, setFreeBought, deleteFree, FREE_TEXT_MAX, FREE_AMOUNT_MAX } from '../../domain/shoppingFree.ts';
 import { sendToLidl, lidlItemsFor, hasLidlItems, lastSend, sendMessage } from '../../domain/lidlSend.ts';
 import { sniff, IMAGE_OR_PDF, MIME, AUDIO } from '../security.ts';
 import { productPhoto, safeGet, MAX_WEB_IMAGE_BYTES } from '../../integrations/webShop.ts';
@@ -1082,14 +1083,34 @@ ${draft ? html`<div class="hstack">${button('Зберегти зміни', { nam
 <div class="field"><label for="home-${i.productId}">Скільки є вдома, ${UNIT_WORD[i.baseUnit] ?? ''}</label><input id="home-${i.productId}" name="qty" type="text" inputmode="decimal" autocomplete="off" value="${shown}"></div>
 <div class="row">${button('Зберегти', { sm: true, kind: 'primary' })}<button class="btn sm" type="submit" name="all" value="1">Усе є</button>${i.homeQty > 0 ? html`<button class="btn sm ghost" type="submit" name="none" value="1">Нічого</button>` : ''}</div></form></details>`;
   }
-  app.get('/shopping', async (req, reply) => {
-    const qs = q(req); const kind = (PERIODS as readonly string[]).includes(qs.period) ? qs.period : 'all';
+  // «Інше»: free items, in every period, at the top (spec 2026-12-18 decision 16)
+  function freeBlock(kind: string, r: { from: string; to: string }, errors: FieldErr[], vals: Record<string, string>): Raw {
+    const items = listFree(db, ctx.now());
+    const back = html`<input type="hidden" name="back" value="${kind}">${kind === 'custom' ? html`<input type="hidden" name="from" value="${r.from}"><input type="hidden" name="to" value="${r.to}">` : ''}`;
+    return section('Інше', html`<div class="card pad stack free" id="free">${errorSummary(errors)}
+${items.length ? html`<ul class="list free-list">${items.map((i) => html`<li class="row ${i.bought_day ? 'done' : ''}">
+<form method="post" action="/shopping/free/${i.id}/bought" class="inline">${back}<input type="hidden" name="value" value="${i.bought_day ? 0 : 1}"><button class="check" type="submit" aria-pressed="${!!i.bought_day}" aria-label="${i.bought_day ? 'Не куплено' : 'Куплено'}: ${i.text}">${i.bought_day ? '✓' : ''}</button></form>
+<span class="grow"><strong>${i.text}</strong>${i.amount ? html`<span class="sub">${i.amount}</span>` : ''}</span>
+<details class="home free-edit"><summary class="btn sm ghost">Змінити</summary><form method="post" action="/shopping/free/${i.id}" class="stack">${back}
+<div class="field"><label for="fe-${i.id}">Що купити</label><input id="fe-${i.id}" name="freeText" maxlength="${FREE_TEXT_MAX}" value="${i.text}" autocomplete="off"></div>
+<div class="field"><label for="fa-${i.id}">Скільки <span class="muted small">(необовʼязково)</span></label><input id="fa-${i.id}" name="freeAmount" maxlength="${FREE_AMOUNT_MAX}" value="${i.amount}" autocomplete="off"></div>
+${button('Зберегти', { sm: true, kind: 'primary' })}</form></details>
+<form method="post" action="/shopping/free/${i.id}/delete" class="inline">${back}<button class="btn sm ghost icon-only" type="submit" aria-label="Прибрати: ${i.text}">${icon('x', 18)}</button></form></li>`)}</ul>` : ''}
+<form method="post" action="/shopping/free" class="free-add" novalidate><input type="hidden" name="form_token" value="${randomUUID()}">${back}
+${field({ name: 'freeText', label: 'Що ще купити', value: vals.freeText ?? '', errors, autocomplete: 'off', attrs: `maxlength="${FREE_TEXT_MAX}" placeholder="напр. харчова плівка"` })}
+${field({ name: 'freeAmount', label: 'Скільки', value: vals.freeAmount ?? '', errors, optional: true, autocomplete: 'off', attrs: `maxlength="${FREE_AMOUNT_MAX}"` })}
+${button('Додати', { sm: true })}</form></div>`);
+  }
+  app.get('/shopping', async (req, reply) => shoppingPage(reply, q(req)));
+  function shoppingPage(reply: Rep, qs: Record<string, string>, free: { errors: FieldErr[]; vals: Record<string, string>; status: number } = { errors: [], vals: {}, status: 200 }) {
+    const kind = (PERIODS as readonly string[]).includes(qs.period) ? qs.period : 'all';
     const r = periodRange(kind, today(), qs.from, qs.to);
     const l = shoppingList(db, r.from, r.to);
     const body2 = html`${topbar('Закупи', { right: button('Завантажити чек', { href: '/receipts/new', sm: true }) })}
 <div class="seg" role="group" aria-label="Період">${[['all', 'Усі замовлення'], ['sunday', 'До неділі'], ['week', '7 днів']].map(([k, t]) => html`<a href="/shopping?period=${k}" class="${kind === k ? 'on' : ''}">${t}</a>`)}</div>
 <form method="get" action="/shopping" class="rangeform"><input type="hidden" name="period" value="custom">${field({ name: 'from', label: 'З', type: 'date', value: r.from })}${field({ name: 'to', label: 'По', type: 'date', value: r.to === ALL_TO ? '' : r.to })}${button('Показати', { sm: true })}</form>
 <p class="muted small">${r.to === ALL_TO ? `Усі замовлення з ${ukDayShort(r.from)}` : `${ukDayShort(r.from)} – ${ukDayShort(r.to)}`} · ${l.count} позицій · ≈ ${eur(l.totalCents)}${l.missingPrice ? ` · без ціни: ${l.missingPrice}` : ''}</p>
+${freeBlock(kind, r, free.errors, free.vals)}
 ${lidlItemsFor(l).length || hasLidlItems(db) ? html`<div class="lidl-send">${postButton('/shopping/lidl', 'Відправити в Lidl Plus', { fields: kind === 'custom' ? { period: kind, from: r.from, to: r.to } : { period: kind } })}<span class="small muted">Товари Lidl, які ще треба купити, — у ваш список у застосунку Lidl Plus.</span></div>` : ''}
 ${l.groups.length ? l.groups.map((g) => section(`${g.store || 'Магазин не вказано'} · ${eur(g.totalCents)}`, html`<ul class="shop">${g.items.map((i) => html`<li class="row ${i.bought ? 'done' : ''}">
 ${i.productId ? html`<form method="post" action="/shopping/mark" class="inline"><input type="hidden" name="product" value="${i.productId}"><input type="hidden" name="period" value="${l.period}"><input type="hidden" name="field" value="bought"><input type="hidden" name="value" value="${i.bought ? 0 : 1}"><input type="hidden" name="need" value="${i.toBuy}"><input type="hidden" name="back" value="${kind}">
@@ -1102,8 +1123,8 @@ ${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Ні�
     // the Lidl Plus result comes from the stored state, never from the URL (A31)
     const last = qs.lidl === '1' ? lastSend(db) : null;
     const m = last ? sendMessage(last) : null;
-    return sendHtml(reply, shell(db, { title: 'Закупи', active: 'shop', body: body2, toast: qs.t, banners: m ? [banner(m.kind, m.text, m.link)] : [] }));
-  });
+    return sendHtml(reply, shell(db, { title: 'Закупи', active: 'shop', body: body2, toast: qs.t, error: free.errors.length > 0, banners: m ? [banner(m.kind, m.text, m.link)] : [] }), free.status);
+  }
   app.post('/shopping/lidl', async (req, reply) => {
     const b = body(req);
     const kind = (PERIODS as readonly string[]).includes(b.period) ? b.period : 'all';
@@ -1121,6 +1142,24 @@ ${i.productId ? homeForm(i, kind, r) : ''}</span></li>`)}</ul>`)) : empty('Ні�
     try { setMark(db, Number(b.product), b.period ?? '', field2, b.value === '1', boughtNeed); } catch { throw new DomainError('period', 'Невірний період', 400); }
     const [from, to] = (b.period ?? '').split('_');
     return see(reply, shopBack({ ...b, from: b.from ?? from, to: b.to ?? to }));
+  });
+  const freeBack = (b: Record<string, string>) => `${shopBack(b)}#free`;
+  const backQs = (b: Record<string, string>) => ({ period: b.back === 'custom' || b.back === 'week' || b.back === 'sunday' ? b.back : 'all', from: b.from ?? '', to: b.to ?? '' });
+  app.post('/shopping/free', async (req, reply) => {
+    const b = body(req);
+    try { addFree(db, { text: b.freeText, amount: b.freeAmount, formToken: /^[0-9a-f-]{36}$/i.test(b.form_token ?? '') ? b.form_token : null }, ctx.now()); return see(reply, freeBack(b)); }
+    catch (e) { const f = fieldErrors(e, 'freeText'); return shoppingPage(reply, backQs(b), { errors: f.errors, vals: b, status: f.status }); }
+  });
+  app.post('/shopping/free/:id', async (req, reply) => {
+    const b = body(req);
+    try { editFree(db, idParam(req), { text: b.freeText, amount: b.freeAmount }); return see(reply, freeBack(b)); }
+    catch (e) { const f = fieldErrors(e, 'freeText'); return shoppingPage(reply, backQs(b), { errors: f.errors, vals: {}, status: f.status }); }
+  });
+  app.post('/shopping/free/:id/bought', async (req, reply) => {
+    const b = body(req); setFreeBought(db, idParam(req), b.value === '1', ctx.now()); return see(reply, freeBack(b));
+  });
+  app.post('/shopping/free/:id/delete', async (req, reply) => {
+    const b = body(req); deleteFree(db, idParam(req)); return see(reply, freeBack(b));
   });
   // «Є вдома»: how much of the product is at home, in its unit (owner 2026-12-13: «А что если есть только часть?»)
   app.post('/shopping/home', async (req, reply) => {

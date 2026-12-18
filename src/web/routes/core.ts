@@ -15,7 +15,8 @@ import { LidlShoppingError } from '../../integrations/lidlShopping.ts';
 import { dropAccessToken } from '../../integrations/lidlPlus.ts';
 import { passwordLogin, logout, listDevices, revokeDevice, changePassword, markInstalled, AuthError, hasAccount } from '../auth.ts';
 import { safeNext } from '../security.ts';
-import { getSettings, saveSettings, DEFAULTS, type Settings } from '../../domain/settings.ts';
+import { getSettings, saveSettings, clearSetting, rateSource, DEFAULTS, type Settings } from '../../domain/settings.ts';
+import { TTS_MODELS, type VoiceCandidate } from '../../voice/speech.ts';
 import { channels, channelInfo } from '../../channels/registry.ts';
 import { verifyInstagramSignature, parseInstagramWebhook } from '../../channels/adapters.ts';
 import { ingest } from '../../domain/sync.ts';
@@ -159,6 +160,30 @@ ${postButton('/logout', 'Вийти', { block: true })}`;
   });
 
   // ---------- settings (A104)
+  // USD→EUR: the daily ECB rate, or the owner's fixed one (spec 2026-12-18 decision 13)
+  const rateBlock = (s: Settings, errors: FieldErr[]) => {
+    const r = rateSource(db);
+    const shown = String(s.usdToEur).replace('.', ',');
+    const from = r.fixed ? 'фіксований курс' : r.date ? `ЄЦБ, ${r.date.split('-').reverse().join('.')}` : 'типовий, поки ЄЦБ не відповів';
+    return html`<p style="margin:0" id="fx-now">Курс USD→EUR: <strong class="num">1 $ = ${shown} €</strong> <span class="muted small">(${from})</span></p>
+${field({ name: 'usdToEur', label: 'Фіксований курс замість щоденного, €', value: r.fixed ? shown : '', errors, inputmode: 'decimal', optional: true, hint: 'Порожньо — щодня курс Європейського центрального банку. OpenAI рахує в доларах.' })}`;
+  };
+  // Абелинья's voice (ElevenLabs): the key lives only on the server; the voice is picked here
+  const voiceSection = (s: Settings, errors: FieldErr[]) => {
+    const cands = kvGet<VoiceCandidate[]>(db, 'voice_candidates', []);
+    const key = !!ctx.cfg.elevenKey;
+    return section('Абелинья — голос', html`<div class="card pad stack" id="voice"><input type="hidden" name="voiceForm" value="1">
+${key ? '' : html`<p class="small muted" style="margin:0">Ключ ElevenLabs не задано — Абелинья відповідає лише текстом. Як додати ключ — в інструкції для адміністратора.</p>`}
+<label class="check"><input type="checkbox" name="voiceOn" value="1" ${s.voiceOn ? raw('checked') : ''}> Абелинья говорить уголос</label>
+<p style="margin:0">Голос: <strong>${s.voiceName || (s.voiceId ? 'обрано' : 'ще не обрано')}</strong></p>
+${key ? html`<div class="hstack">${button('Підібрати голос', { formaction: '/more/voice/voices', sm: true })}</div>` : ''}
+${cands.length ? html`<ul class="list voice-cands">${cands.map((c, i) => html`<li class="row"><span class="grow"><strong>${c.name}</strong>${c.description ? html`<span class="sub">${c.description}</span>` : ''}</span>
+<button class="btn sm ghost" type="button" data-action="voice-sample" data-voice-sample="${i}">Прослухати</button>${button(s.voiceId && s.voiceSource === c.voiceId ? 'Обрано' : 'Обрати', { formaction: '/more/voice/pick', name: 'pick', value: String(i), sm: true })}</li>`)}</ul>` : ''}
+<div class="grid2"><div class="field"><label for="f-ttsModel">Модель голосу</label><select id="f-ttsModel" name="ttsModel">${(['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_v3'] as const).map((m) => html`<option value="${m}" ${s.ttsModel === m ? raw('selected') : ''}>${TTS_MODELS[m]}</option>`)}</select></div>
+${field({ name: 'ttsEurPer1000', label: 'Ціна ElevenLabs за 1000 символів, €', value: String(s.ttsEurPer1000).replace('.', ','), errors, inputmode: 'decimal', hint: 'За вашим тарифом. Іде в той самий бюджет ШІ; на 100 % бюджету Абелинья замовкає.' })}</div>
+<label class="check"><input type="checkbox" name="ttsZeroRetention" value="1" ${s.ttsZeroRetention ? raw('checked') : ''}> Нульове зберігання (лише якщо ваш тариф ElevenLabs це дозволяє)</label>
+<details class="tech"><summary>Для налаштування</summary>${field({ name: 'voiceId', label: 'ID голосу ElevenLabs', value: s.voiceId, errors, optional: true, autocomplete: 'off' })}</details></div>`);
+  };
   const settingsForm = (s: Settings, errors: FieldErr[] = []) => {
     const b = budgetState(db, ctx.now());
     const f = (name: keyof Settings, label: string, v: unknown, extra: Partial<Parameters<typeof field>[0]> = {}) => field({ name, label, value: String(v), errors, inputmode: 'decimal', ...extra });
@@ -182,9 +207,10 @@ ${b.level === 'over100' ? html` · ${chip(`перевищено на ${eur(b.ove
 ${f('aiBudgetEur', 'Бюджет ШІ на місяць, €', String(s.aiBudgetEur).replace('.', ','))}
 <div class="grid2">${f('modelFast', 'Модель швидка (пошук домовленостей)', s.modelFast, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6-luna' })}${f('modelSmart', 'Модель розумна (відповіді, чеки)', s.modelSmart, { inputmode: undefined, autocomplete: 'off', hint: 'OpenAI, напр. gpt-6.2-sol' })}</div>
 <div class="grid2">${f('jevThreshold', 'Поріг Jev', String(s.jevThreshold).replace('.', ','), { hint: 'Від 0 до 1. OpenAI перевіряє переписку, коли Jev оцінює «домовились» або «зміна чи оплата» не нижче порогу. Низький поріг — менше пропущених замовлень.' })}${f('jevUsdPerMTok', 'Jev: $ за 1 млн токенів', String(s.jevUsdPerMTok).replace('.', ','), { hint: 'Ціна TypeSafe за вхідні токени; вихідні безкоштовні.' })}</div>
-${f('usdToEur', 'Курс USD→EUR для підрахунку витрат', String(s.usdToEur).replace('.', ','), { hint: 'OpenAI рахує в доларах. 1 $ = … €' })}
+${rateBlock(s, errors)}
 <div class="grid2">${f('igStandardHours', 'Instagram: звичайне вікно, год', s.igStandardHours)}${f('igHumanAgentDays', 'Instagram: HUMAN_AGENT, днів', s.igHumanAgentDays)}</div>
 <div class="grid2">${f('waDelayMinMs', 'WhatsApp: пауза від, мс', s.waDelayMinMs)}${f('waDelayMaxMs', 'WhatsApp: пауза до, мс', s.waDelayMaxMs)}</div></div>`)}
+${voiceSection(s, errors)}
 ${button('Зберегти налаштування', { kind: 'primary', block: true })}</form>`;
   };
   app.get('/more/settings', async (req, reply) => sendHtml(reply, shell(db, { title: 'Налаштування', active: 'more', body: settingsForm(getSettings(db)), toast: q(req).t })));
@@ -200,10 +226,18 @@ ${button('Зберегти налаштування', { kind: 'primary', block: 
       weightPushTime: b.weightPushTime, morningTime: b.morningTime, remindToday: b.remindToday === '1', remindPrepay: b.remindPrepay === '1', remindAnniversary: b.remindAnniversary === '1',
       weeklyNormKg: num('weeklyNormKg'), staleDays: num('staleDays'), mergeHintBelowG: kgToG('mergeHintBelowG'), priceRiseThresholdPct: num('priceRiseThresholdPct'), aiBudgetEur: num('aiBudgetEur'),
       modelFast: b.modelFast?.trim(), modelSmart: b.modelSmart?.trim(), usdToEur: num('usdToEur'), jevThreshold: num('jevThreshold'), jevUsdPerMTok: num('jevUsdPerMTok'),
+      ...(b.voiceForm === '1' ? { voiceOn: b.voiceOn === '1', ttsZeroRetention: b.ttsZeroRetention === '1', ttsModel: b.ttsModel, ttsEurPer1000: num('ttsEurPer1000'),
+        ...(b.voiceId !== undefined && b.voiceId.trim() !== cur.voiceId ? { voiceId: b.voiceId.trim(), voiceName: '', voiceSource: '' } : {}) } : {}),
       igStandardHours: num('igStandardHours'), igHumanAgentDays: num('igHumanAgentDays'), waDelayMinMs: num('waDelayMinMs'), waDelayMaxMs: num('waDelayMaxMs'),
     };
     for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
-    try { saveSettings(db, patch as Partial<Settings>); return see(reply, '/more/settings?t=saved'); }
+    // an empty «Фіксований курс» = back to the daily ECB rate
+    const unfix = b.usdToEur !== undefined && !String(b.usdToEur).trim();
+    if (unfix) delete patch.usdToEur;
+    try {
+      db.transaction(() => { saveSettings(db, patch as Partial<Settings>); if (unfix) clearSetting(db, 'usdToEur'); })();
+      return see(reply, '/more/settings?t=saved');
+    }
     catch (e) {
       const errors: FieldErr[] = e instanceof Error && 'issues' in e
         ? ((e as unknown as { issues: { path: (string | number)[]; message: string }[] }).issues).map((i) => ({ field: String(i.path[0] ?? 'form'), message: `Перевірте поле «${LABELS[String(i.path[0])] ?? i.path[0]}»` }))
@@ -527,5 +561,5 @@ const LABELS: Record<string, string> = {
   packaging: 'Упаковка', decorMinCents: 'Декор від', decorCostPct: 'Матеріали декору', prepayPct: 'Передоплата',
   weightPushTime: 'Питати вагу о', morningTime: 'Ранкові нагадування', weeklyNormKg: 'Норма на тиждень',
   staleDays: 'Давно не оновлювались', priceRiseThresholdPct: 'Підказка підняти ціну', mergeHintBelowG: 'Підказка обʼєднати', aiBudgetEur: 'Бюджет ШІ', igStandardHours: 'Instagram вікно', igHumanAgentDays: 'HUMAN_AGENT',
-  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Курс USD→EUR', jevThreshold: 'Поріг Jev', jevUsdPerMTok: 'Jev: $ за 1 млн токенів',
+  waDelayMinMs: 'Пауза від', waDelayMaxMs: 'Пауза до', modelFast: 'Модель швидка', modelSmart: 'Модель розумна', usdToEur: 'Фіксований курс', ttsEurPer1000: 'Ціна ElevenLabs за 1000 символів', ttsModel: 'Модель голосу', voiceId: 'ID голосу ElevenLabs', jevThreshold: 'Поріг Jev', jevUsdPerMTok: 'Jev: $ за 1 млн токенів',
 };

@@ -28,7 +28,7 @@ import { log, errCode } from '../../lib/log.ts';
 import { readUpload } from '../upload.ts';
 
 /** OpenAI speech-to-text takes files up to 25 MB. */
-const MAX_VOICE_BYTES = 25 * 1024 * 1024;
+export const MAX_VOICE_BYTES = 25 * 1024 * 1024;
 
 interface Draft { text: string; uk: string; lang: string; transcript?: string; auto?: boolean }
 

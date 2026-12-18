@@ -1772,3 +1772,202 @@
     addEventListener('pageshow', (e) => { if (e.persisted) { stop(); busy = false; hide(); } });
   }
 })();
+
+// ---------- Абелинья (spec 2026-12-18): listen → the server understands → her card or question → she speaks (ElevenLabs, via the
+// server) → the mic reopens after her question. Nothing changes without a tap on the card. The audio is never kept here.
+(() => {
+  'use strict';
+  const bee = document.querySelector('[data-bee]');
+  const panel = document.querySelector('[data-bee-panel]');
+  if (!bee || !panel || !window.fetch || !window.FormData || !window.URLSearchParams) return;
+  bee.hidden = false;
+  const log = panel.querySelector('[data-bee-log]');
+  const stateEl = panel.querySelector('[data-bee-state]');
+  const talk = panel.querySelector('[data-bee-talk]');
+  const typed = panel.querySelector('[data-bee-type]');
+  const closeBtn = panel.querySelector('[data-bee-close]');
+  /** no speech for 8 s → stop listening (spec); a pause of 1,2 s after speech ends the phrase */
+  const SILENCE_MS = 8000; const END_MS = 1200; const MAX_MS = 30000; const LEVEL = 0.02;
+  let dialog = ''; let stream = null; let actx = null; let player = null; let unlocked = false;
+  let rec = null; let listening = false; let busy = false; let finish = null;
+
+  const setState = (s, text) => { bee.dataset.state = s; panel.dataset.state = s; stateEl.textContent = text; };
+  const form = (o) => { const f = new URLSearchParams(); for (const [k, v] of Object.entries(o)) f.append(k, v); return f; };
+  async function post(url, body) {
+    try {
+      const r = await fetch(url, { method: 'POST', body, credentials: 'same-origin', headers: { accept: 'application/json' } });
+      let j = {}; try { j = await r.json(); } catch { j = {}; }
+      if (r.status === 401) { j.say = j.say || 'Сеанс завершився — увійдіть знову.'; j.link = { href: '/login', label: 'Увійти' }; }
+      j.status = r.status; return j;
+    } catch { return { say: 'Немає звʼязку — спробуйте ще раз.', listen: false, status: 0 }; }
+  }
+  function bubble(cls, text, link) {
+    const p = document.createElement('p'); p.className = `bee-msg ${cls}`; p.textContent = text;
+    if (link && /^\/(?!\/)/.test(link.href)) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.label; p.append(' ', a); }
+    log.append(p); log.scrollTop = log.scrollHeight; return p;
+  }
+  // a tiny silent WAV played inside the first tap: iOS then lets this element play her voice later without a tap
+  function silentWav() {
+    const n = 800; const b = new ArrayBuffer(44 + n * 2); const v = new DataView(b); const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    s(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); s(8, 'WAVE'); s(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); s(36, 'data'); v.setUint32(40, n * 2, true);
+    return new Blob([b], { type: 'audio/wav' });
+  }
+  function unlock() {
+    if (unlocked) return; unlocked = true;
+    player = new Audio(); player.setAttribute('playsinline', '');
+    const u = URL.createObjectURL(silentWav()); player.src = u; player.play().catch(() => {}).finally(() => URL.revokeObjectURL(u));
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { try { actx = new AC(); actx.resume().catch(() => {}); } catch { actx = null; } }
+  }
+  async function speak(dlg, turn) {
+    if (!player) return;
+    try {
+      const r = await fetch('/voice/say', { method: 'POST', body: form({ dialog: dlg, turn }), credentials: 'same-origin' });
+      if (r.status !== 200) return;
+      const url = URL.createObjectURL(await r.blob());
+      setState('speaking', 'Говорю…');
+      await new Promise((done) => { player.onended = done; player.onerror = done; player.src = url; player.play().catch(done); });
+      URL.revokeObjectURL(url);
+    } catch { /* silent: the text is on screen */ }
+  }
+  function fallback(text) {
+    talk.hidden = false; talk.classList.add('pulse');
+    setState('idle', text || 'Натисніть «Говорити»');
+  }
+  function stopListening(send) { if (finish) finish(send); }
+  async function listen() {
+    if (listening || busy || panel.hidden) return;
+    try {
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (!window.MediaRecorder) throw new Error('no recorder');
+    } catch { fallback(stream ? '' : 'Мікрофон не відкрився — натисніть «Говорити» або напишіть'); return; }
+    if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    try { rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); } catch { fallback(); return; }
+    const chunks = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    let src = null; let an = null; const buf = new Float32Array(1024);
+    if (actx) { try { src = actx.createMediaStreamSource(stream); an = actx.createAnalyser(); an.fftSize = 1024; src.connect(an); } catch { an = null; } }
+    const t0 = performance.now(); let heard = !an; let last = t0; let timer = 0;
+    listening = true; talk.hidden = true; talk.classList.remove('pulse'); setState('listening', 'Слухаю…');
+    finish = (send) => {
+      if (!listening) return; listening = false; finish = null; clearTimeout(timer);
+      if (src) try { src.disconnect(); } catch { /* gone */ }
+      const r = rec;
+      r.onstop = () => {
+        if (send && chunks.length) sendAudio(new Blob(chunks, { type: r.mimeType || type || 'audio/webm' }));
+        else setState('idle', 'Не чую — натисніть на бджілку, щоб продовжити');
+      };
+      try { r.stop(); } catch { setState('idle', ''); }
+    };
+    try { rec.start(250); } catch { listening = false; finish = null; fallback(); return; }
+    const tick = () => {
+      if (!listening) return;
+      const now = performance.now();
+      if (an) {
+        an.getFloatTimeDomainData(buf); let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        if (Math.sqrt(sum / buf.length) > LEVEL) { heard = true; last = now; }
+      }
+      if (!heard && now - t0 > SILENCE_MS) return finish(false);
+      if (an && heard && now - last > END_MS) return finish(true);
+      if (now - t0 > MAX_MS) return finish(heard);
+      timer = setTimeout(tick, 100);
+    };
+    tick();
+  }
+  async function sendAudio(blob) {
+    busy = true; setState('thinking', 'Думаю…');
+    const fd = new FormData(); fd.append('dialog', dialog); fd.append('audio', blob, /mp4/.test(blob.type) ? 'voice.m4a' : /ogg/.test(blob.type) ? 'voice.ogg' : 'voice.webm');
+    const j = await post('/voice/turn', fd); busy = false; show(j);
+  }
+  async function sendText(text) {
+    stopListening(false); busy = true; setState('thinking', 'Думаю…');
+    const j = await post('/voice/turn', form({ text, dialog })); busy = false; show(j);
+  }
+  function cardOf(c) {
+    const box = document.createElement('div'); box.className = `bee-card${c.danger ? ' danger' : ''}`; box.setAttribute('role', 'group'); box.setAttribute('aria-label', c.title);
+    const h = document.createElement('h3'); h.textContent = c.title; const ul = document.createElement('ul');
+    for (const l of c.lines) { const li = document.createElement('li'); li.textContent = l; ul.append(li); }
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const ok = document.createElement('button'); ok.type = 'button'; ok.className = c.danger ? 'btn danger strong' : 'btn primary'; ok.textContent = c.confirm;
+    const no = document.createElement('button'); no.type = 'button'; no.className = 'btn ghost'; no.textContent = 'Скасувати';
+    const lock = () => { ok.disabled = true; no.disabled = true; };
+    ok.addEventListener('click', async () => { lock(); stopListening(false); busy = true; setState('thinking', 'Виконую…'); const j = await post('/voice/confirm', form({ token: c.token })); busy = false; show(j); });
+    no.addEventListener('click', async () => { lock(); stopListening(false); const j = await post('/voice/cancel', form({ dialog })); show(j); });
+    acts.append(ok, no); box.append(h, ul, acts); return box;
+  }
+  function choicesOf(list) {
+    const box = document.createElement('div'); box.className = 'bee-choices';
+    for (const c of list) {
+      const b = document.createElement('button'); b.type = 'button';
+      const t = document.createElement('span'); t.textContent = c.label; const s = document.createElement('span'); s.className = 'sub'; s.textContent = c.sub;
+      b.append(t, s);
+      b.addEventListener('click', async () => { box.querySelectorAll('button').forEach((x) => { x.disabled = true; }); stopListening(false); busy = true; setState('thinking', 'Думаю…'); const j = await post('/voice/choose', form({ dialog, id: String(c.id) })); busy = false; show(j); });
+      box.append(b);
+    }
+    return box;
+  }
+  function show(j) {
+    if (j.heard) bubble('me', j.heard);
+    if (j.say) bubble('her', j.say, j.link);
+    if (j.card) { log.append(cardOf(j.card)); }
+    if (j.choices && j.choices.length) log.append(choicesOf(j.choices));
+    log.scrollTop = log.scrollHeight;
+    const spoke = j.dialog || dialog;
+    dialog = j.closed ? '' : (j.dialog || dialog);
+    const after = () => {
+      if (panel.hidden) return;
+      if (j.listen) listen();
+      else setState('idle', j.card ? 'Перевірте картку й натисніть кнопку' : 'Натисніть на бджілку, щоб говорити');
+    };
+    if (j.speak && j.turn) speak(spoke, j.turn).then(after); else after();
+  }
+  function open() {
+    panel.hidden = false; bee.setAttribute('aria-expanded', 'true');
+    if (!log.children.length) bubble('her', 'Привіт! Я Абелинья. Скажіть, що зробити.');
+    closeBtn.focus();
+  }
+  function close() {
+    stopListening(false);
+    if (player) { try { player.pause(); } catch { /* none */ } }
+    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    if (dialog) post('/voice/cancel', form({ dialog }));
+    dialog = ''; panel.hidden = true; bee.setAttribute('aria-expanded', 'false'); setState('idle', ''); talk.hidden = true;
+    bee.focus();
+  }
+  bee.addEventListener('click', () => {
+    unlock();
+    if (panel.hidden) { open(); listen(); return; }
+    if (listening) { stopListening(true); return; }
+    listen();
+  });
+  talk.addEventListener('click', () => { unlock(); listen(); });
+  closeBtn.addEventListener('click', close);
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  // not a <form>: the page's own forms stay the only ones (other scripts and tests look for «form button»)
+  const typedInput = typed.querySelector('input');
+  const sendTyped = () => { const t = typedInput.value.trim(); if (!t || busy) return; typedInput.value = ''; sendText(t); }; // the server echoes it back as «heard»
+  typed.querySelector('button').addEventListener('click', sendTyped);
+  typedInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendTyped(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(false); });
+})();
+
+// ---------- Налаштування → Голос Абелиньї: «Прослухати» plays the voice's preview through the server (never a third-party URL here)
+(() => {
+  let playing = null;
+  document.addEventListener('click', async (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-voice-sample]') : null;
+    if (!b) return;
+    e.preventDefault();
+    if (playing) { playing.pause(); playing = null; }
+    const old = b.textContent; b.disabled = true; b.textContent = 'Завантажую…';
+    try {
+      const r = await fetch('/more/voice/sample', { method: 'POST', body: new URLSearchParams({ i: b.dataset.voiceSample }), credentials: 'same-origin' });
+      if (r.status !== 200) { b.textContent = 'Немає зразка'; return; }
+      const url = URL.createObjectURL(await r.blob());
+      playing = new Audio(url); b.textContent = 'Грає…';
+      playing.onended = () => { URL.revokeObjectURL(url); b.textContent = old; };
+      await playing.play();
+    } catch { b.textContent = old; } finally { b.disabled = false; }
+  });
+})();

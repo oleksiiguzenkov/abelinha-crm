@@ -1,5 +1,6 @@
 // Bakes ("Випічка", spec §3.31): the physical cake that carries recipe, cost, shopping and the weigh-in.
 // An order is a client line on a bake. createOrder() makes a one-line bake; this file merges real orders into one cake.
+import { viaText } from './via.ts';
 import type { DB } from '../db/index.ts';
 import { tx } from '../db/index.ts';
 import { DomainError } from './catalog.ts';
@@ -29,13 +30,13 @@ export function bakeLines(db: DB, bakeId: number): Order[] {
   return db.prepare('SELECT * FROM orders WHERE bake_id = ? ORDER BY id').all(bakeId) as Order[];
 }
 function bakeEvent(db: DB, bakeId: number, at: number, kind: string, text: string) {
-  db.prepare('INSERT INTO bake_events(bake_id, at, kind, text) VALUES (?,?,?,?)').run(bakeId, at, kind, text);
+  db.prepare('INSERT INTO bake_events(bake_id, at, kind, text) VALUES (?,?,?,?)').run(bakeId, at, kind, viaText(text));
 }
 export function bakeEvents(db: DB, bakeId: number) {
   return db.prepare('SELECT * FROM bake_events WHERE bake_id = ? ORDER BY id').all(bakeId) as { at: number; kind: string; text: string }[];
 }
 function orderEvent(db: DB, orderId: number, at: number, kind: string, text: string) {
-  db.prepare('INSERT INTO order_events(order_id, at, kind, text) VALUES (?,?,?,?)').run(orderId, at, kind, text);
+  db.prepare('INSERT INTO order_events(order_id, at, kind, text) VALUES (?,?,?,?)').run(orderId, at, kind, viaText(text));
 }
 
 export interface BakeSummary {

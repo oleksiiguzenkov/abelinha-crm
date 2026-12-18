@@ -10,6 +10,7 @@ import { createClient, getClient } from './clients.ts';
 import { isValidDate, isValidTime, daysBetween, localDate, monthOf } from '../lib/time.ts';
 import { eur, kg } from '../lib/money.ts';
 import { weekLoad } from './load.ts';
+import { viaText } from './via.ts';
 
 export const MAX_WEIGHT_G = 50000; // bakes pages only; orders have no upper limit
 export const MIN_ORDER_WEIGHT_G = 200;
@@ -166,7 +167,7 @@ export function mustOrder(db: DB, id: number): Order {
 
 function event(db: DB, orderId: number, at: number, kind: string, text: string, before?: unknown, after?: unknown) {
   db.prepare('INSERT INTO order_events(order_id, at, kind, text, before_json, after_json) VALUES (?,?,?,?,?,?)')
-    .run(orderId, at, kind, text, before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after));
+    .run(orderId, at, kind, viaText(text), before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after));
 }
 
 /** Quote an order with the live recipe, or the snapshot once closed (A9). */

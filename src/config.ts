@@ -25,6 +25,9 @@ export interface Config {
   backupTarget: string | null;
   /** Jev decision-model gate (optional): without it OpenAI decides alone */
   typesafeKey: string | null;
+  /** ElevenLabs (Абелинья's voice), optional: without it she answers in text only */
+  elevenKey: string | null;
+  elevenBaseUrl: string;
   fakes: boolean;
 }
 
@@ -42,8 +45,9 @@ function need(env: NodeJS.ProcessEnv, key: string, minLen = 1): string {
 
 /** An API key that is still a template after its `sk-` prefix (sk-xxxx…, sk-your-key-here, sk-proj-REPLACE_ME…) — refused in production (review F5). */
 export function placeholderApiKey(v: string): boolean {
-  const body = v.replace(/^sk-(?:proj-|svcacct-|admin-)?/i, '');
-  return /x{4,}|your|replace|key[-_ ]?here|change[-_ ]?me|placeholder|example|dummy|<|>|\.\.\./i.test(body) || /^[0_-]*$/.test(body);
+  // OpenAI keys start «sk-», ElevenLabs keys «sk_» (review 1 F5)
+  const body = v.replace(/^sk[-_](?:proj-|svcacct-|admin-)?/i, '');
+  return /x{4,}|your|replace|key[-_ ]?here|goes[-_ ]?here|api[-_ ]?key|change[-_ ]?me|placeholder|example|dummy|<|>|\.\.\./i.test(body) || /^[0_-]*$/.test(body);
 }
 function apiKey(env: NodeJS.ProcessEnv, key: string, minLen: number, mode: Config['env']): string {
   const v = need(env, key, minLen);
@@ -57,6 +61,15 @@ function typesafeKey(env: NodeJS.ProcessEnv, mode: Config['env']): string | null
   if (!v) return null;
   if (/\s/.test(v) || v.length < 16) throw new ConfigError('TYPESAFE_API_KEY looks incomplete');
   if (mode === 'production' && (PLACEHOLDER.test(v) || placeholderApiKey(v) || /change[-_ ]?me|placeholder/i.test(v))) throw new ConfigError('TYPESAFE_API_KEY has a placeholder value');
+  return v;
+}
+
+/** Optional ELEVENLABS_API_KEY: absent → silent mode, never a startup failure; a placeholder is refused in production (S1). */
+function elevenKey(env: NodeJS.ProcessEnv, mode: Config['env']): string | null {
+  const v = (env.ELEVENLABS_API_KEY ?? '').trim();
+  if (!v) return null;
+  if (/\s/.test(v) || v.length < 20) throw new ConfigError('ELEVENLABS_API_KEY looks incomplete');
+  if (mode === 'production' && (PLACEHOLDER.test(v) || placeholderApiKey(v) || /change[-_ ]?me|placeholder/i.test(v))) throw new ConfigError('ELEVENLABS_API_KEY has a placeholder value');
   return v;
 }
 
@@ -104,6 +117,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustedProxies: (env.TRUSTED_PROXIES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     backupTarget: env.BACKUP_TARGET?.trim() || null,
     typesafeKey: typesafeKey(env, mode),
+    elevenKey: elevenKey(env, mode),
+    elevenBaseUrl: baseUrl(env, 'ELEVENLABS_BASE_URL', 'https://api.elevenlabs.io'),
     fakes,
   };
 }

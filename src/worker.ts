@@ -20,8 +20,10 @@ import { pass } from './pipeline.ts';
 import { pathsFor } from './paths.ts';
 import { eraseChat } from './domain/privacy.ts';
 import { deriveKey } from './lib/crypto.ts';
-import { localDate } from './lib/time.ts';
+import { localDate, localTime } from './lib/time.ts';
 import { log, errCode } from './lib/log.ts';
+import { refreshFx } from './domain/fx.ts';
+import { ElevenLabs, cleanupPass } from './voice/speech.ts';
 
 async function main() {
   let cfg;
@@ -101,7 +103,18 @@ async function main() {
     void photoPass({ db, lidl: site, mediaDir: p.mediaDir, now, plus: plusSearcher(db, new LidlShoppingApi(db, key), key, now), plusPrice: plusPricer(db, new LidlShoppingApi(db, key), key, now) }).catch((e) => log('photo_pass_failed', { err: errCode(e) })).finally(() => { photosBusy = false; });
   }, 60_000);
   setInterval(() => { void daily(); }, 15 * 60_000);
-  void loop(); void daily();
+  // the ECB rate once a day (after 17:00 Lisbon the new one is out); a failure keeps the last rate and is retried in 15 minutes
+  async function fxDaily() {
+    const today = localDate(now());
+    if (kvGet<string>(db, 'fx_done', '') === today) return;
+    // done for the day once today's rate is in, or after 18:00 Lisbon (weekends and TARGET holidays publish nothing)
+    if (await refreshFx(db, now()) && (kvGet<{ date?: string }>(db, 'fx_usd_eur', {}).date === today || localTime(now()) >= '18:00')) kvSet(db, 'fx_done', today, now());
+  }
+  setInterval(() => { void fxDaily(); }, 15 * 60_000);
+  // ElevenLabs history items whose deletion failed right after speaking (spec decision 15)
+  const eleven = new ElevenLabs(db, cfg.elevenKey, cfg.elevenBaseUrl, now);
+  setInterval(() => { void cleanupPass(db, eleven, now()).catch((e) => log('tts_cleanup_failed', { err: errCode(e) })); }, 60_000);
+  void loop(); void daily(); void fxDaily();
   log('worker_started', {});
   const stop = () => { db.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);

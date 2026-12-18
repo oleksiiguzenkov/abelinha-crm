@@ -50,7 +50,7 @@ const keepIn = (name, r, res) => { if (res.ok && res.type === 'basic') { const c
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   const url = new URL(r.url);
-  if (r.method !== 'GET' || url.origin !== location.origin || /^\/(media|static\/splash)\//.test(url.pathname)) return; // launch images are iOS's own business: never kept here
+  if (r.method !== 'GET' || url.origin !== location.origin || /^\/(media|static\/splash|voice|more\/voice)\//.test(url.pathname)) return; // launch images are iOS's own business; Абелинья's answers and voice are never kept
   if (r.mode === 'navigate') {
     // network first; the last good copy of a page is kept only for offline reading.
     // Landing on /login means the session is gone (logout, revoked device, expiry): drop the saved pages.

@@ -1,0 +1,78 @@
+{
+  "snapshot": "915a5d984e4051eaeb16c81106ef57379e02a293",
+  "summary": "No-ship as is. The core confirm flow holds up: replay, stale order version, idle expiry, method guards, CSRF, no-session, no audio or transcripts on disk or in logs, and the Lisbon/DST boundaries all behaved. But voice confirms of non-order entities (cake price, product price, recipe amount) apply a snapshot taken when the card was built and silently revert hand edits made in the meantime. A chat hidden between the card and the confirm still gets its message linked. A confirm that was refused tells the user «Це вже зроблено» when she taps again.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Voice «cake price» confirm silently reverts the cake's name and description edited by hand after the card was shown",
+      "evidence": "src/voice/actions/catalog.ts:74 calls saveCake with name, name_pt, photo_url and description from the cake read when the card was built (up to 15 min earlier). It has no version check. Probe: card «Ціна торта» for Медовик, then a hand edit renames it to «Медовик Новий» with description «опис від руки», then confirm → 200 «Ціну торта змінено.», and the stored cake is name=«Медовик», description=«». The hand edit is lost. This breaks approval 17 («не ломала то, что уже работает») and the spec rule «the confirm step submits the exact action the card shows … carrying the entity version».",
+      "reproduce": "cd /tmp/tmp.F9kMpf6232/tree && bash scripts/n22.sh node --import tsx --test --test-concurrency=1 .review-probes/p1.test.ts 2>&1 | grep 'cake after confirm'",
+      "file": "src/voice/actions/catalog.ts",
+      "line_start": 74,
+      "line_end": 74,
+      "confidence": 0.9,
+      "recommendation": "In run, re-read the cake with getCake(b.db, c.id) and change only price_cents, or compare it with the card's copy and return the 'stale' re-card (as orders do) when it differs."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "Product price and recipe amount confirms overwrite concurrent hand changes without a stale check",
+      "evidence": "src/voice/actions/catalog.ts:48 applies the price and store from the card. Probe: card for «Масло» at 2,49 € Lidl, then a hand change to 3,33 € Continente, then confirm → 249 Lidl, with no «змінили» notice. The recipe_amount run (catalog.ts:96-99) rebuilds every item list from the card-time `next` array, so other ingredients edited by hand meanwhile are reverted (inferred from code, not run). Orders have version/stale handling; these entities have none, though the spec says the confirm carries the entity version.",
+      "reproduce": "cd /tmp/tmp.F9kMpf6232/tree && bash scripts/n22.sh node --import tsx --test --test-concurrency=1 .review-probes/p1.test.ts 2>&1 | grep 'product after'",
+      "file": "src/voice/actions/catalog.ts",
+      "line_start": 48,
+      "line_end": 99,
+      "confidence": 0.75,
+      "recommendation": "Store the card-time price/store (and the recipe items) on the pending card. In run, compare them with the current row and throw DomainError 409 'stale' so voiceConfirm shows a fresh card. For recipe_amount, change only the one item in the current recipe row."
+    },
+    {
+      "id": "F3",
+      "severity": "high",
+      "title": "Voice «link message to order» is applied to a chat that was hidden between the card and the confirm",
+      "evidence": "src/voice/actions/people.ts:82: run calls linkMessage without re-reading the chat's hidden flag (chatHide's run does re-read it; queueSend refuses hidden chats in the domain, but linkMessage does not). Probe: chat_link card for Міра, then setHidden(chat, true), then confirm → 200 «Привʼязала.», and messages row 1 order_id=1 in the hidden chat. The owner rule (spec [call] Hidden chats, A27) says Абелинья never acts on hidden chats.",
+      "reproduce": "cd /tmp/tmp.F9kMpf6232/tree && bash scripts/n22.sh node --import tsx --test --test-concurrency=1 .review-probes/p1.test.ts 2>&1 | grep 'link after hide'",
+      "file": "src/voice/actions/people.ts",
+      "line_start": 82,
+      "line_end": 82,
+      "confidence": 0.85,
+      "recommendation": "In run, re-read chatById(b.db, r.chat.id) and refuse when it is missing, erased or hidden (as chatHide does). Add the case to voice_hidden_chats_untouched."
+    },
+    {
+      "id": "F4",
+      "severity": "medium",
+      "title": "After a confirm that was refused, a second tap answers «Це вже зроблено» although nothing was done",
+      "evidence": "src/voice/dialogue.ts:72 marks the token used before run. When run throws a non-stale DomainError, engine.ts:150 answers with the rule's message, but the token stays spent, so the next tap gets 409 SAY.done. Probe: message card for Міра, channel disconnected, confirm → 200 «Канал не підключено…», tap again → 409 «Це вже зроблено.», outbox=0. A non-DomainError (for example a Lidl Plus network failure in the async lidl_send run) gives a 500, and a re-tap then says «Це вже зроблено» too (inferred). The visible notice contradicts the stored state.",
+      "reproduce": "cd /tmp/tmp.F9kMpf6232/tree && bash scripts/n22.sh node --import tsx --test --test-concurrency=1 .review-probes/p1.test.ts 2>&1 | grep -E 'reply (confirm|retap)'",
+      "file": "src/voice/engine.ts",
+      "line_start": 139,
+      "line_end": 152,
+      "confidence": 0.85,
+      "recommendation": "When run fails, record the token as 'failed' rather than 'used' (or delete it from `used`), so a re-tap says «Цієї картки вже немає» or the rule's message, never «Це вже зроблено»."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "Some invented ElevenLabs placeholder keys pass the production check (the ElevenLabs 'sk_' prefix is not stripped)",
+      "evidence": "src/config.ts:48: placeholderApiKey strips only the OpenAI 'sk-' prefix, so 'sk_0000000000000000000000000000' and 'elevenlabs-api-key-goes-here-1234' are accepted with NODE_ENV=production ('sk_xxxx…' and 'your_…' are refused). No example value is documented in README, OPERATOR.md or an env example, so this is not a documented placeholder.",
+      "reproduce": "cd /tmp/tmp.F9kMpf6232/tree && bash scripts/n22.sh node --import tsx --test .review-probes/p5.test.ts 2>&1 | grep 'prod accepted'",
+      "file": "src/config.ts",
+      "line_start": 47,
+      "line_end": 50,
+      "confidence": 0.6,
+      "recommendation": "Also strip a leading 'sk_' in placeholderApiKey, and treat 'goes-here'/'api-key' bodies as placeholders."
+    }
+  ]
+}

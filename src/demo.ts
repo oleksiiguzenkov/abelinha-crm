@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DB } from './db/index.ts';
 import { FakeAi, type AiClient } from './ai/client.ts';
+import { FakeBrain } from './voice/brain.ts';
 import type { JevClient } from './ai/jev.ts';
 import { setAdapter } from './channels/registry.ts';
 import { fakeAdapters } from './channels/adapters.ts';
@@ -54,6 +55,21 @@ export async function setupFakes(db: DB, dataDir: string, now: () => number): Pr
 
 /** Test-only hooks; registered only in fakes mode. */
 export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string, lidlPlus?: FakeLidlState, jev?: JevClient | null, images?: FakeImagesState): void {
+  // Абелинья: what the fake brain hears next and reads from it (parts of Intent); what the fake ElevenLabs answered
+  app.post('/__test/voice', async (req, reply) => {
+    const v = (app as unknown as { voice?: import('./web/app.ts').AppVoice }).voice;
+    const b = req.body as { intents?: Partial<import('./voice/types.ts').Intent>[]; transcripts?: string[]; down?: boolean; reset?: boolean };
+    if (v?.brain instanceof FakeBrain) {
+      if (b.reset) { v.brain.intents.length = 0; v.brain.transcripts.length = 0; v.brain.inputs.length = 0; v.store.skewMs += 3600_000; }
+      v.brain.intents.push(...(b.intents ?? [])); v.brain.transcripts.push(...(b.transcripts ?? []));
+      if (b.down !== undefined) v.brain.down = b.down;
+    }
+    return reply.send({ ok: true });
+  });
+  app.get('/__test/voice', async (_req, reply) => {
+    const v = (app as unknown as { voice?: import('./web/app.ts').AppVoice }).voice;
+    return reply.send({ audio: v?.brain instanceof FakeBrain ? v.brain.audio : [], tts: v?.fakeEleven?.requests.filter((r) => r.method === 'POST' && r.path.startsWith('/v1/text-to-speech/')).length ?? 0 });
+  });
   // the fake Lidl Plus server's lists, for the browser test to read back what was sent
   app.get('/__test/lidl-plus', async (_req, reply) => reply.send({ lists: lidlPlus?.lists ?? [] }));
   // what the fake AI answers to the next snapshot: part of ProductPhotoT, 'fail' or 'hang'

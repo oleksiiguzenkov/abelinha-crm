@@ -1,0 +1,12 @@
+{
+  "snapshot": "ed13358ed55d6c2eed08859db1bbea6e0266b0cb",
+  "summary": "Ship. All five round-1 findings are fixed, each has a regression test in tests/voiceReview1.test.ts (plus voice_hidden_chats_untouched), all 16 pass, and the round-1 probes p1/p2/p5 rerun clean. Neighbour probes also passed: unit changed after the card, recipe item removed after the card, a chat hidden then shown again with parallel taps, and parallel prepay taps (one effect, one 409). One copy nit, not a finding: the stale-card reply for a cake, product or recipe says «Замовлення щойно змінили» (the order was just changed).",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5"
+  ],
+  "findings": []
+}

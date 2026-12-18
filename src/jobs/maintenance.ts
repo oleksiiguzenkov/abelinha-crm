@@ -1,4 +1,5 @@
 // Retention (A48, A88) and encrypted backups (A86, A90, A101).
+import { purgeFree } from '../domain/shoppingFree.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -21,6 +22,8 @@ function monthsAgo(now: number, n: number): number {
 
 export function retention(db: DB, mediaDir: string, now: number): { messages: number; aiUsage: number } {
   const cut24 = monthsAgo(now, 24);
+  // free shopping items ticked on an earlier day (spec 2026-12-18 decision 16)
+  purgeFree(db, now);
   const old = db.prepare(`SELECT m.id, m.media_path FROM messages m JOIN chats c ON c.id = m.chat_id
     WHERE m.sent_at < ? AND m.order_id IS NULL AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.chat_id = c.id)`).all(cut24) as { id: number; media_path: string | null }[];
   const del = db.prepare('DELETE FROM messages WHERE id = ?');
