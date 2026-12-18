@@ -7,7 +7,7 @@ import {
 import { DomainError } from '../../domain/catalog.ts';
 import { FLOW, STATUS_LABEL, isOpen, canClose, canCancel } from '../../domain/orderStates.ts';
 import { eur } from '../../lib/money.ts';
-import { resolveDate, resolveTime, sayDate, sayOnDate, sayMoney, sayKg, kgText, nameCase, isFeminine } from '../words.ts';
+import { resolveDate, sayDate, sayOnDate, sayMoney, sayKg, kgText, nameCase, isFeminine } from '../words.ts';
 import { clientName } from '../match.ts';
 import {
   type Act, type Step, type Handler, ask, tell, isStep, cents, grams, dctx, card, pickClient, pickOrder, pickCake, pickProduct, orderWhat, orderLink, inUnit, UNIT_WORD, staleUnless,
@@ -16,7 +16,9 @@ import type { Draft } from '../dialogue.ts';
 
 const closedWhy = (o: Order, what: string): string | null =>
   o.status === 'cancelled' ? `Це замовлення скасоване — ${what}.` : o.status === 'closed' ? `Це замовлення вже закрите — ${what}.` : null;
-const lines = (a: Act, o: Order) => [orderWhat(o), `${sayDate(o.due_date)} · ${o.due_time}`, clientName(a.db, o.client_id)];
+const lines = (a: Act, o: Order) => [orderWhat(o), sayDate(o.due_date), clientName(a.db, o.client_id)];
+/** Orders have a date only (owner 2026-12-18): a time she says is answered once, never asked for. */
+export const NO_TIME = 'Час у замовленнях не ведемо — лише дату.';
 const whose = (a: Act, o: Order) => { const n = clientName(a.db, o.client_id); return n ? ` для ${nameCase(n, 'gen')}` : ''; };
 const domainSay = (e: unknown): Step => { if (e instanceof DomainError) return tell(e.message); throw e; };
 
@@ -31,12 +33,10 @@ export const orderCreate: Handler = (a, d) => {
   if (cake.unit === 'piece' && qty === null) return ask('qty', 'Скільки штук?');
   const c = pickClient(a, d, { askSay: 'Для кого замовлення?' });
   if (isStep(c)) return c;
-  const time = resolveTime(d.slots);
-  if (!time) return ask('time', 'На котру годину?');
   const newName = typeof c === 'number' ? null : c.unknown.trim();
   const name = typeof c === 'number' ? clientName(a.db, c) : newName!;
   const input: OrderInput = {
-    cakeId: cake.id, weightG, qty: qty === null ? null : qty, dueDate: date, dueTime: time, unitPriceCents: cents(d.slots.amountEur),
+    cakeId: cake.id, weightG, qty: qty === null ? null : qty, dueDate: date, unitPriceCents: cents(d.slots.amountEur),
     ...(typeof c === 'number' ? { clientId: c } : { clientName: newName! }), notes: d.slots.text ?? '',
   };
   try { validateOrderInput(a.db, input, { ...dctx(a), creating: true }); requireClient(input); } catch (e) { return domainSay(e); }
@@ -45,9 +45,9 @@ export const orderCreate: Handler = (a, d) => {
   const offer = newName ? `${nameCase(newName, 'gen')} немає серед клієнтів. Створити ${isFeminine(newName) ? 'нову клієнтку' : 'нового клієнта'} ${nameCase(newName, 'acc')}? ` : '';
   return {
     t: 'card',
-    card: card('Нове замовлення', [`${cake.name} · ${amount}`, `${sayDate(date)} · ${time}`, newName ? `Новий клієнт: ${newName}` : name,
+    card: card('Нове замовлення', [`${cake.name} · ${amount}`, sayDate(date), newName ? `Новий клієнт: ${newName}` : name,
       `Ціна: ${eur(q.priceCents)}${input.unitPriceCents ? ' (своя ціна)' : ''}`, input.notes ? `Побажання: ${input.notes}` : '']),
-    say: `${offer}Нове замовлення: ${cake.name}, ${cake.unit === 'kg' ? sayKg(weightG!) : `${qty} шт`}, ${sayOnDate(date)}, о ${time}, для ${nameCase(name, 'gen')}. Ціна ${sayMoney(q.priceCents)}. Підтвердити?`,
+    say: `${offer}Нове замовлення: ${cake.name}, ${cake.unit === 'kg' ? sayKg(weightG!) : `${qty} шт`}, ${sayOnDate(date)}, для ${nameCase(name, 'gen')}. Ціна ${sayMoney(q.priceCents)}. Підтвердити?`,
     run: (b, token) => {
       const r = createOrder(b.db, input, { ...dctx(b), formToken: token, expectedPriceCents: q.priceCents });
       return { say: r.loadWarning ? `Замовлення створено. ${r.loadWarning}.` : 'Замовлення створено.', link: { href: `/orders/${r.id}`, label: 'Відкрити замовлення' } };
@@ -174,24 +174,27 @@ function orderClient(a: Act, d: Draft): Step {
   };
 }
 export const orderEdit: Handler = (a, d) => {
-  const field = editField(d);
+  const named = editField(d);
+  // «перенеси на суботу о 15:00» moves the day; a time alone is answered honestly and nothing changes (spec 2026-12-18)
+  const hasDay = !!(d.slots.date || d.slots.weekday || d.slots.relDays !== null);
+  const field = named === 'time' && hasDay ? 'date' : named;
+  if (field === 'time') return tell(NO_TIME);
   // the edit form does not change these (plan C7): «the same rules as the form»
   if (field === 'price') return tell('Ціну вже створеного замовлення змінити не можна — так само, як у формі. Можна скасувати його й створити нове.');
   if (field === 'client') return orderClient(a, d);
   const o = pickOrder(a, d, (x) => isOpen(x.status) ? null : 'Закрите або скасоване замовлення не змінюється.');
   if (isStep(o)) return o;
-  if (!field) return ask('field', 'Що змінити: дату, час, вагу, начинку чи побажання?');
+  if (!field) return ask('field', 'Що змінити: дату, вагу, начинку чи побажання?');
   const patch: Partial<OrderInput> = {}; let what = '';
   if (field === 'date') { const x = resolveDate(d.slots, a.today); if (!x) return ask('date', 'На яку дату?'); patch.dueDate = x; what = `дата: ${sayDate(x)}`; }
-  else if (field === 'time') { const x = resolveTime(d.slots); if (!x) return ask('time', 'На котру годину?'); patch.dueTime = x; what = `час: ${x}`; }
   else if (field === 'weight') { const x = grams(d.slots.weightKg); if (x === null) return ask('weight', 'Яка нова вага?'); patch.weightG = x; what = `вага: ${kgText(x)}`; }
   else if (field === 'qty') { if (d.slots.qty === null) return ask('qty', 'Скільки штук?'); patch.qty = d.slots.qty; what = `кількість: ${d.slots.qty} шт`; }
   else if (field === 'filling') { const c = pickCake(a, d, 'Яка начинка?'); if (isStep(c)) return c; patch.cakeId = c.id; what = `торт: ${c.name}`; }
   else if (field === 'notes' || field === 'name') { if (!d.slots.text) return ask('text', 'Що записати?'); patch.notes = [o.notes.trimEnd(), d.slots.text].filter(Boolean).join('\n'); what = `побажання: ${d.slots.text}`; }
-  else return ask('field', 'Що змінити: дату, час, вагу, начинку чи побажання?');
+  else return ask('field', 'Що змінити: дату, вагу, начинку чи побажання?');
   try {
     const next = { ...patch };
-    validateOrderInput(a.db, { cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, dueDate: o.due_date, dueTime: o.due_time, notes: o.notes, ...next },
+    validateOrderInput(a.db, { cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, dueDate: o.due_date, notes: o.notes, ...next },
       { ...dctx(a), creating: false, currentCakeId: o.cake_id, currentDueDate: o.due_date, currentWeightG: o.weight_g, partOfBake: o.sale_kind !== 'whole' });
   } catch (e) { return domainSay(e); }
   return {

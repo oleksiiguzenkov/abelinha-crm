@@ -38,7 +38,7 @@ test('confirm_links_up_to_anchor', async () => {
   const anchor = getProposal(db, pid)!.anchor_message_id!;
   // a message after the anchor, and one the owner linked to another order meanwhile
   talk(db, 'whatsapp', [['in', 'E uma vela, por favor']]);
-  const other = createOrder(db, { cakeId: cakeId(db, 'kyivskiy'), weightG: 1000, dueDate: '2026-12-24', dueTime: '10:00', chatId }, ctx).id;
+  const other = createOrder(db, { cakeId: cakeId(db, 'kyivskiy'), weightG: 1000, dueDate: '2026-12-24', chatId }, ctx).id;
   db.prepare('UPDATE messages SET order_id = NULL WHERE chat_id = ?').run(chatId);
   const first = links(db, chatId)[0].id;
   linkMessage(db, chatId, first, other);
@@ -53,7 +53,7 @@ test('confirm_links_up_to_anchor', async () => {
 test('manual_order_links_existing', () => {
   const db = freshDb();
   const chatId = talk(db, 'whatsapp', AGREE);
-  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, ctx).id;
   assert.deepEqual(links(db, chatId).map((m) => m.order_id), [id, id]);
   talk(db, 'whatsapp', [['in', 'Obrigada!']]);
   assert.equal(links(db, chatId).at(-1)!.order_id, null);
@@ -84,7 +84,7 @@ test('change_and_paid_link', async () => {
 test('delete_order_unlinks', () => {
   const db = freshDb();
   const chatId = talk(db, 'whatsapp', AGREE);
-  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, ctx).id;
   deleteOrder(db, id, getOrder(db, id)!.version);
   assert.ok(links(db, chatId).every((m) => m.order_id === null));
   assert.equal(windowMessages(db, chatId).length, 2, 'back in the window');
@@ -93,7 +93,7 @@ test('delete_order_unlinks', () => {
 test('cancel_keeps_links', () => {
   const db = freshDb();
   const chatId = talk(db, 'whatsapp', AGREE);
-  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, ctx).id;
   cancelOrder(db, id, { kind: 'keep' }, getOrder(db, id)!.version, ctx);
   assert.ok(links(db, chatId).every((m) => m.order_id === id));
 });
@@ -117,8 +117,8 @@ test('manual_link_unlink', () => {
   const db = freshDb();
   const chatId = talk(db, 'whatsapp', AGREE);
   const otherChat = talk(db, 'telegram', [['in', 'Olá bolo']], { chat: 'x' });
-  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, ctx).id;
-  const foreign = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId: otherChat }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, ctx).id;
+  const foreign = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId: otherChat }, ctx).id;
   const m = links(db, chatId)[1];
   unlinkMessage(db, chatId, m.id);
   assert.equal(links(db, chatId)[1].order_id, null);
@@ -168,7 +168,7 @@ test('erase_clears_new_data', async () => {
 test('export_includes_translation', () => {
   const db = freshDb();
   const chatId = talk(db, 'whatsapp', AGREE);
-  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, ctx).id;
   db.prepare("UPDATE messages SET translation_uk = 'Вітаю! Хотіла б фрезьє' WHERE chat_id = ? AND direction = 'in'").run(chatId);
   const clientId = getOrder(db, id)!.client_id!;
   const e = exportClient(db, clientId) as { chats: { messages: { translation_uk: string | null; order_id: number | null }[] }[] };

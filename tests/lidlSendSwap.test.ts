@@ -13,7 +13,7 @@ const PERIOD = { from: TODAY, to: '2026-12-13' };
 function scene(strip = { del: false }) {
   const db = freshDb(); const ids = withNapoleonRecipe(db);
   db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?,?,?,?)').run(ids.butter, 'Lidl', 'MANTEIGA S/SAL 250G', '2026-12-01');
-  createOrder(db, { cakeId: ids.cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'A' }, { now: NOW, today: TODAY });
+  createOrder(db, { cakeId: ids.cake, weightG: 1000, dueDate: '2026-12-12', clientName: 'A' }, { now: NOW, today: TODAY });
   secretSet(db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
   const fake = fakeLidlShopping();
   const f = (async (u: any, init: any) => {

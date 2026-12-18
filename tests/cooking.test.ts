@@ -13,7 +13,7 @@ import { MIGRATIONS } from '../src/db/migrations.ts';
 import { productInput, charCount } from '../src/web/routes/catalog.ts';
 
 const ctx = { now: NOW, today: TODAY };
-const order = (db: DB, o: object = {}) => createOrder(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Ana', ...o }, ctx).id;
+const order = (db: DB, o: object = {}) => createOrder(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 1500, dueDate: '2026-12-19', clientName: 'Ana', ...o }, ctx).id;
 const shopNeed = (db: DB, productId: number) => shoppingList(db, TODAY, '2027-01-31').groups.flatMap((g) => g.items).find((i) => i.productId === productId)!.need;
 
 test('cooking_matches_shopping', () => {

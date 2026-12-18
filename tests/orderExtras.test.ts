@@ -15,7 +15,7 @@ const ctx = { now: NOW, today: TODAY };
 const setup = (db = freshDb()) => {
   const r = withNapoleonRecipe(db);
   const cherry = createProduct(db, { name: 'Вишня заморожена', base_unit: 'g', pack_qty: 1000, store: 'Lidl', price_cents: 400, price_date: TODAY }, NOW);
-  const order = (o: Partial<OrderInput> = {}) => createOrder(db, { cakeId: r.cake, weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana', ...o }, ctx).id;
+  const order = (o: Partial<OrderInput> = {}) => createOrder(db, { cakeId: r.cake, weightG: 2000, dueDate: '2026-12-20', clientName: 'Ana', ...o }, ctx).id;
   return { db, ...r, cherry, order };
 };
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
@@ -30,7 +30,7 @@ test('an extra adds to the cost of its order only; price, recipe and other order
   const ings = orderIngredients(db, o).lines;
   assert.deepEqual(ings.filter((l) => l.extra).map((l) => [l.name, l.amount.text]), [['Вишня заморожена', '300 г']]);
   assert.equal(ings.length, 4);
-  const i = { cakeId: cake, weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00' };
+  const i = { cakeId: cake, weightG: 2000, dueDate: '2026-12-20' };
   assert.equal(previewQuote(db, { ...i, extras: [{ productId: cherry, qty: 300 }, { productId: cherry, qty: NaN }, { productId: 0, qty: 5 }] }).costCents, q.costCents, 'a half-filled row waits');
 });
 
@@ -92,7 +92,7 @@ test('a product of an active order is not deleted; after closing it can be, and 
 test('the form: create, error keeps the rows, edit, and a form without the block keeps them', async () => {
   const w = await web(); const { cherry, cake } = setup(w.db);
   const token = () => crypto.randomUUID();
-  const f = { cakeId: String(cake), weight: '1', dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana', x_form: '1' };
+  const f = { cakeId: String(cake), weight: '1', dueDate: '2026-12-20', clientName: 'Ana', x_form: '1' };
   const bad = await w.post('/orders', { ...f, form_token: token(), x_product: [String(cherry), ''], x_qty: ['', ''] });
   assert.equal(bad.status, 400); assert.match(bad.body, /id="e-extras">Вкажіть, скільки потрібно: «Вишня заморожена»/);
   assert.match(bad.body, new RegExp(`value="${cherry}"[^>]* selected`));
@@ -119,7 +119,7 @@ test('a unit change never turns pieces of an active order into grams; grams to m
 
 test('a speck too small to show is refused, not stored as 0; the client file has the extras', async () => {
   const w = await web(); const { cherry, cake } = setup(w.db);
-  const f = { cakeId: String(cake), weight: '1', dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana', x_form: '1', x_product: String(cherry) };
+  const f = { cakeId: String(cake), weight: '1', dueDate: '2026-12-20', clientName: 'Ana', x_form: '1', x_product: String(cherry) };
   assert.equal((await w.post('/orders', { ...f, form_token: crypto.randomUUID(), x_qty: '0,0004' })).status, 400);
   const ok = await w.post('/orders', { ...f, form_token: crypto.randomUUID(), x_qty: '0,001' }); assert.equal(ok.status, 303);
   const o = mustOrder(w.db, Number(/\/orders\/(\d+)/.exec(ok.location!)![1]));

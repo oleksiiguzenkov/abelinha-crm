@@ -26,7 +26,7 @@ const at = (date: string, time: string, sec = 0) => zonedToUtc(date, time) + sec
 /** an order for the client, its prepayment received at `when` */
 function paid(db: DB, clientId: number, cents: number, when: number, o: { due?: string; today?: string; kg?: number } = {}): number {
   const today = o.today ?? '2026-11-01';
-  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: (o.kg ?? 1) * 1000, dueDate: o.due ?? '2026-12-24', dueTime: '12:00', clientId }, { now: NOW, today }).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: (o.kg ?? 1) * 1000, dueDate: o.due ?? '2026-12-24', clientId }, { now: NOW, today }).id;
   markPrepaid(db, id, cents, mustOrder(db, id).version, { now: when, today });
   return id;
 }
@@ -197,13 +197,13 @@ test('free unpaid december', async () => {
   assert.ok(r.info!.lines.some((l) => l.startsWith('Міра — Медовик 1,5 кг, 19 грудня, Нове, доплатити')));
   assert.equal(r.card, undefined);
   // a November order with a balance is not in December
-  createOrder(w.db, { cakeId: s.medovyk, weightG: 1000, dueDate: '2026-11-28', dueTime: '12:00', clientId: s.mira }, { now: NOW, today: '2026-11-01' });
+  createOrder(w.db, { cakeId: s.medovyk, weightG: 1000, dueDate: '2026-11-28', clientId: s.mira }, { now: NOW, today: '2026-11-01' });
   assert.equal((await free(w, 'хто ще не доплатив за грудень?', { subject: 'orders', from: '2026-12-01', to: '2026-12-31', owes: true })).info!.lines.length, 3);
 });
 
 test('free count medovyk month', async () => {
   const w = await vweb(); const s = shop(w.db); // 2 Медовик + 1 Наполеон in December
-  const c = createOrder(w.db, { cakeId: s.medovyk, weightG: 1000, dueDate: '2026-12-22', dueTime: '12:00', clientId: s.mira }, { now: NOW, today: '2026-12-11' }).id;
+  const c = createOrder(w.db, { cakeId: s.medovyk, weightG: 1000, dueDate: '2026-12-22', clientId: s.mira }, { now: NOW, today: '2026-12-11' }).id;
   cancelOrder(w.db, c, { kind: 'keep' }, mustOrder(w.db, c).version, { now: NOW, today: '2026-12-11' });
   const r = await free(w, 'скільки медовиків цього місяця?', { subject: 'orders', from: '2026-12-01', to: '2026-12-31', cake: 'Медовик', measure: 'count' });
   assert.equal(r.say, 'Замовлення «Медовик», за грудень: 2 замовлення.');
@@ -273,7 +273,7 @@ test('free products and same names', async () => {
   assert.equal(p.say, 'Борошно — 0,89 € за 1000 г, Lidl.');
   // two clients called «Міра», different ids: both counted, and she says so
   const other = createClient(w.db, 'Міра', '', NOW);
-  createOrder(w.db, { cakeId: s.medovyk, weightG: 2000, dueDate: '2026-12-23', dueTime: '12:00', clientId: other }, { now: NOW, today: '2026-12-11' });
+  createOrder(w.db, { cakeId: s.medovyk, weightG: 2000, dueDate: '2026-12-23', clientId: other }, { now: NOW, today: '2026-12-11' });
   const r = await free(w, 'що замовила Міра', { subject: 'orders', client: 'Міра', measure: 'count' });
   assert.equal(r.say, 'Клієнтів з іменем Міра — 2, рахую всіх. Замовлення для Міри, за весь час: 2 замовлення.');
   const c = await free(w, 'скільки коштує медовик', { subject: 'cakes', cake: 'Медовик' });

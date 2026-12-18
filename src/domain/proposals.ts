@@ -11,7 +11,7 @@ import type { Order } from './orders.ts';
 import type { Settings } from './settings.ts';
 import { notify } from './notify.ts';
 import { channelInfo } from '../channels/registry.ts';
-import { localDate, localTime, daysBetween, isValidDate, isValidTime } from '../lib/time.ts';
+import { localDate, localTime, daysBetween, isValidDate } from '../lib/time.ts';
 import { sha256 } from '../lib/crypto.ts';
 import { kg } from '../lib/money.ts';
 import { log, errCode } from '../lib/log.ts';
@@ -41,7 +41,7 @@ function lines(msgs: Message[]): ChatLine[] {
 
 function linkedSummary(db: DB, orderId: number): string {
   const o = mustOrder(db, orderId);
-  return `#${o.id} ${o.cake_name} ${o.unit === 'kg' ? kg(o.weight_g ?? 0) : `${o.qty} шт`}, due ${o.due_date} ${o.due_time}, packaging ${o.packaging_label} ${o.packaging_cents / 100}€, decor ${o.decor_label} ${o.decor_cents / 100}€, status ${STATUS_LABEL[o.status]}`;
+  return `#${o.id} ${o.cake_name} ${o.unit === 'kg' ? kg(o.weight_g ?? 0) : `${o.qty} шт`}, due ${o.due_date}, packaging ${o.packaging_label} ${o.packaging_cents / 100}€, decor ${o.decor_label} ${o.decor_cents / 100}€, status ${STATUS_LABEL[o.status]}`;
 }
 
 export interface RunOpts {
@@ -76,7 +76,7 @@ function contextOrders(db: DB, chatId: number): Order[] {
  *  No chat title, names, phones or handles. */
 export function jevState(msgs: Message[], orders: Order[]): string {
   const head = orders.length
-    ? `Відкриті замовлення: ${orders.map((o) => `${o.cake_name}, ${o.due_date} ${o.due_time}, ${STATUS_LABEL[o.status]}`).join('; ')}`
+    ? `Відкриті замовлення: ${orders.map((o) => `${o.cake_name}, ${o.due_date}, ${STATUS_LABEL[o.status]}`).join('; ')}`
     : 'Відкритих замовлень немає';
   return [head, ...lines(msgs).map((l) => `[${l.at}] ${l.dir === 'in' ? 'клієнт' : 'ми'}: ${l.text}`)].join('\n');
 }
@@ -263,7 +263,7 @@ function storeReading(db: DB, r: { chat: NonNullable<ReturnType<typeof chatById>
   /** What the order was made from: its card, or what she wrote in the order herself. */
   const details = (x: Order) => {
     const p = db.prepare("SELECT payload FROM proposals WHERE order_id = ? AND kind IN ('new','maybe_existing') AND status = 'accepted' ORDER BY id DESC LIMIT 1").get(x.id) as { payload: string } | undefined;
-    return p ? JSON.parse(p.payload) as StoredAgreement : { wishes: x.notes, recipient: x.recipient, decorLabel: x.decor_label, packagingLabel: '', dueTime: null };
+    return p ? JSON.parse(p.payload) as StoredAgreement : { wishes: x.notes, recipient: x.recipient, decorLabel: x.decor_label, packagingLabel: '' };
   };
   const note = (orderId: number, text: string) => {
     const t = text.slice(0, 600); if (db.prepare("SELECT 1 FROM order_events WHERE order_id = ? AND kind = 'note' AND text = ?").get(orderId, t)) return;
@@ -339,11 +339,10 @@ function hasDiff(o: NonNullable<ReturnType<typeof getOrder>>, a: AgreementT): bo
     || (a.decorEur !== null && Math.round(a.decorEur * 100) !== o.decor_cents);
 }
 
-/** Pre-filled modal values from a proposal. `timeAgreed` = false: the chat has no time, 12:00 is only a start. */
-export function proposalInput(db: DB, p: Proposal): OrderInput & { cakeName: string; timeAgreed: boolean; /** named in the chat, but not clearly agreed: shown, never applied by itself */ doubtPriceCents: number | null } {
+/** Pre-filled modal values from a proposal. A time in a card stored before 2026-12-18 is dropped: orders have a date only. */
+export function proposalInput(db: DB, p: Proposal): OrderInput & { cakeName: string; /** named in the chat, but not clearly agreed: shown, never applied by itself */ doubtPriceCents: number | null } {
   const a = JSON.parse(p.payload) as StoredAgreement;
   const cake = a.cakeId ? getCake(db, a.cakeId) : undefined;
-  const timeAgreed = !!a.dueTime && isValidTime(a.dueTime);
   const agreed = a.agreedPriceEur ? Math.round(a.agreedPriceEur * 100) : null;
   return {
     cakeId: cake && !cake.archived ? cake.id : 0, cakeName: cake?.name ?? a.cakeName,
@@ -352,7 +351,7 @@ export function proposalInput(db: DB, p: Proposal): OrderInput & { cakeName: str
     doubtPriceCents: agreed !== null && agreed !== cake?.price_cents && a.priceCheck ? agreed : null,
     packagingLabel: a.packagingLabel, packagingCents: a.packagingEur ? Math.round(a.packagingEur * 100) : 0,
     decorLabel: a.decorLabel, decorCents: a.decorEur ? Math.round(a.decorEur * 100) : 0,
-    dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : '', dueTime: timeAgreed ? a.dueTime! : '12:00', timeAgreed,
+    dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : '',
     recipient: a.recipient, chatId: p.chat_id, notes: a.wishes ? `Побажання: ${a.wishes}` : '',
   };
 }

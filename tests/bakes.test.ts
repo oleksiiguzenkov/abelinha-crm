@@ -12,7 +12,7 @@ import type { DB } from '../src/db/index.ts';
 
 const ctx = { now: NOW, today: TODAY };
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
-const order = (db: DB, o: object = {}) => createOrder(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Ana', ...o }, ctx).id;
+const order = (db: DB, o: object = {}) => createOrder(db, { cakeId: cakeId(db, 'napoleao-classico'), weightG: 1500, dueDate: '2026-12-19', clientName: 'Ana', ...o }, ctx).id;
 
 test('single_order_is_one_bake', () => {
   const db = freshDb();

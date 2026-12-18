@@ -7,7 +7,7 @@ import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote, type Recipe, type RecipeLine } from './pricing.ts';
 import { canStep, canCancel, canClose, isOpen, STATUS_LABEL, type Status } from './orderStates.ts';
 import { createClient, getClient } from './clients.ts';
-import { isValidDate, isValidTime, daysBetween, localDate, monthOf } from '../lib/time.ts';
+import { isValidDate, daysBetween, localDate, monthOf } from '../lib/time.ts';
 import { eur, kg } from '../lib/money.ts';
 import { weekLoad } from './load.ts';
 import { viaText } from './via.ts';
@@ -26,7 +26,7 @@ export interface Order {
   id: number; client_id: number | null; chat_id: number | null; channel: string | null; cake_id: number | null; cake_name: string; cake_photo: string | null;
   unit: 'kg' | 'piece'; weight_g: number | null; qty: number | null; real_weight_g: number | null; unit_price_cents: number;
   packaging_label: string; packaging_cents: number; packaging_cost_cents: number; decor_label: string; decor_cents: number; decor_cost_cents: number;
-  oven_minutes: number | null; due_date: string; due_time: string; recipient: string; notes: string; status: Status;
+  oven_minutes: number | null; due_date: string; recipient: string; notes: string; status: Status;
   prepaid_cents: number; prepaid_at: number | null; balance_paid_cents: number | null; balance_method: string | null;
   final_price_cents: number | null; final_cost_cents: number | null; cost_incomplete: number; snapshot: string | null;
   cancel_kind: string | null; refund_cents: number | null; cancelled_at: number | null; cancel_month: string | null; spent_cents: number;
@@ -70,8 +70,8 @@ export interface OrderInput {
   decorLabel?: string;
   decorCents?: number;
   decorCostCents?: number | null;
+  /** the day of hand-over; orders have no time (owner 2026-12-18) */
   dueDate: string;
-  dueTime: string;
   clientId?: number | null;
   clientName?: string;
   chatId?: number | null;
@@ -149,7 +149,6 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   if (!isValidDate(i.dueDate)) throw new DomainError('date', 'Вкажіть дату видачі', 400, 'dueDate');
   // on create, and on an update that moves the date; an unchanged old date stays allowed
   if ((ctx.creating || i.dueDate !== ctx.currentDueDate) && daysBetween(ctx.today, i.dueDate) < 0) throw new DomainError('date_past', 'Дата видачі вже минула', 400, 'dueDate');
-  if (!isValidTime(i.dueTime)) throw new DomainError('time', 'Вкажіть час у форматі 15:00', 400, 'dueTime');
   cleanText(i.recipient, 120, 'recipient'); cleanText(i.notes, 2000, 'notes');
   cleanText(i.packagingLabel, 60, 'packagingLabel'); cleanText(i.decorLabel, 200, 'decorLabel');
   if (i.clientName !== undefined) cleanText(i.clientName, 120, 'clientName');
@@ -296,7 +295,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
     const decorCost = i.decorCostCents ?? Math.round(((i.decorCents ?? 0) * s.decorCostPct) / 100);
     const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, created_at, updated_at)
       VALUES (?,?,?,'single',?,?,?,?,?,?,?)`).run(cake.id, cake.name, cake.unit, cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null,
-      i.dueDate, i.dueTime, null, ctx.now, ctx.now).lastInsertRowid);
+      i.dueDate, '', null, ctx.now, ctx.now).lastInsertRowid);
     const r = db.prepare(`INSERT INTO orders(client_id, chat_id, channel, cake_id, cake_name, cake_photo, unit, weight_g, qty, unit_price_cents,
         packaging_label, packaging_cents, packaging_cost_cents, decor_label, decor_cents, decor_cost_cents, oven_minutes, due_date, due_time,
         recipient, notes, status, created_at, updated_at, source, form_token, proposal_id, bake_id)
@@ -304,7 +303,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       clientId, i.chatId ?? null, channel, cake.id, cake.name, cakePhoto(cake.photo_url), cake.unit,
       cake.unit === 'kg' ? i.weightG : null, cake.unit === 'piece' ? i.qty : null, i.unitPriceCents ?? cake.price_cents,
       cleanText(i.packagingLabel, 60, 'packagingLabel'), i.packagingCents ?? 0, packagingCost(s, i), cleanText(i.decorLabel, 200, 'decorLabel'),
-      i.decorCents ?? 0, decorCost, null, i.dueDate, i.dueTime, cleanText(i.recipient, 120, 'recipient'),
+      i.decorCents ?? 0, decorCost, null, i.dueDate, '', cleanText(i.recipient, 120, 'recipient'),
       cleanText(i.notes, 2000, 'notes'), ctx.now, ctx.now, ctx.source ?? 'manual', ctx.formToken ?? null, ctx.proposalId ?? null,
       bakeId);
     const id = Number(r.lastInsertRowid);
@@ -320,13 +319,13 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
   });
 }
 
-const EDITABLE: (keyof OrderInput)[] = ['cakeId', 'weightG', 'qty', 'packagingLabel', 'packagingCents', 'packagingCostCents', 'decorLabel', 'decorCents', 'decorCostCents', 'dueDate', 'dueTime', 'recipient', 'notes'];
+const EDITABLE: (keyof OrderInput)[] = ['cakeId', 'weightG', 'qty', 'packagingLabel', 'packagingCents', 'packagingCostCents', 'decorLabel', 'decorCents', 'decorCostCents', 'dueDate', 'recipient', 'notes'];
 
 export function orderToInput(o: Order): OrderInput {
   return {
     cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents,
     packagingCostCents: o.packaging_cost_cents, decorLabel: o.decor_label, decorCents: o.decor_cents, decorCostCents: o.decor_cost_cents,
-    dueDate: o.due_date, dueTime: o.due_time, recipient: o.recipient, notes: o.notes, clientId: o.client_id, chatId: o.chat_id,
+    dueDate: o.due_date, recipient: o.recipient, notes: o.notes, clientId: o.client_id, chatId: o.chat_id,
   };
 }
 
@@ -347,7 +346,7 @@ export function syncBake(db: DB, o: Order, before: Order | null, now: number): v
     const st = o.status === 'closed' ? 'closed' : o.status === 'cancelled' ? 'cancelled' : 'open';
     db.prepare(`UPDATE bakes SET cake_id = ?, cake_name = ?, unit = ?, weight_g = ?, qty = ?, real_weight_g = ?, due_date = ?, due_time = ?, oven_minutes = ?, status = ?,
       final_cost_cents = ?, extra_cost_cents = ?, snapshot = ?, closed_at = ?, updated_at = ?, version = version + 1 WHERE id = ?`)
-      .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, o.due_time, o.oven_minutes, st, o.final_cost_cents, o.extra_cost_cents ?? 0, o.snapshot, o.closed_at, now, b.id);
+      .run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.real_weight_g, o.due_date, '', o.oven_minutes, st, o.final_cost_cents, o.extra_cost_cents ?? 0, o.snapshot, o.closed_at, now, b.id);
     return;
   }
   if (before && (o.weight_g ?? 0) !== (before.weight_g ?? 0)) {
@@ -414,7 +413,7 @@ export function updateOrder(db: DB, id: number, patch: Partial<OrderInput>, vers
       cakeChanged ? cake.price_cents : o.unit_price_cents, cake.unit === 'kg' ? next.weightG : null, cake.unit === 'piece' ? next.qty : null,
       cleanText(next.packagingLabel, 60, 'packagingLabel'), next.packagingCents ?? 0,
       packCost,
-      cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, null, next.dueDate, next.dueTime,
+      cleanText(next.decorLabel, 200, 'decorLabel'), next.decorCents ?? 0, decorCost, null, next.dueDate, '',
       cleanText(next.recipient, 120, 'recipient'), cleanText(next.notes, 2000, 'notes')], ctx.now);
     if (extras) saveExtras(db, id, extras);
     event(db, id, ctx.now, 'changed', ctx.reason ?? 'змінено вручну.', before, after);

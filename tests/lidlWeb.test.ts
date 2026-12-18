@@ -14,7 +14,7 @@ async function shop(o: { token?: boolean; order?: boolean } = {}): Promise<Web &
   const w = await web();
   const ids = withNapoleonRecipe(w.db);
   w.db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?,?,?,?)').run(ids.butter, 'Lidl', 'MANTEIGA S/SAL 250G', '2026-12-01');
-  if (o.order !== false) createOrder(w.db, { cakeId: ids.cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'Olena Koval' }, { now: NOW, today: TODAY });
+  if (o.order !== false) createOrder(w.db, { cakeId: ids.cake, weightG: 1000, dueDate: '2026-12-12', clientName: 'Olena Koval' }, { now: NOW, today: TODAY });
   if (o.token !== false) secretSet(w.db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
   return Object.assign(w, { butter: ids.butter, eggs: ids.eggs });
 }
@@ -217,7 +217,7 @@ test('home_shopping_row_counts_every_open_order', async () => {
   const w = await shop({ order: false, token: false });
   const cake = (w.db.prepare("SELECT cake_id FROM recipes LIMIT 1").get() as { cake_id: number }).cake_id;
   assert.doesNotMatch((await w.get('/')).body, /<strong>Закупи<\/strong>/, 'no orders: no row');
-  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2027-02-20', dueTime: '12:00', clientName: 'Far' }, { now: NOW, today: TODAY });
+  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2027-02-20', clientName: 'Far' }, { now: NOW, today: TODAY });
   const home = (await w.get('/')).body;
   assert.match(home, /<a class="row" href="\/shopping">.*?<strong>Закупи<\/strong><span class="sub">3 позицій/s, 'an order two months ahead counts');
   assert.doesNotMatch(home, /Закупитись до неділі/);

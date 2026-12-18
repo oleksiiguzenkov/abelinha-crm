@@ -13,12 +13,12 @@ import { DomainError } from '../src/domain/catalog.ts';
 
 const TODAY = '2026-12-11';
 const ctx = { now: NOW, today: TODAY };
-const form = (cake: number, extra: Record<string, string> = {}) => ({ form_token: crypto.randomUUID(), cakeId: String(cake), weight: '1,5', dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita', packaging: '', decor: '', decorLabel: '', notes: '', op: 'save', ...extra });
+const form = (cake: number, extra: Record<string, string> = {}) => ({ form_token: crypto.randomUUID(), cakeId: String(cake), weight: '1,5', dueDate: '2026-12-19', clientName: 'Rita', packaging: '', decor: '', decorLabel: '', notes: '', op: 'save', ...extra });
 const orders = (db: ReturnType<typeof freshDb>) => (db.prepare('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n;
 const clientOf = (db: ReturnType<typeof freshDb>, id: number) => (db.prepare('SELECT c.name FROM orders o LEFT JOIN clients c ON c.id = o.client_id WHERE o.id = ?').get(id) as { name: string | null }).name;
 /** a closed order whose client was lost (as order № 6 on the server) */
 function closedWithoutClient(db: ReturnType<typeof freshDb>): number {
-  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Тимчасова' }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', clientName: 'Тимчасова' }, ctx).id;
   closeOrder(db, id, { realWeightG: 1500, method: 'cash' }, mustOrder(db, id).version, { ...ctx, settings: getSettings(db) });
   db.prepare('UPDATE orders SET client_id = NULL WHERE id = ?').run(id);
   return id;
@@ -44,14 +44,14 @@ test('client required on create', async () => {
 
 test('edit requires and changes the client', async () => {
   const w = await web(); const cake = cakeId(w.db, 'medovyk-chay');
-  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita' }, ctx).id;
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', clientName: 'Rita' }, ctx).id;
   const edit = (extra: Record<string, string>) => w.post(`/orders/${id}`, { ...form(cake), version: String(mustOrder(w.db, id).version), ...extra });
   const bad = await edit({ clientName: '' });
   assert.equal(bad.status, 400); assert.match(bad.body, /Вкажіть клієнта/);
   assert.equal(clientOf(w.db, id), 'Rita');
-  assert.equal((await edit({ clientName: 'Марія', dueTime: '16:00' })).status, 303);
+  assert.equal((await edit({ clientName: 'Марія' })).status, 303);
   const o = mustOrder(w.db, id);
-  assert.equal(clientOf(w.db, id), 'Марія'); assert.equal(o.due_time, '16:00');
+  assert.equal(clientOf(w.db, id), 'Марія'); assert.equal(o.due_date.length, 10); assert.equal((w.db.prepare('SELECT due_time FROM orders WHERE id = ?').get(id) as { due_time: string }).due_time, '', 'orders have no time (2026-12-18)');
   assert.ok(orderEvents(w.db, id).some((e) => e.text === 'клієнт: Марія.'));
 });
 
@@ -82,7 +82,7 @@ test('closed order client can be set', async () => {
 
 test('client by name links or asks', () => {
   const db = freshDb();
-  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Rita' }, ctx).id;
+  const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', clientName: 'Rita' }, ctx).id;
   const olena = createClient(db, 'Олена', '', NOW);
   const n = (db.prepare('SELECT COUNT(*) AS n FROM clients').get() as { n: number }).n;
   setOrderClient(db, id, { name: 'олена' }, mustOrder(db, id).version, ctx);
@@ -99,7 +99,7 @@ test('client by name links or asks', () => {
 
 test('no clientless wording anywhere', async () => {
   const w = await web(); const id = closedWithoutClient(w.db);
-  const open = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'X' }, ctx).id;
+  const open = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-19', clientName: 'X' }, ctx).id;
   w.db.prepare('UPDATE orders SET client_id = NULL WHERE id = ?').run(open);
   for (const url of ['/', '/orders', '/orders?status=closed', `/orders/${id}`, `/orders/${open}`, `/orders/${open}/close`]) {
     const b = (await w.get(url)).body;
@@ -166,25 +166,25 @@ test('create links the existing client by name', async () => {
 // review round 1 F2: an erased client's open order is still edited and closed, without «додати»
 test('erased client order still editable', async () => {
   const w = await vweb(); const cake = cakeId(w.db, 'medovyk-chay');
-  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Зоя' }, ctx).id;
+  const id = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', clientName: 'Зоя' }, ctx).id;
   eraseClient(w.db, mustOrder(w.db, id).client_id!, { mediaDir: w.mediaDir, ledger: path.join(path.dirname(w.mediaDir), 'erasures.jsonl') }, NOW);
   assert.equal(mustOrder(w.db, id).anonymized, 1);
   const page = (await w.get(`/orders/${id}`)).body;
   assert.match(page, /Клієнта видалено/);
   assert.ok(!page.includes('Клієнт не вказано — додати'));
   assert.match((await w.get('/orders')).body, /Клієнта видалено/);
-  const r = await w.post(`/orders/${id}`, { ...form(cake, { clientName: '', dueTime: '17:00' }), version: String(mustOrder(w.db, id).version) });
+  const r = await w.post(`/orders/${id}`, { ...form(cake, { clientName: '' }), version: String(mustOrder(w.db, id).version) });
   assert.equal(r.status, 303, r.body.slice(0, 200));
-  assert.equal(mustOrder(w.db, id).due_time, '17:00');
+  assert.equal((w.db.prepare('SELECT due_time FROM orders WHERE id = ?').get(id) as { due_time: string }).due_time, '');
   assert.equal(mustOrder(w.db, id).client_id, null);
   // a normal order still needs one
-  const other = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', clientName: 'Ліля' }, ctx).id;
+  const other = createOrder(w.db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-19', clientName: 'Ліля' }, ctx).id;
   assert.equal((await w.post(`/orders/${other}`, { ...form(cake, { clientName: '' }), version: String(mustOrder(w.db, other).version) })).status, 400);
-  // Абелінья: edit the time and close it
+  // Абелінья: a time is answered honestly, nothing changes (2026-12-18); then close it
+  const v0 = mustOrder(w.db, id).version;
   const e = await w.turn('перенеси на шосту', { action: 'order_edit', orderNo: id, field: 'time', hour: 18 });
-  assert.ok(e.card, e.say);
-  assert.equal((await w.confirm(e.card!.token)).status, 200);
-  assert.equal(mustOrder(w.db, id).due_time, '18:00');
+  assert.equal(e.card, undefined); assert.equal(e.say, 'Час у замовленнях не ведемо — лише дату.');
+  assert.equal(mustOrder(w.db, id).version, v0); assert.equal((w.db.prepare('SELECT due_time FROM orders WHERE id = ?').get(id) as { due_time: string }).due_time, '');
   const c = await w.turn('закрий замовлення', { action: 'order_close', orderNo: id, weightKg: 1.5, method: 'cash' });
   assert.ok(c.card, c.say);
   assert.equal((await w.confirm(c.card!.token)).status, 200);

@@ -14,8 +14,8 @@ export const Agreement = z.object({
   packagingEur: z.number().nullable(),
   decorLabel: z.string(),
   decorEur: z.number().nullable(),
+  /** the day only: orders have no time (owner 2026-12-18); an old stored `dueTime` is dropped on parse */
   dueDate: z.string().nullable(),
-  dueTime: z.string().nullable(),
   recipient: z.string(),
   quote: z.string(),
   quoteUk: z.string(),
@@ -121,7 +121,7 @@ function fakeClientLang(lines: ChatLine[]): string {
 }
 
 // ---------- deterministic fake (tests, local demo). Never used in production (config forbids fakes there).
-const NONE: AgreementT = { kind: 'none', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
+const NONE: AgreementT = { kind: 'none', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: false, clientLang: 'pt' };
 
 export class FakeAi implements AiClient {
   calls: { task: string; input: unknown }[] = [];
@@ -147,7 +147,6 @@ export class FakeAi implements AiClient {
     const cake = i.catalog.find((c) => withCtx.toLowerCase().includes(c.name.toLowerCase()) || (c.name_pt && withCtx.toLowerCase().includes(c.name_pt.toLowerCase().split(' ')[0])));
     const w = /(\d+(?:[.,]\d+)?)\s?kg/i.exec([...i.lines].reverse().map((l) => l.text).join('\n'));
     const d = /(\d{4}-\d{2}-\d{2})/.exec([...i.lines].reverse().map((l) => l.text).join('\n'));
-    const t = /\b(\d{1,2}:\d{2})\b/.exec(all);
     const decor = /decor(?:ação)?\s+(\d+)/i.exec(all);
     const box = /caixa|box|коробк/i.test(all);
     const clientLast = [...i.lines].reverse().find((l) => l.dir === 'in')?.text ?? '';
@@ -157,7 +156,7 @@ export class FakeAi implements AiClient {
     return {
       kind: isChange ? 'change' : 'new_order', cakeName: cake.name, cakeId: cake.id, weightKg: w ? Number(w[1].replace(',', '.')) : null, qty: null,
       packagingLabel: box ? 'Коробка' : '', packagingEur: box ? 4 : null, decorLabel: decor ? 'декор' : '', decorEur: decor ? Number(decor[1]) : null,
-      dueDate: d ? d[1] : null, dueTime: t ? t[1].padStart(5, '0') : null, recipient: '', quote: clientLast, quoteUk: `[uk] ${clientLast}`,
+      dueDate: d ? d[1] : null, recipient: '', quote: clientLast, quoteUk: `[uk] ${clientLast}`,
       separateFromLinked: /outro|another|ще один|mais um/i.test(clientLast), ownerAgreed: true, clientLang: /[ãçõé]|obrigad|bolo/i.test(all) ? 'pt' : 'en',
     };
   }

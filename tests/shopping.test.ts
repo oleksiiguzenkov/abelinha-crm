@@ -5,7 +5,7 @@ import { periodRange, shoppingList, setMark, setHome } from '../src/domain/shopp
 import { createOrder, cancelOrder, getOrder } from '../src/domain/orders.ts';
 
 function order(db: ReturnType<typeof freshDb>, cake: number, g: number, due: string) {
-  return createOrder(db, { cakeId: cake, weightG: g, dueDate: due, dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY }).id;
+  return createOrder(db, { cakeId: cake, weightG: g, dueDate: due, clientName: 'Ana' }, { now: NOW, today: TODAY }).id;
 }
 
 test('until_sunday_inclusive', () => {
@@ -105,8 +105,8 @@ test('default_all_orders_any_date', async () => {
   // old default «До неділі» was just that day, so an order for Saturday was missing
   const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
   const sunday = '2026-12-13';
-  const id = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: sunday }).id;
-  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2027-03-01', dueTime: '12:00', clientName: 'Bo' }, { now: NOW, today: sunday });
+  const id = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', clientName: 'Ana' }, { now: NOW, today: sunday }).id;
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2027-03-01', clientName: 'Bo' }, { now: NOW, today: sunday });
   assert.deepEqual(periodRange('all', sunday), { from: sunday, to: '9999-12-31' });
   assert.deepEqual(periodRange('', sunday), periodRange('all', sunday), 'the default');
   const r = periodRange('all', sunday);

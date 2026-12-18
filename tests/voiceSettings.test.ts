@@ -57,8 +57,8 @@ test('history_marks_voice_only', () => {
   const db = freshDb();
   const ctx = { now: NOW, today: '2026-12-11' };
   const nap = cakeId(db, 'napoleao-classico');
-  const a = createOrder(db, { cakeId: nap, weightG: 1500, dueDate: '2026-12-20', dueTime: '15:00', clientName: 'Міра' }, ctx).id;
-  const b = createOrder(db, { cakeId: nap, weightG: 1200, dueDate: '2026-12-20', dueTime: '16:00', clientName: 'Олена' }, ctx).id;
+  const a = createOrder(db, { cakeId: nap, weightG: 1500, dueDate: '2026-12-20', clientName: 'Міра' }, ctx).id;
+  const b = createOrder(db, { cakeId: nap, weightG: 1200, dueDate: '2026-12-20', clientName: 'Олена' }, ctx).id;
   markPrepaid(db, a, 2000, mustOrder(db, a).version, ctx);
   withVia('voice', () => stepStatus(db, a, 'in_work', mustOrder(db, a).version, ctx));
   const texts = orderEvents(db, a).map((e) => e.text);

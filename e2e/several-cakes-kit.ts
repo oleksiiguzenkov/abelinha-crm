@@ -50,7 +50,8 @@ export async function twoCakesTwoOrders(page: Page, size: '390' | '1280') {
   await expect(page.getByLabel('Вага, кг')).toHaveValue('1,5');
   await expect(page.getByLabel('Домовлена ціна за 1 кг, €')).toHaveValue('45');
   await expect(page.getByText(/У чаті ви назвали 45,00\s€ за кг, а в каталозі 40,00\s€/)).toBeVisible();
-  await expect(page.getByText('У чаті про час не домовлялись')).toBeVisible();
+  await expect(page.getByText(/про час не домовлялись/)).toHaveCount(0); // orders have a date only (2026-12-18)
+  await expect(page.getByLabel('Час', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Нотатки')).toHaveValue('Побажання: з вишнею');
   await expect(page.locator('[data-quote-out]')).toContainText('67,50');
   // the dark banner: the hint can be read (4.5:1), the client is on a line of her own

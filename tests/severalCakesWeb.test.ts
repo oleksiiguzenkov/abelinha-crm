@@ -90,10 +90,11 @@ test('agreed_price_of_unlisted_cake', async () => {
 });
 
 test('time_not_agreed_note', async () => {
-  const { w, a, b } = await two({ honey: { dueTime: '17:30' } });
+  // orders have no time (2026-12-18): a card with or without an old time opens without a time field or note
+  const { w, a, b } = await two({ honey: { dueTime: '17:30' } as unknown as Partial<AgreementT> });
   const p1 = (await w.get(`/proposals/${a.id}`)).body; const p2 = (await w.get(`/proposals/${b.id}`)).body;
-  assert.match(p1, /У чаті про час не домовлялись/); assert.equal(formOf(p1).dueTime, '12:00');
-  assert.doesNotMatch(p2, /про час не домовлялись/); assert.equal(formOf(p2).dueTime, '17:30');
+  assert.doesNotMatch(p1, /про час не домовлялись/); assert.equal(formOf(p1).dueTime, undefined);
+  assert.doesNotMatch(p2, /про час не домовлялись|17:30/); assert.equal(formOf(p2).dueTime, undefined);
   assert.doesNotMatch((await w.get('/orders/new')).body, /про час не домовлялись/);
 });
 

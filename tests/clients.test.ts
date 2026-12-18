@@ -15,8 +15,8 @@ test('merge_clients', () => {
   updateClient(db, a, { notes: 'sem glúten' });
   updateClient(db, b, { notes: 'prefere MB Way' });
   const cake = cakeId(db, 'medovyk-chay');
-  const o1 = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-20', dueTime: '12:00', chatId: tg }, { now: NOW, today: TODAY }).id;
-  const o2 = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-27', dueTime: '12:00', chatId: wa }, { now: NOW, today: TODAY }).id;
+  const o1 = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-20', chatId: tg }, { now: NOW, today: TODAY }).id;
+  const o2 = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-27', chatId: wa }, { now: NOW, today: TODAY }).id;
   mergeClients(db, a, b);
   assert.equal(getClient(db, b), undefined);
   const chats = db.prepare('SELECT id, client_id FROM chats ORDER BY id').all() as { id: number; client_id: number }[];

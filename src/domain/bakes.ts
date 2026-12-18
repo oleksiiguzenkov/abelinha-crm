@@ -8,12 +8,12 @@ import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote } from './pricing.ts';
 import { getOrder, mustOrder, orderExtras, orderQuote, checkExtraCost, MAX_WEIGHT_G, type Order, type Ctx } from './orders.ts';
 import { isOpen } from './orderStates.ts';
-import { isValidDate, isValidTime, daysBetween } from '../lib/time.ts';
+import { isValidDate, daysBetween } from '../lib/time.ts';
 import { kg, eur } from '../lib/money.ts';
 
 export interface Bake {
   id: number; cake_id: number | null; cake_name: string; unit: 'kg' | 'piece'; mode: 'single' | 'shared';
-  weight_g: number | null; qty: number | null; real_weight_g: number | null; due_date: string; due_time: string; due_time_end: string | null;
+  weight_g: number | null; qty: number | null; real_weight_g: number | null; due_date: string;
   oven_minutes: number | null; status: 'open' | 'closed' | 'cancelled';
   final_cost_cents: number | null; snapshot: string | null; closed_at: number | null; weight_asks: number; created_at: number; updated_at: number; version: number;
   /** «Непередбачені витрати» entered at the weigh-in (migration 14); split between the orders by weight */
@@ -103,25 +103,25 @@ function checkBakeWeight(g: unknown, field = 'weight'): number {
   return g as number;
 }
 
-/** Edit the weight and the window of a merged cake. */
-export function updateBake(db: DB, bakeId: number, p: { weightG?: number; dueDate?: string; dueTime?: string; dueTimeEnd?: string | null }, version: number, ctx: Ctx): Bake {
+/** Edit the weight (and the date) of a merged cake. Cakes have no time (owner 2026-12-18): an old stored one is cleared. */
+export function updateBake(db: DB, bakeId: number, p: { weightG?: number; dueDate?: string }, version: number, ctx: Ctx): Bake {
   return tx(db, () => {
     const b = mustBake(db, bakeId);
     if (b.version !== version) throw new DomainError('stale', 'Випічку змінено на іншому пристрої. Оновіть сторінку.', 409);
     if (b.status !== 'open') throw new DomainError('closed', 'Випічку вже закрито', 409);
     if (b.mode === 'single') throw new DomainError('single', 'Змінюйте звичайне замовлення через «Змінити»', 409);
     const weight = p.weightG !== undefined ? checkBakeWeight(p.weightG) : b.weight_g;
-    const due = p.dueDate ?? b.due_date; const t = p.dueTime ?? b.due_time; const te = p.dueTimeEnd !== undefined ? p.dueTimeEnd : b.due_time_end;
-    if (!isValidDate(due) || !isValidTime(t) || (te && !isValidTime(te))) throw new DomainError('date', 'Перевірте дату й час', 400, 'dueDate');
-    db.prepare('UPDATE bakes SET weight_g = ?, due_date = ?, due_time = ?, due_time_end = ?, updated_at = ?, version = version + 1 WHERE id = ?')
-      .run(weight, due, t, te ?? null, ctx.now, bakeId);
+    const due = p.dueDate ?? b.due_date;
+    if (!isValidDate(due)) throw new DomainError('date', 'Перевірте дату', 400, 'dueDate');
+    db.prepare("UPDATE bakes SET weight_g = ?, due_date = ?, due_time = '', due_time_end = NULL, updated_at = ?, version = version + 1 WHERE id = ?")
+      .run(weight, due, ctx.now, bakeId);
     bakeEvent(db, bakeId, ctx.now, 'changed', `вага ${kg(weight ?? 0)}.`);
     return mustBake(db, bakeId);
   });
 }
 
 // ---- merge (A109, A110): one physical cake whose weight is the sum of the selected orders
-export interface MergePreview { cakeId: number; cakeName: string; weightG: number; dueDate: string; dueTime: string; costCents: number; warnings: string[]; orders: Order[] }
+export interface MergePreview { cakeId: number; cakeName: string; weightG: number; dueDate: string; costCents: number; warnings: string[]; orders: Order[] }
 
 /** The orders the merge screen offers and the hint may name: open (not ready or issued), by weight, still their own cake,
  *  with nothing added outside the recipe (that cake is made for one client). */
@@ -138,14 +138,14 @@ function mergeCheck(db: DB, ids: number[], s: Settings): MergePreview {
   if (orders.some((x) => x.bake_id && bakeMode_(db, x.bake_id) !== 'single')) throw new DomainError('merge_shared', 'Замовлення вже у спільному торті', 409, 'orders');
   const own1 = orders.find((x) => orderExtras(db, x.id).length);
   if (own1) throw new DomainError('merge_extras', `У замовленні #${own1.id} є продукти не за рецептом (${orderExtras(db, own1.id).map((x) => x.name).join(', ')}) — це окремий торт`, 409, 'orders');
-  const sorted = [...orders].sort((a, b) => (a.due_date + a.due_time).localeCompare(b.due_date + b.due_time));
+  const sorted = [...orders].sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
   const weightG = orders.reduce((t, x) => t + (x.weight_g ?? 0), 0);
   const warnings: string[] = [];
   if (new Set(orders.map((x) => x.due_date)).size > 1) warnings.push(`Різні дати видачі — торт буде готовий до найранішої (${sorted[0].due_date}). Решту клієнтів варто попросити підтвердити.`);
   const fake = { id: 0, cake_id: cake, unit: 'kg', weight_g: weightG, qty: null, real_weight_g: null, oven_minutes: null } as unknown as Bake;
   const q = bakeOnlyQuote(db, fake, s);
   const own = orders.reduce((t, x) => t + x.packaging_cost_cents + x.decor_cost_cents, 0);
-  return { cakeId: cake!, cakeName: orders[0].cake_name, weightG, dueDate: sorted[0].due_date, dueTime: sorted[0].due_time, costCents: q.costCents + own, warnings, orders };
+  return { cakeId: cake!, cakeName: orders[0].cake_name, weightG, dueDate: sorted[0].due_date, costCents: q.costCents + own, warnings, orders };
 }
 function bakeMode_(db: DB, id: number) { return (db.prepare('SELECT mode FROM bakes WHERE id = ?').get(id) as { mode: string } | undefined)?.mode; }
 
@@ -157,7 +157,7 @@ export function mergeOrders(db: DB, ids: number[], ctx: Ctx): { bakeId: number; 
     const s = ctx.settings ?? getSettings(db);
     const p = mergeCheck(db, ids, s);
     const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, due_date, due_time, created_at, updated_at)
-      VALUES (?,?,'kg','shared',?,?,?,?,?)`).run(p.cakeId, p.cakeName, p.weightG, p.dueDate, p.dueTime, ctx.now, ctx.now).lastInsertRowid);
+      VALUES (?,?,'kg','shared',?,?,'',?,?)`).run(p.cakeId, p.cakeName, p.weightG, p.dueDate, ctx.now, ctx.now).lastInsertRowid);
     for (const x of p.orders) {
       const old = x.bake_id;
       db.prepare("UPDATE orders SET bake_id = ?, sale_kind = 'weight', version = version + 1, updated_at = ? WHERE id = ?").run(bakeId, ctx.now, x.id);
@@ -178,7 +178,7 @@ export function unmergeBake(db: DB, bakeId: number, ctx: Ctx): number[] {
     const made: number[] = [];
     for (const o of lines.filter((x) => x.status !== 'cancelled')) {
       const nb = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, created_at, updated_at)
-        VALUES (?,?,?,'single',?,?,?,?,?,?,?)`).run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.due_date, o.due_time, o.oven_minutes, ctx.now, ctx.now).lastInsertRowid);
+        VALUES (?,?,?,'single',?,?,?,'',?,?,?)`).run(o.cake_id, o.cake_name, o.unit, o.weight_g, o.qty, o.due_date, o.oven_minutes, ctx.now, ctx.now).lastInsertRowid);
       db.prepare("UPDATE orders SET bake_id = ?, sale_kind = 'whole', version = version + 1, updated_at = ? WHERE id = ?").run(nb, ctx.now, o.id);
       orderEvent(db, o.id, ctx.now, 'unmerged', `розʼєднано: знову окремий торт (випічка #${nb}).`);
       made.push(nb);

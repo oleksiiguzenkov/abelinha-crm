@@ -22,17 +22,17 @@ test('seed_catalogue', () => {
 
 test('archived_cake_not_offered', () => {
   const db = freshDb(); const c = cakeId(db, 'kyivskiy');
-  const { id } = createOrder(db, { cakeId: c, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana' }, ctx);
+  const { id } = createOrder(db, { cakeId: c, weightG: 1000, dueDate: '2026-12-20', clientName: 'Ana' }, ctx);
   setCakeArchived(db, c, true);
   db.prepare('UPDATE cakes SET price_cents = 4000 WHERE id = ?').run(c);
   assert.ok(!listCakes(db).some((x) => x.id === c));
-  assert.throws(() => createOrder(db, { cakeId: c, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00' }, ctx), (e: DomainError) => e.code === 'cake_archived');
+  assert.throws(() => createOrder(db, { cakeId: c, weightG: 1000, dueDate: '2026-12-20' }, ctx), (e: DomainError) => e.code === 'cake_archived');
   assert.equal(getOrder(db, id)!.unit_price_cents, 3500);
 });
 
 test('delete_cake_rules', () => {
   const db = freshDb(); const used = cakeId(db, 'kyivskiy'); const free = cakeId(db, 'trufelny');
-  createOrder(db, { cakeId: used, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00' }, ctx);
+  createOrder(db, { cakeId: used, weightG: 1000, dueDate: '2026-12-20' }, ctx);
   assert.throws(() => deleteCake(db, used), (e: DomainError) => e.code === 'cake_has_orders');
   saveRecipe(db, free, { summary: '', bakeMinPerUnit: 40, assemblyMinPerUnit: 0, steps: [], items: [] }, { manual: true });
   deleteCake(db, free);
@@ -42,8 +42,8 @@ test('delete_cake_rules', () => {
 
 test('recipe_edit_scope', () => {
   const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
-  const open = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00' }, ctx).id;
-  const closed = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00' }, ctx).id;
+  const open = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20' }, ctx).id;
+  const closed = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20' }, ctx).id;
   closeOrder(db, closed, { realWeightG: 1000, method: 'cash' }, 1, ctx);
   const beforeOpen = orderQuote(db, getOrder(db, open)!).costCents;
   const beforeClosed = orderQuote(db, getOrder(db, closed)!).costCents;

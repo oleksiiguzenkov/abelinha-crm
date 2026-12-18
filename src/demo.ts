@@ -44,8 +44,8 @@ export async function setupFakes(db: DB, dataDir: string, now: () => number): Pr
     saveRecipe(db, nap, { summary: 'Листкові коржі, заварний крем', bakeMinPerUnit: 45, assemblyMinPerUnit: 30, steps: ['Спекти коржі', 'Зварити крем', 'Зібрати'],
       items: [{ productId: butter, rawName: '', qty: 300 }, { productId: cream, rawName: '', qty: 300 }, { productId: eggs, rawName: '', qty: 5 }, { productId: flour, rawName: '', qty: 350 }] }, { manual: true }, now());
     const ctx = { now: now(), today };
-    createOrder(db, { cakeId: nap, weightG: 1500, dueDate: addDays(today, 2), dueTime: '15:00', clientName: 'Olena Koval' }, ctx);
-    createOrder(db, { cakeId: nap, weightG: 1200, dueDate: addDays(today, 3), dueTime: '11:00', clientName: 'Maria Santos' }, ctx);
+    createOrder(db, { cakeId: nap, weightG: 1500, dueDate: addDays(today, 2), clientName: 'Olena Koval' }, ctx);
+    createOrder(db, { cakeId: nap, weightG: 1200, dueDate: addDays(today, 3), clientName: 'Maria Santos' }, ctx);
   }
   const msg = (channel: string, chat: string, title: string, dir: 'in' | 'out', text: string, ago: number) =>
     ingest(db, channel, { chatExternalId: chat, chatTitle: title, externalId: `demo-${chat}-${ago}`, direction: dir, text, sentAt: now() - ago * 60_000 }, { now: now() });

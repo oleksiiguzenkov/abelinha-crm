@@ -30,7 +30,7 @@ function cardIntents(s: ReturnType<typeof shop>): Partial<Intent>[] {
     { action: 'order_close', orderNo: s.olenaOrder, weightKg: 1.25, method: 'cash' },
     { action: 'order_cancel', client: 'Міра', refund: 'none' },
     { action: 'order_delete', client: 'Міра' },
-    { action: 'order_edit', client: 'Міра', field: 'time', hour: 5 },
+    { action: 'order_edit', client: 'Міра', field: 'date', relDays: 3 },
     { action: 'order_extra', client: 'Міра', product: 'Масло', qty: 250, unit: 'g' },
     { action: 'proposal_confirm', client: 'Міра' },
     { action: 'proposal_reject', client: 'Міра' },
@@ -57,7 +57,7 @@ function cardIntents(s: ReturnType<typeof shop>): Partial<Intent>[] {
 async function richShop() {
   const w = await vweb();
   const s = shop(w.db);
-  proposal(w.db, s.chat, 'new', { cakeId: s.medovyk, cakeName: 'Медовик', weightKg: 2, dueDate: '2026-12-24', dueTime: '15:00' });
+  proposal(w.db, s.chat, 'new', { cakeId: s.medovyk, cakeName: 'Медовик', weightKg: 2, dueDate: '2026-12-24' });
   createProduct(w.db, { name: 'Ваніль', base_unit: 'g', pack_qty: 10, store: 'Lidl', price_cents: 199 }, NOW);
   return { w, s };
 }
@@ -134,13 +134,13 @@ test('voice_confirm_wrong_session', async () => {
 test('voice_stale_reshows_card', async () => {
   const w = await vweb(); const s = shop(w.db);
   const r = await w.turn('команда', prepay());
-  updateOrder(w.db, s.miraOrder, { dueTime: '17:00' }, mustOrder(w.db, s.miraOrder).version, ctx); // another device
+  updateOrder(w.db, s.miraOrder, { notes: 'з іншого пристрою' }, mustOrder(w.db, s.miraOrder).version, ctx); // another device
   const v1 = mustOrder(w.db, s.miraOrder).version;
   const x = await w.confirm(r.card!.token);
   assert.equal(x.status, 409);
   assert.match(x.say, /^Замовлення щойно змінили, ось нова версія\./);
   assert.ok(x.card && x.card.token !== r.card!.token, 'a new card with a new token');
-  assert.ok(x.card!.lines.some((l) => l.includes('17:00')), 'the new version is shown');
+  assert.ok(x.card!.lines.length > 0, 'the new version is shown'); assert.equal(mustOrder(w.db, s.miraOrder).notes, 'з іншого пристрою');
   assert.equal(mustOrder(w.db, s.miraOrder).prepaid_cents, 0); assert.equal(mustOrder(w.db, s.miraOrder).version, v1);
   assert.equal((await w.confirm(x.card!.token)).status, 200);
   assert.equal(mustOrder(w.db, s.miraOrder).prepaid_cents, 2000);
@@ -156,12 +156,11 @@ test('voice_asks_missing_then_card', async () => {
   r = await w.turn('півтора', { kind: 'answer', qty: 1.5 }, d);
   assert.equal(r.say, 'Для кого замовлення?');
   r = await w.turn('для Міри', { kind: 'answer', client: 'Міра' }, d);
-  assert.equal(r.say, 'На котру годину?');
-  r = await w.turn('на шосту', { kind: 'answer', hour: 6 }, d);
-  assert.ok(r.card); assert.equal(r.listen, false); assert.equal(r.dialog, d);
-  assert.deepEqual(r.card!.lines.slice(0, 3), ['Медовик · 1,5 кг', 'субота, 12 грудня · 18:00', 'Міра']);
+  // no «На котру годину?» any more (owner 2026-12-18): the card comes right after the client
+  assert.ok(r.card, r.say); assert.equal(r.listen, false); assert.equal(r.dialog, d);
+  assert.deepEqual(r.card!.lines.slice(0, 3), ['Медовик · 1,5 кг', 'субота, 12 грудня', 'Міра']);
   // the brain was told what she had just asked, never more
-  assert.deepEqual(w.brain.inputs.map((x) => x.c.asked), [null, 'date', 'weight', 'client', 'time']);
+  assert.deepEqual(w.brain.inputs.map((x) => x.c.asked), [null, 'date', 'weight', 'client']);
 });
 
 test('voice_dates_weekday_rules', async () => {
@@ -189,8 +188,9 @@ test('voice_time_six_is_18', async () => {
   assert.equal(t(1), '13:00'); assert.equal(t(12), '12:00'); assert.equal(t(6, null, 30), '18:30'); assert.equal(t(9, 'evening'), '21:00');
   assert.equal(t(24), null); assert.equal(t(5, null, 60), null);
   const w = await vweb(); shop(w.db);
+  // a time said in a new order is ignored: the card carries the date alone (2026-12-18)
   const r = await w.turn('на шосту', { action: 'order_create', cake: 'Медовик', weightKg: 1, relDays: 2, hour: 6, client: 'Міра' });
-  assert.match(r.card!.lines[1], / · 18:00$/);
+  assert.equal(r.card!.lines[1], 'неділя, 13 грудня'); assert.doesNotMatch(r.say, /18:00| о /);
 });
 
 test('voice_two_orders_asks_which', async () => {
@@ -212,7 +212,7 @@ test('voice_two_orders_asks_which', async () => {
 test('voice_same_name_two_clients', async () => {
   const w = await vweb(); const s = shop(w.db);
   const other = createClient(w.db, 'Міра', '', NOW);
-  createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-22', dueTime: '10:00', clientId: other }, ctx);
+  createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-22', clientId: other }, ctx);
   const r = await w.turn('команда', prepay());
   assert.equal(r.card, undefined);
   assert.equal(r.choices!.length, 2);

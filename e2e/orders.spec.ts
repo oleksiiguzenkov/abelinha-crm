@@ -6,7 +6,7 @@ test('manual order end to end', async ({ page }) => {
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
   await page.getByLabel('Вага, кг').fill('1,5');
   await page.getByLabel('Дата видачі').fill(isoIn(4));
-  await page.getByLabel('Час').fill('15:00');
+  await expect(page.getByLabel('Час', { exact: true })).toHaveCount(0); // orders have a date only (2026-12-18)
   await page.getByLabel('Клієнт').fill('Sofia Almeida');
   await page.getByLabel('Упаковка, €').fill('4');
   await expect(page.locator('.quote')).toContainText('Що купити');

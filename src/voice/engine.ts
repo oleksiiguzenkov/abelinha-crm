@@ -67,7 +67,7 @@ export function stripName(u: string): string { const t = u.replace(NAME, ''); re
 const STOP_SAY = 'Не виходить зрозуміти — зупиняюсь. Я можу, наприклад, записати нове замовлення, відмітити передоплату, розповісти, що сьогодні видаємо, або скільки оплат прийшло.';
 const HINT: Record<string, string> = {
   amount: 'Скажіть лише суму, наприклад «двадцять євро».', weight: 'Скажіть лише вагу, наприклад «півтора кілограма».', qty: 'Скажіть лише кількість, наприклад «дванадцять».',
-  date: 'Скажіть день, наприклад «у суботу» або «двадцятого грудня».', time: 'Скажіть час, наприклад «о третій».', client: 'Скажіть імʼя клієнта, наприклад «Міра».', client2: 'Скажіть імʼя клієнта, наприклад «Міра».',
+  date: 'Скажіть день, наприклад «у суботу» або «двадцятого грудня».', client: 'Скажіть імʼя клієнта, наприклад «Міра».', client2: 'Скажіть імʼя клієнта, наприклад «Міра».',
 };
 const ORDER_PICK = (action: ActionName) => action === 'q_order' || (action.startsWith('order_') && action !== 'order_create');
 
@@ -108,7 +108,7 @@ async function next(v: VoiceDeps, a: Act, dlg: Dialogue, d: Draft): Promise<Out>
 function candidates(a: Act, d: Draft, slot: string): { key: string; list: Choice[] } | null {
   if (slot === 'choice') return d.choices;
   if (slot === 'client' && ORDER_PICK(d.action)) {
-    const open = a.db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') ORDER BY abs(julianday(due_date) - julianday(?)), due_time, id LIMIT 6").all(a.today) as Order[];
+    const open = a.db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') ORDER BY abs(julianday(due_date) - julianday(?)), id LIMIT 6").all(a.today) as Order[];
     return open.length ? { key: 'order', list: open.map((o) => orderChoice(a.db, o)) } : null;
   }
   if (slot === 'client' || slot === 'client2') {

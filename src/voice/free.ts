@@ -73,7 +73,7 @@ function clientsOf(db: DB, said: string | null): { ids: number[] | null; note: s
 function ordersAnswer(a: Act, q: QuerySpec, from: string | null, to: string | null): Step {
   const cl = clientsOf(a.db, q.client);
   if (cl.unknown) return tell(`${nameCase(cl.name, 'gen')} немає серед клієнтів.`);
-  const all = a.db.prepare('SELECT * FROM orders ORDER BY due_date, due_time, id').all() as Order[];
+  const all = a.db.prepare('SELECT * FROM orders ORDER BY due_date, id').all() as Order[];
   const owesOnly = q.owes || q.measure === 'sum_owes';
   const rows = all.filter((o) => {
     if (q.status === 'any' ? o.status === 'cancelled' : q.status === 'open' ? !OPEN.includes(o.status) : o.status !== q.status as Status) return false;

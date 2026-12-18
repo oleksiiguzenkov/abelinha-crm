@@ -64,7 +64,7 @@ test('new order by voice', async ({ page }) => {
   await expect(panel(page).getByText(/немає серед клієнтів\. Створити нову клієнтку/)).toBeVisible();
   const card = panel(page).getByRole('group', { name: 'Нове замовлення' });
   await expect(card).toContainText('Медовик · 1,5 кг');
-  await expect(card).toContainText('· 18:00');
+  await expect(card).not.toContainText('18:00'); // a time said is ignored (2026-12-18)
   await expect(card).toContainText('Новий клієнт: Міра Е2Е');
   await card.getByRole('button', { name: 'Підтвердити' }).click();
   await expect(panel(page).getByText('Замовлення створено.')).toBeVisible();

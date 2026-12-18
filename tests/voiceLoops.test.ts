@@ -195,7 +195,7 @@ test('who has not paid: all open balances', async () => {
 test('prepayment changed later counts per day', async () => {
   const w = await vweb(); const s = shop(w.db);
   const day1 = zonedToUtcAt('2026-12-01', '10:00'); const day2 = zonedToUtcAt('2026-12-11', '10:00');
-  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-24', dueTime: '15:00', clientId: s.mira }, { now: day1, today: '2026-12-01' }).id;
+  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-24', clientId: s.mira }, { now: day1, today: '2026-12-01' }).id;
   markPrepaid(w.db, id, 1000, mustOrder(w.db, id).version, { now: day1, today: '2026-12-01' });
   markPrepaid(w.db, id, 3000, mustOrder(w.db, id).version, { now: day2, today: '2026-12-11' });
   const on1 = await w.turn('скільки передоплат першого грудня', { kind: 'question', action: 'q_paid', date: '2026-12-01' });
@@ -207,7 +207,7 @@ test('prepayment changed later counts per day', async () => {
   const free = await w.turn('скільки грошей прийшло першого грудня', { kind: 'free' });
   assert.equal(norm(free.say).replace(/^.*?(\d[\d ]*,\d{2} €).*$/, '$1'), '10,00 €');
   // an old order (events without before/after, as written before this change) still counts by the text
-  const old = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-24', dueTime: '15:00', clientName: 'Стара' }, { now: day1, today: '2026-12-01' }).id;
+  const old = createOrder(w.db, { cakeId: cakeId(w.db, 'medovyk-chay'), weightG: 1500, dueDate: '2026-12-24', clientName: 'Стара' }, { now: day1, today: '2026-12-01' }).id;
   markPrepaid(w.db, old, 1500, mustOrder(w.db, old).version, { now: day1, today: '2026-12-01' });
   w.db.prepare("UPDATE order_events SET before_json = NULL, after_json = NULL WHERE order_id = ? AND kind = 'prepaid'").run(old);
   const on1b = await w.turn('скільки передоплат першого грудня', { kind: 'question', action: 'q_paid', date: '2026-12-01' });

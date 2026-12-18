@@ -11,7 +11,7 @@ import { freshDb, cakeId, NOW, TODAY, withNapoleonRecipe } from './helpers.ts';
 import { MIGRATIONS } from '../src/db/migrations.ts';
 
 const ctx = { now: NOW, today: TODAY };
-const base = (db: any, extra: object = {}) => ({ cakeId: cakeId(db, 'kyivskiy'), weightG: 1500, dueDate: '2026-12-19', dueTime: '15:00', ...extra });
+const base = (db: any, extra: object = {}) => ({ cakeId: cakeId(db, 'kyivskiy'), weightG: 1500, dueDate: '2026-12-19', ...extra });
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
 
 test('decor_any_price_by_default', () => {
@@ -42,8 +42,8 @@ test('packaging_options_and_manual', () => {
 
 test('closed_order_snapshot_frozen', () => {
   const db = freshDb(); const { cake, butter } = withNapoleonRecipe(db);
-  const open = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
-  const closed = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
+  const open = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19' }, ctx).id;
+  const closed = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19' }, ctx).id;
   closeOrder(db, closed, { realWeightG: 2100, method: 'mbway' }, 1, ctx);
   const c0 = orderQuote(db, getOrder(db, closed)!).costCents; const o0 = orderQuote(db, getOrder(db, open)!).costCents;
   updateProduct(db, butter, { price_cents: 399 }, TODAY, NOW);
@@ -121,7 +121,7 @@ test('stale_version_conflict', () => {
 
 test('close_recalculates', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const id = createOrder(db, { cakeId: cake, weightG: 2000, packagingLabel: 'Коробка', packagingCents: 400, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, packagingLabel: 'Коробка', packagingCents: 400, dueDate: '2026-12-19' }, ctx).id;
   markPrepaid(db, id, 4720, 1, ctx);
   assert.throws(() => closeOrder(db, id, { realWeightG: 2100, method: 'bitcoin' }, 2, ctx), code('method'));
   const o = closeOrder(db, id, { realWeightG: 2100, method: 'mbway' }, 2, ctx);
@@ -168,7 +168,7 @@ test('edit_keeps_old_small_weight', () => {
 
 test('closed_order_keeps_snapshot', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19' }, ctx).id;
   closeOrder(db, id, { realWeightG: 2000, method: 'cash' }, 1, ctx);
   const snap = JSON.parse(getOrder(db, id)!.snapshot!).quote;
   snap.costCents += 35; // a closed order keeps its stored snapshot
@@ -179,12 +179,12 @@ test('closed_order_keeps_snapshot', () => {
 
 test('edit_quote_uses_stored_order', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19', dueTime: '15:00' }, ctx).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-19' }, ctx).id;
   db.prepare('UPDATE orders SET unit_price_cents = 3000 WHERE id = ?').run(id); // catalogue price is 35 €/kg
   const o = getOrder(db, id)!;
   const q = previewEditQuote(db, o, { cakeId: cake, weightG: 1000 });
   assert.equal(q.baseCents, 3000);
-  assert.equal(previewQuote(db, { cakeId: cake, weightG: 1000, dueDate: '', dueTime: '' }).baseCents, 3500);
+  assert.equal(previewQuote(db, { cakeId: cake, weightG: 1000, dueDate: '' }).baseCents, 3500);
 });
 
 test('recipient_notes_reference', () => {
@@ -202,7 +202,7 @@ test('recipient_notes_reference', () => {
 test('update_refuses_past_date_when_changed', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const ctx0 = { now: NOW, today: '2026-12-01' };
-  const id = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-05', dueTime: '15:00' }, ctx0).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-05' }, ctx0).id;
   const ctx = { now: NOW, today: TODAY }; // 2026-12-11: the order's date is now in the past
   const o1 = updateOrder(db, id, { weightG: 1600 }, 1, ctx);
   assert.equal(o1.weight_g, 1600, 'an unchanged old date stays allowed');

@@ -2,7 +2,7 @@
 // the catalogue, the agreed price only from the owner's own words; and which open card each entry belongs to. No DB here.
 import type { AgreementT, ChatLine } from '../ai/client.ts';
 import type { Cake } from './catalog.ts';
-import { isValidDate, isValidTime } from '../lib/time.ts';
+import { isValidDate } from '../lib/time.ts';
 
 export const MAX_ENTRIES = 10;
 /** An OUT message with this many prices per kg or piece is a price list, not an agreement. */
@@ -96,7 +96,7 @@ export function checkEntries(raw: AgreementT[], cakes: Cake[], lines: ChatLine[]
       const e: StoredAgreement = {
         ...a, cakeId: cake?.id ?? null, cakeName: cake?.name ?? line(a.cakeName, 120),
         weightKg: cake?.unit === 'piece' ? null : positive(a.weightKg), qty: cake?.unit === 'kg' ? null : positive(a.qty),
-        dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : null, dueTime: a.dueTime && isValidTime(a.dueTime) ? a.dueTime : null,
+        dueDate: a.dueDate && isValidDate(a.dueDate) ? a.dueDate : null,
         wishes: line(a.wishes, 500), copy: a.copy && a.copy > 1 ? a.copy : 1,
         recipient: line(a.recipient, 120), agreedPriceEur: shown ? cents / 100 : null, priceCheck: shown,
       };
@@ -118,10 +118,10 @@ const sameDate = (a: AgreementT, b: AgreementT) => eq(a.dueDate, b.dueDate);
 const sameAmount = (a: AgreementT, b: AgreementT) => eq(a.weightKg, b.weightKg) && eq(a.qty, b.qty);
 const copyOf = (a: AgreementT) => a.copy ?? 1;
 
-/** The model said the very same thing twice. Any difference (an inscription, who collects, the hour, another sentence of the client) makes it another cake: an extra card
+/** The model said the very same thing twice. Any difference (an inscription, who collects, another sentence of the client) makes it another cake: an extra card
  *  can be dismissed, a missing one cannot be seen. */
 function duplicate(a: AgreementT, b: AgreementT): boolean {
-  const key = (x: AgreementT) => JSON.stringify([x.kind, x.orderId ?? null, x.cakeId ?? norm(x.cakeName), x.dueDate, x.dueTime, x.weightKg, x.qty, copyOf(x),
+  const key = (x: AgreementT) => JSON.stringify([x.kind, x.orderId ?? null, x.cakeId ?? norm(x.cakeName), x.dueDate, x.weightKg, x.qty, copyOf(x),
     norm(x.wishes ?? ''), norm(x.recipient), norm(x.decorLabel), x.decorEur, norm(x.packagingLabel), x.packagingEur, norm(x.quote)]);
   return key(a) === key(b);
 }
@@ -139,9 +139,9 @@ const alike = (a: string | undefined, b: string | undefined) => {
   const [x, y] = [names(` ${a}`.replace(/^ \p{Lu}/u, (c) => c.toLowerCase())), names(` ${b}`.replace(/^ \p{Lu}/u, (c) => c.toLowerCase()))];
   return wordsAlike(a, b) > 0.5 && !(x.size && y.size && ![...x].some((w) => y.has(w)));
 };
-export type Details = Pick<AgreementT, 'wishes' | 'recipient' | 'decorLabel' | 'packagingLabel' | 'dueTime'>;
-/** Both say something about the wish, the recipient, the hour, decor or packaging, and it is not the same thing. */
-export const conflicts = (a: Details, b: Details): boolean => !(alike(a.wishes, b.wishes) && alike(a.recipient, b.recipient) && alike(a.decorLabel, b.decorLabel) && alike(a.packagingLabel, b.packagingLabel) && eq(a.dueTime, b.dueTime));
+export type Details = Pick<AgreementT, 'wishes' | 'recipient' | 'decorLabel' | 'packagingLabel'>;
+/** Both say something about the wish, the recipient, decor or packaging, and it is not the same thing. */
+export const conflicts = (a: Details, b: Details): boolean => !(alike(a.wishes, b.wishes) && alike(a.recipient, b.recipient) && alike(a.decorLabel, b.decorLabel) && alike(a.packagingLabel, b.packagingLabel));
 /** May the second entry of one reading go into the card the first one has just filled? */
 export const compatible = (a: AgreementT, b: AgreementT): boolean => sameDate(a, b) && sameAmount(a, b) && !conflicts(a, b);
 
@@ -165,7 +165,7 @@ function fit(e: AgreementT, c: Card, from: Source, only: boolean): number | null
   return (e.dueDate === a.dueDate ? 100 : sameDate(e, a) ? 50 : 0)
     + both(e.weightKg ?? e.qty, a.weightKg ?? a.qty, sameAmount(e, a), 40) + both(e.recipient, a.recipient, alike(e.recipient, a.recipient), 40)
     + (e.wishes && a.wishes ? wordsAlike(e.wishes, a.wishes) * 40 : !e.wishes && !a.wishes ? 20 : 0)
-    + both(e.dueTime, a.dueTime, e.dueTime === a.dueTime, 20) + both(e.decorLabel, a.decorLabel, alike(e.decorLabel, a.decorLabel), 10) + both(e.packagingLabel, a.packagingLabel, alike(e.packagingLabel, a.packagingLabel), 10) + (copyOf(e) === copyOf(a) ? 5 : 0);
+    + both(e.decorLabel, a.decorLabel, alike(e.decorLabel, a.decorLabel), 10) + both(e.packagingLabel, a.packagingLabel, alike(e.packagingLabel, a.packagingLabel), 10) + (copyOf(e) === copyOf(a) ? 5 : 0);
 }
 
 /** Which open card each entry updates: every card at most once, the closest pair first. */
@@ -181,13 +181,13 @@ export function aboutSameCake(e: AgreementT, card: AgreementT): boolean { return
 export function gluedWith(e: AgreementT, card: AgreementT): boolean { return !card.cakeId && !!norm(e.cakeName) && norm(card.cakeName) !== norm(e.cakeName) && norm(card.cakeName).includes(norm(e.cakeName)); }
 /** An entry with nothing in it: no cake, no amount, no day, no words of the client. */
 export function saysNothing(e: AgreementT): boolean {
-  return !e.cakeId && !e.cakeName && !e.weightKg && !e.qty && !e.dueDate && !e.dueTime && !e.wishes && !e.recipient && !e.decorLabel && !e.packagingLabel && !e.agreedPriceEur && !norm(e.quote);
+  return !e.cakeId && !e.cakeName && !e.weightKg && !e.qty && !e.dueDate && !e.wishes && !e.recipient && !e.decorLabel && !e.packagingLabel && !e.agreedPriceEur && !norm(e.quote);
 }
 
 /** A newer reading of the same card. When the model did not see all of the card's messages, what it left out is kept. */
 export function mergeEntry(old: StoredAgreement, e: StoredAgreement, o: { whole: boolean; waiting: boolean }): StoredAgreement {
   // the number a card got when it was made stays with it, however the model counts this time
-  const known = { dueDate: e.dueDate ?? old.dueDate, dueTime: e.dueTime ?? old.dueTime, copy: old.copy ?? 1 };
+  const known = { dueDate: e.dueDate ?? old.dueDate, copy: old.copy ?? 1 };
   // an agreed price once found is never lost: not for a doubtful one, and when the AI saw everything and names none, she is asked to check it
   const keepPrice = !!old.agreedPriceEur && (!e.agreedPriceEur || (!!e.priceCheck && !old.priceCheck));
   const price = { agreedPriceEur: (keepPrice ? old : e).agreedPriceEur ?? null, priceCheck: keepPrice ? !!old.priceCheck || (o.whole && !e.agreedPriceEur) : !!e.priceCheck };

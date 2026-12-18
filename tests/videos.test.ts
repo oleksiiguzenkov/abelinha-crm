@@ -219,7 +219,7 @@ test('operator_guide_names_youtube', () => {
 test('video_on_order_and_bake_pages', async () => {
   const w = await web(); const { cake, butter } = withNapoleonRecipe(w.db);
   const ctx = { now: NOW, today: TODAY };
-  const order = (clientName: string) => createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '15:00', clientName }, ctx).id;
+  const order = (clientName: string) => createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', clientName }, ctx).id;
   const save = (videos: Video[]) => saveRecipe(w.db, cake, { summary: '', steps: [], items: [{ productId: butter, rawName: '', qty: 300 }], videos }, { manual: true }, NOW);
   const a = order('Ana'); const b = order('Rita');
   const shown = async (url: string) => { const r = await w.get(url); assert.equal(r.status, 200); return { body: r.body, ids: [...r.body.matchAll(/<iframe[^>]*\/embed\/([\w-]{11})\?/g)].map((m) => m[1]) }; };

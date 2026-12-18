@@ -18,7 +18,7 @@ const unitWrap = (unit: 'kg' | 'piece', hide: boolean) => `data-unit-field="${un
 
 export interface FormVals {
   cakeId: string; weight: string; qty: string; packaging: string; decor: string;
-  dueDate: string; dueTime: string; clientName: string; clientId: string; chatId: string; notes: string;
+  dueDate: string; clientName: string; clientId: string; chatId: string; notes: string;
   /** the price agreed in the chat and the cake it was agreed for (AI confirm form only) */
   unitPrice?: string; unitPriceFor?: string;
   /** products outside the recipe: the rows as JSON (productRows.ts); missing = the form had no such block */
@@ -37,7 +37,7 @@ export function valsFromInput(i: Partial<OrderInput> & { cakeName?: string }, cl
     cakeId: i.cakeId ? String(i.cakeId) : '', weight: i.weightG ? num(i.weightG / 1000, 3).replace(/,?0+$/, '') : '', qty: i.qty ? String(i.qty) : '',
     packaging: i.packagingCents ? num(i.packagingCents / 100) : '',
     decor: i.decorCents ? num(i.decorCents / 100) : '',
-    dueDate: i.dueDate ?? '', dueTime: i.dueTime ?? '12:00', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
+    dueDate: i.dueDate ?? '', clientName, clientId: i.clientId ? String(i.clientId) : '', chatId: i.chatId ? String(i.chatId) : '',
     notes: withDecorNote(i.notes ?? '', i.decorLabel),
     extras: JSON.stringify((i.extras ?? []).map((x) => ({ product: String(x.productId), qty: num(x.qty, 3) }))),
     ...(i.unitPriceCents ? { unitPrice: num(i.unitPriceCents / 100), unitPriceFor: i.cakeId ? String(i.cakeId) : '' } : {}),
@@ -48,7 +48,7 @@ export function valsFromOrder(db: DB, o: Order): FormVals {
   const client = o.client_id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(o.client_id) as { name: string } | undefined)?.name ?? '' : '';
   return valsFromInput({
     cakeId: o.cake_id ?? 0, weightG: o.weight_g, qty: o.qty, packagingLabel: o.packaging_label, packagingCents: o.packaging_cents, decorLabel: o.decor_label,
-    decorCents: o.decor_cents, dueDate: o.due_date, dueTime: o.due_time, clientId: o.client_id, chatId: o.chat_id, recipient: o.recipient, notes: o.notes,
+    decorCents: o.decor_cents, dueDate: o.due_date, clientId: o.client_id, chatId: o.chat_id, recipient: o.recipient, notes: o.notes,
     extras: orderExtras(db, o.id).filter((x) => x.productId !== null).map((x) => ({ productId: x.productId!, qty: x.qty })),
   }, client);
 }
@@ -69,7 +69,8 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
     cakeId: Number(b.cakeId) || 0, weightG: weight, qty: b.qty?.trim() ? Number(b.qty) : null,
     packagingLabel: packCents ? PACKAGING_LABEL : '', packagingCents: packCents, packagingCostCents: Number.isNaN(packCents) ? null : packCents,
     decorLabel: '', decorCents: decor,
-    dueDate: b.dueDate ?? '', dueTime: b.dueTime ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
+    // a posted `dueTime` (an old page, an old client) is ignored: orders have a date only (owner 2026-12-18)
+    dueDate: b.dueDate ?? '', clientId: b.clientId ? Number(b.clientId) : null, clientName: b.clientName ?? '',
     chatId: b.chatId ? Number(b.chatId) : null, notes: b.notes ?? '',
     // a row left quite empty is no row; one half filled is refused by the domain with a message
     ...(b.extras ? { extras: extraRows(b.extras).filter((r) => r.product || r.qty.trim()).map((r) => ({ productId: Number(r.product) || 0, qty: Math.round((parseQty(r.qty) ?? NaN) * 1000) / 1000 })) } : {}),
@@ -77,7 +78,7 @@ export function inputFromBody(b: Record<string, string>): OrderInput {
 }
 
 export function valsFromBody(b: Record<string, string>): FormVals {
-  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'dueTime', 'clientName', 'clientId', 'chatId', 'notes', 'unitPrice', 'unitPriceFor', 'extras'] as const;
+  const k = ['cakeId', 'weight', 'qty', 'packaging', 'decor', 'dueDate', 'clientName', 'clientId', 'chatId', 'notes', 'unitPrice', 'unitPriceFor', 'extras'] as const;
   return Object.fromEntries(k.map((x) => [x, b[x] ?? ''])) as unknown as FormVals;
 }
 
@@ -93,8 +94,6 @@ export interface OrderFieldOpts {
   lockCake?: boolean;
   /** the chat has another price than the catalogue: its field and the sentence that says so */
   agreedPrice?: { hint: string; unit: 'kg' | 'piece'; /** not clear that it was agreed: «check the price» */ doubt?: boolean };
-  /** shown under the time when the chat has none */
-  timeHint?: string;
   /** an order inside a merged cake takes no products of its own */
   noExtras?: boolean;
 }
@@ -110,8 +109,7 @@ ${opts.agreedPrice ? html`${field({ name: 'unitPrice', label: `${opts.agreedPric
 <div class="grid2">
 ${stepperField({ name: 'weight', label: 'Вага, кг', value: v.weight, inputmode: 'decimal', errors, hint: 'Від 0,2 кг. Напр. 1,5', step: 0.5, unit: 'кг', wrap: unitWrap('kg', piece) })}
 ${field({ name: 'qty', label: 'Кількість, шт', value: v.qty, inputmode: 'numeric', errors, wrap: unitWrap('piece', !piece) })}
-${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors })}
-${field({ name: 'dueTime', label: 'Час', type: 'time', value: v.dueTime, errors, hint: opts.timeHint })}
+${field({ name: 'dueDate', label: 'Дата видачі', type: 'date', value: v.dueDate, errors, cls: 'wide-m' })}
 ${field({ name: 'clientName', label: 'Клієнт', value: v.clientName, errors, attrs: 'list="clients-list"', autocomplete: 'off', cls: 'wide-m' })}
 </div>
 <datalist id="clients-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
@@ -187,7 +185,7 @@ export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith
   const bits = [orderAmount(o), client ?? noClientLabel(o)].filter(Boolean).join(' · ');
   return html`<a class="ocard row${o.status === 'issued' || o.status === 'closed' ? ' gone' : ''}" href="/orders/${o.id}">${cakeThumb(o.cake_photo, o.cake_name)}
 <span class="grow"><strong>${o.cake_name}</strong>${extrasNote(db, o)}${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
-<span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)}, ` : ''}${o.due_time} · ${bits}</span>
+<span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)} · ` : ''}${bits}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}${o.message_flag ? chip('Нове в чаті', 'warn') : ''}${opts.mergeWith ? html`<span class="chip ok" data-merge-with="${opts.mergeWith}">можна обʼєднати</span>` : ''}</span></span>${raw('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg>')}</a>`;
 }
 

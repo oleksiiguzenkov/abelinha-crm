@@ -104,7 +104,7 @@ function ordersBy(a: Act, d: Draft, why: (o: Order) => string | null): Order[] |
   if (d.action === 'order_edit') return null;
   const day = saidDay(d, a.today); const cake = d.slots.cake?.trim().toLocaleLowerCase('uk') || null;
   if (!day && !cake) return null;
-  const all = a.db.prepare("SELECT * FROM orders WHERE status != 'cancelled' ORDER BY due_date, due_time, id").all() as Order[];
+  const all = a.db.prepare("SELECT * FROM orders WHERE status != 'cancelled' ORDER BY due_date, id").all() as Order[];
   return all.filter((o) => !why(o)
     && (!day || o.due_date === day || (o.closed_at !== null && localDate(o.closed_at) === day))
     && (!cake || o.cake_name.toLocaleLowerCase('uk').includes(cake) || cake.includes(o.cake_name.toLocaleLowerCase('uk'))));

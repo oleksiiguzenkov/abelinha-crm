@@ -13,7 +13,7 @@ import { DomainError } from '../src/domain/catalog.ts';
 
 const ctx = { now: NOW, today: TODAY };
 const code = (c: string) => (e: unknown) => e instanceof DomainError && e.code === c;
-const mk = (db: DB, cake: number, g: number, who = 'Ana') => createOrder(db, { cakeId: cake, weightG: g, dueDate: '2026-12-19', dueTime: '15:00', clientName: who }, ctx).id;
+const mk = (db: DB, cake: number, g: number, who = 'Ana') => createOrder(db, { cakeId: cake, weightG: g, dueDate: '2026-12-19', clientName: who }, ctx).id;
 const ver = (db: DB, id: number) => getOrder(db, id)!.version;
 
 test('close_extra_cost_only', () => {

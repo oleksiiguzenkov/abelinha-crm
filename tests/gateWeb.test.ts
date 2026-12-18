@@ -67,8 +67,8 @@ test('manual_link_unlink_web', async () => {
   const w = await web();
   const chatId = talk(w.db, 'whatsapp', AGREE);
   const other = talk(w.db, 'telegram', [['in', 'Olá bolo']], { chat: 'o' });
-  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, { now: NOW, today: TODAY }).id;
-  const foreign = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId: other }, { now: NOW, today: TODAY }).id;
+  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, { now: NOW, today: TODAY }).id;
+  const foreign = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId: other }, { now: NOW, today: TODAY }).id;
   const [m1] = w.db.prepare('SELECT id FROM messages WHERE chat_id = ? ORDER BY id').all(chatId) as { id: number }[];
   const page = await w.get(`/chats/${chatId}`);
   assert.match(page.body, new RegExp(`action="/chats/${chatId}/messages/${m1.id}/unlink"`));
@@ -124,7 +124,7 @@ test('recheck_forces_openai', async () => {
 test('paid_confirm_web', async () => {
   const w = await web();
   const chatId = talk(w.db, 'whatsapp', AGREE);
-  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, { now: NOW, today: TODAY }).id;
+  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, { now: NOW, today: TODAY }).id;
   talk(w.db, 'whatsapp', [['in', 'Paguei agora por MB Way']]);
   const pid = (await runChat(w.db, w.ai, chatId, { now: NOW }))!;
   assert.match((await w.get(`/chats/${chatId}`)).body, new RegExp(`action="/proposals/${pid}/paid"[\\s\\S]*Підтвердити оплату`));
@@ -138,7 +138,7 @@ test('paid_confirm_web', async () => {
 test('order_page_conversation', async () => {
   const w = await web();
   const chatId = talk(w.db, 'whatsapp', [...AGREE, ['in', '<b>sem glúten</b>, por favor']]);
-  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', dueTime: '15:00', chatId }, { now: NOW, today: TODAY }).id;
+  const id = createOrder(w.db, { cakeId: cakeId(w.db, 'fraisier'), weightG: 2000, dueDate: '2026-12-20', chatId }, { now: NOW, today: TODAY }).id;
   w.db.prepare("UPDATE messages SET translation_uk = 'Без глютену, будь ласка' WHERE chat_id = ? AND text LIKE '%glúten%'").run(chatId);
   talk(w.db, 'whatsapp', [['in', 'Mensagem depois do pedido']]);
   const page = await w.get(`/orders/${id}`);

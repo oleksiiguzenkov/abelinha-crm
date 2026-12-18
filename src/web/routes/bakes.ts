@@ -38,7 +38,7 @@ export function registerBakes(app: FastifyInstance, ctx: Ctx) {
         const p = mergePreview(db, picked);
         preview = html`<div class="card pad stack" aria-live="polite"><h2 class="serif">Один торт: ${p.cakeName}</h2>
 ${p.warnings.map((w) => banner('warn', w))}
-<div class="lines">${moneyLine('Загальна вага', null, { sub: kg(p.weightG) })}${moneyLine('Видача', null, { sub: `${ukDayLong(p.dueDate)}, ${p.dueTime}` })}${moneyLine('Собівартість одного торта', p.costCents, { total: true })}</div>
+<div class="lines">${moneyLine('Загальна вага', null, { sub: kg(p.weightG) })}${moneyLine('Видача', null, { sub: ukDayLong(p.dueDate) })}${moneyLine('Собівартість одного торта', p.costCents, { total: true })}</div>
 ${button('Обʼєднати', { kind: 'primary', name: 'op', value: 'confirm', block: true })}</div>`;
       } catch (e) { errors = fieldErrors(e, 'orders').errors; status = 409; }
     }
@@ -48,7 +48,7 @@ ${cands.length ? html`<form method="post" action="/bakes/merge" class="cols"><di
 <input type="hidden" name="cake" value="${cakeId ?? ''}">
 ${section('1 · Торт', html`<div class="hstack wrap" role="group" aria-label="Торт">${[...byCake.entries()].map(([id, l]) => html`<a class="chip ${id === cakeId ? 'on' : ''}" href="/bakes/merge?cake=${id}" ${id === cakeId ? raw('aria-current="true"') : ''}>${l[0].cake_name} · ${l.length}</a>`)}</div>`)}
 ${section(`2 · Замовлення на ${cakeName}`, list.length < 2 ? html`<p class="small muted">На цей торт лише одне активне замовлення — обʼєднувати нічого.</p>` : html`<div class="list">${list.map((o) => html`<label class="row pick"><input type="checkbox" name="ids" value="${o.id}" ${picked.includes(o.id) ? raw('checked') : ''}>
-${cakeThumb(o.cake_photo, o.cake_name)}<span class="grow"><strong>${clientName(o.client_id) || noClientLabel(o)}</strong><span class="sub">${kg(o.weight_g ?? 0)} · ${ukDayShort(o.due_date)} ${o.due_time}</span></span>${o.channel ? channelTag(o.channel) : ''}</label>`)}</div>`)}
+${cakeThumb(o.cake_photo, o.cake_name)}<span class="grow"><strong>${clientName(o.client_id) || noClientLabel(o)}</strong><span class="sub">${kg(o.weight_g ?? 0)} · ${ukDayShort(o.due_date)}</span></span>${o.channel ? channelTag(o.channel) : ''}</label>`)}</div>`)}
 ${hint && !hintApplied && list.length >= 2 ? html`<div class="card pad stack ai"><span class="label">Підказка ШІ · необовʼязково</span><p class="small">${hint.orderIds.length} замовлення на ${hint.cakeName} на близькі дати (${ukDayShort(hint.from)}–${ukDayShort(hint.to)}).</p>
 ${button(`Обрати ці ${hint.orderIds.length}`, { href: `/bakes/merge?cake=${cakeId}&${hint.orderIds.map((i) => `ids=${i}`).join('&')}`, sm: true })}</div>` : ''}
 ${list.length >= 2 ? html`<p class="small muted">Один торт на суму ваг. Кожне замовлення зберігає свою ціну, оплату й упаковку.</p>
@@ -98,7 +98,7 @@ ${field({ name: 'extraCost', label: 'Непередбачені витрати, 
 ${errorSummary(errors)}
 <div class="cols"><div class="stack">
 <div class="card pad stack"><div class="hstack">${cakeThumb(cake?.photo_url, b.cake_name, 'lg')}<div class="stack"><strong>${kg(b.real_weight_g ?? b.weight_g ?? 0)}${b.real_weight_g ? ' (зважено)' : ''}</strong>
-<span>${ukDayLong(b.due_date)}, ${b.due_time}${b.due_time_end ? `–${b.due_time_end}` : ''}</span></div></div>
+<span>${ukDayLong(b.due_date)}</span></div></div>
 <div class="lines">${moneyLine('Виручка (сума замовлень)', sum.revenueCents)}${sum.extraCents > 0 ? moneyLine('Непередбачені витрати', sum.extraCents, { sub: 'у собівартості' }) : ''}${moneyLine('Собівартість торта', sum.costCents, { sub: 'ділиться між замовленнями за вагою' })}${moneyLine('Прибуток', sum.profitCents, { total: true })}${moneyLine('Отримано', sum.paidCents)}</div></div>
 ${b.status !== 'cancelled' ? ingredientsBlock(bakeIngredients(db, id)) : ''}
 ${section(`Клієнти (${live.length})`, html`<div class="list">${sum.lines.map(lineRow)}</div>`)}

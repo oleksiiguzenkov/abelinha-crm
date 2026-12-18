@@ -52,7 +52,7 @@ export async function draftReply(db: DB, ai: AiClient, chatId: number, o: { lang
   const r = await ai.reply({
     shop: shopFacts(db, o.now ?? Date.now()),
     lines: chatLines(db, chatId), lang: choice, tone: o.tone ?? 'normal', variant: o.variant ?? 1, clientName: chat.title,
-    orderSummary: order ? `${order.cake_name} ${order.unit === 'kg' ? kg(order.weight_g) : order.qty + ' шт'}, ${order.due_date} ${order.due_time}` : null,
+    orderSummary: order ? `${order.cake_name} ${order.unit === 'kg' ? kg(order.weight_g) : order.qty + ' шт'}, ${order.due_date}` : null,
     intent: o.intent?.slice(0, 1000),
   });
   const lang = choice !== 'auto' ? choice : /^[a-z]{2}$/.test(r.lang) ? r.lang : latestClientLang(db, chatId) ?? 'pt';

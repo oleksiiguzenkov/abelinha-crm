@@ -10,9 +10,10 @@ test('date and time are Ukrainian in an American browser; picked with a mouse or
   for (const [w, h] of [[390, 844], [1280, 860]] as const) {
     await page.setViewportSize({ width: w, height: h });
     await page.goto('/orders/new');
-    const date = page.getByLabel('Дата видачі'); const time = page.getByLabel('Час', { exact: true });
+    // orders have a date only (owner 2026-12-18): the clock picker lives on in Налаштування's reminder times
+    const date = page.getByLabel('Дата видачі'); const time = page.getByLabel('Ранкові нагадування о');
+    await expect(page.getByLabel('Час', { exact: true })).toHaveCount(0);
     await expect(date).toHaveAttribute('placeholder', 'дд.мм.рррр');
-    await expect(time).toHaveValue('12:00');
     await expect(page.locator('input[type=date]:visible, input[type=time]:visible')).toHaveCount(0);
     await date.click();
     const cal = page.getByRole('dialog', { name: 'Оберіть дату' });
@@ -25,30 +26,35 @@ test('date and time are Ukrainian in an American browser; picked with a mouse or
     await cal.locator('.dt-d:not(.out)', { hasText: /^15$/ }).click();
     await expect(cal).toHaveCount(0); await expect(date).toHaveValue(/^15\.\d\d\.\d{4}$/);
     expect(await page.locator('input[name=dueDate]').inputValue()).toBe((await date.inputValue()).split('.').reverse().join('-'));
+    await page.goto('/more/settings');
+    await expect(time).toHaveValue(/^\d\d:\d\d$/);
     await time.click();
     const clock = page.getByRole('dialog', { name: 'Оберіть час' });
     await clock.getByRole('group', { name: 'Години' }).getByRole('button', { name: '17' }).click();
     await page.screenshot({ path: `.tmp/shots/time-${w}.png` });
     await clock.getByRole('group', { name: 'Хвилини' }).getByRole('button', { name: '30' }).click();
-    await expect(time).toHaveValue('17:30'); await expect(page.locator('input[name=dueTime]')).toHaveValue('17:30');
+    await expect(time).toHaveValue('17:30'); await expect(page.locator('input[name=morningTime]')).toHaveValue('17:30');
   }
 });
 
 test('typed the way people write; a wrong date says so; keyboard only', async ({ page }) => {
   await page.goto('/orders/new');
-  const date = page.getByLabel('Дата видачі'); const time = page.getByLabel('Час', { exact: true }); const sent = page.locator('input[name=dueDate]');
+  const date = page.getByLabel('Дата видачі'); const sent = page.locator('input[name=dueDate]');
   for (const [typed, want] of [['5.1.2027', '2027-01-05'], ['05/01/27', '2027-01-05'], ['05012027', '2027-01-05'], ['2027-01-05', '2027-01-05']] as const) {
     await date.fill(''); await date.fill(typed); await date.blur();
     await expect(sent).toHaveValue(want); await expect(date).toHaveValue('05.01.2027');
   }
   await date.fill('31.02.2027'); await date.blur();
   await expect(page.getByText('Напишіть дату так: 19.12.2026')).toBeVisible(); await expect(sent).toHaveValue('');
-  for (const [typed, want] of [['9', '09:00'], ['930', '09:30'], ['15.45', '15:45']] as const) { await time.fill(typed); await time.blur(); await expect(time).toHaveValue(want); await expect(page.locator('input[name=dueTime]')).toHaveValue(want); }
   await date.fill('19.12.2027'); await date.press('ArrowDown'); // from the field into the calendar
   await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
   await expect(sent).toHaveValue('2027-12-27'); await expect(date).toBeFocused();
   await date.press('ArrowDown'); await page.keyboard.press('Escape'); await expect(page.locator('.dt-p')).toHaveCount(0);
   await expect(page.getByText('Напишіть дату так')).toHaveCount(0);
+  // a time typed the way people write: the reminder time in Налаштування (orders have no time since 2026-12-18)
+  await page.goto('/more/settings');
+  const time = page.getByLabel('Ранкові нагадування о');
+  for (const [typed, want] of [['9', '09:00'], ['930', '09:30'], ['15.45', '15:45']] as const) { await time.fill(typed); await time.blur(); await expect(time).toHaveValue(want); await expect(page.locator('input[name=morningTime]')).toHaveValue(want); }
 });
 
 test('order form: packaging and decor prices share a row, no decor name; the order keeps the date', async ({ page }) => {

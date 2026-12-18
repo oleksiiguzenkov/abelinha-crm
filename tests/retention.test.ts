@@ -32,7 +32,7 @@ test('messages_24_months', () => {
     ingest(db, 'telegram', msg({ chatExternalId: 'friend', externalId: 'f-new', sentAt: NOW - 1000 }), { now: NOW });
     ingest(db, 'whatsapp', msg({ chatExternalId: 'client', externalId: 'c-old', sentAt: cut - 86400_000 }), { now: cut });
     const clientChat = (db.prepare("SELECT id FROM chats WHERE external_id = 'client'").get() as { id: number }).id;
-    createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00', chatId: clientChat }, { now: NOW, today: TODAY });
+    createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2026-12-20', chatId: clientChat }, { now: NOW, today: TODAY });
     const oldMedia = (db.prepare("SELECT media_path FROM messages WHERE external_id = 'f-old'").get() as { media_path: string }).media_path;
     assert.ok(fs.existsSync(path.join(media, oldMedia)));
     const r = retention(db, media, NOW);

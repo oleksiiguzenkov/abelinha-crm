@@ -5,7 +5,7 @@ import { notify } from '../domain/notify.ts';
 import { localDate, zonedToUtc, addDays, ukDayMonth } from '../lib/time.ts';
 import { kg, eur } from '../lib/money.ts';
 
-interface Row { id: number; cake_name: string; unit: string; weight_g: number | null; qty: number | null; due_date: string; due_time: string; status: string; prepaid_cents: number; created_at: number; client_name: string | null; channel: string | null }
+interface Row { id: number; cake_name: string; unit: string; weight_g: number | null; qty: number | null; due_date: string; status: string; prepaid_cents: number; created_at: number; client_name: string | null; channel: string | null }
 
 const OPEN = "('new','prepaid','in_work','ready','issued')";
 const SINGLE = "(o.bake_id IS NULL OR EXISTS (SELECT 1 FROM bakes b WHERE b.id = o.bake_id AND b.mode = 'single'))";
@@ -50,8 +50,8 @@ export function tick(db: DB, now: number): number {
       }
     }
     if (s.remindToday) {
-      const rows = q(`o.status IN ${OPEN} AND o.due_date = ? ORDER BY o.due_time`, today);
-      if (rows.length && notify(db, { dedupe: `today:${today}`, kind: 'today', title: `Сьогодні видача: ${rows.length}`, body: rows.map((r) => `${r.due_time} ${r.cake_name}${r.unit === 'kg' ? ' ' + kg(r.weight_g ?? 0) : ''}`).join(', '), link: '/' }, now)) n++;
+      const rows = q(`o.status IN ${OPEN} AND o.due_date = ? ORDER BY o.id`, today);
+      if (rows.length && notify(db, { dedupe: `today:${today}`, kind: 'today', title: `Сьогодні видача: ${rows.length}`, body: rows.map((r) => `${r.cake_name}${r.unit === 'kg' ? ' ' + kg(r.weight_g ?? 0) : ''}`).join(', '), link: '/' }, now)) n++;
     }
     if (s.remindAnniversary) {
       // a year ago + 7 days ahead: closed orders whose anniversary is exactly 7 days from today

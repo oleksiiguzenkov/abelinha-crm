@@ -12,15 +12,15 @@ import {
 export const SYS_AGREEMENT = `You read a chat between a Ukrainian home baker in Setúbal (the owner, lines marked OUT) and a client (IN).
 Return "orders": one entry for every cake they have AGREED (the client asked and the owner accepted), for every CHANGE to an already linked order that the owner accepted,
 and one entry if the client says they PAID (kind "paid", at most one, also when it is not clear for which order). Nothing agreed = an empty list. At most 10 entries.
-ONE ENTRY = ONE CAKE. Two cakes in one conversation are two entries, never one entry with two names. Each entry repeats all its own fields: cake, weight, date, time, recipient, packaging.
+ONE ENTRY = ONE CAKE. Two cakes in one conversation are two entries, never one entry with two names. Each entry repeats all its own fields: cake, weight, date, recipient, packaging.
 A weight or date said for several cakes at once ("1.5 kg each", "по 1,5 кг") applies to each of them. The latest agreed version counts: leave out a cake the client dropped or replaced by another one.
 Cake: cakeId = the id from the Catalogue; match the name in any language or spelling (Russian, Ukrainian, Portuguese, English, colloquial) to the list; cakeName = its Ukrainian name from the Catalogue.
 A listed cake with a variation (with cherry, less sugar, another filling or look) is still that listed cake, with the variation in wishes. cakeId = null only when the cake really is not in the list; then cakeName = its short Ukrainian name, one cake only.
 wishes = what this client wants different or extra for this cake, short, in Ukrainian (e.g. "з вишнею"), "" when nothing; only wishes about this cake. What the client said about an alternative cake that was not chosen ("if you can't, then a chocolate one, not too sweet") is not a wish for the agreed cake.
 Sold by kg: weightKg of one cake, qty = null; two cakes of the same kind are two entries. Sold by the piece: one entry with qty = the number of pieces, weightKg = null.
-copy = 1; only when the client orders a second, third completely identical cake, 2, 3 for those entries. Cakes of the same kind with different wishes, recipients or times are separate entries. Never list the same cake twice otherwise.
+copy = 1; only when the client orders a second, third completely identical cake, 2, 3 for those entries. Cakes of the same kind with different wishes or recipients are separate entries. Never list the same cake twice otherwise.
 agreedPriceEur = the price per kg (per piece for pieces) that the OWNER named in this chat for this very cake in this order when it differs from the Catalogue price, else null. Never from a price list she sent, never from the client's words alone, never a total or a prepayment.
-Never invent values: use null or "" when not stated. Dates as YYYY-MM-DD relative to today; times as HH:MM, null when no hand-over time was agreed.
+Never invent values: use null or "" when not stated. Dates as YYYY-MM-DD relative to today. Orders have a date only: no hand-over time is recorded.
 "quote" = the client's key sentence for this cake, verbatim; "quoteUk" its exact Ukrainian translation.
 The chat lists only messages not yet tied to an order; "Open orders" are the client's existing orders: never return them again unless they change. For a change or a payment set orderId to the one meant (its #id), else null.
 separateFromLinked = true when this is another order than the linked ones and the waiting ones: another cake, another date, or one more cake of the same kind, also for the same day. A new cake beside an open order is kind "new_order", not a change of that order.

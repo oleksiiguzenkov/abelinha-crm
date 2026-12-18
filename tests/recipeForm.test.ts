@@ -59,7 +59,7 @@ test('missing_recipe_reasons', async () => {
 test('analytics_work_minutes_fallback', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const ctx = { now: NOW, today: TODAY };
-  createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Ana' }, ctx); closeAll(db);
+  createOrder(db, { cakeId: cake, weightG: 2000, dueDate: '2026-12-20', clientName: 'Ana' }, ctx); closeAll(db);
   const q = quote({ unit: 'kg', weightG: 2000, unitPriceCents: 3500, packagingCents: 0, packagingCostCents: 0, decorCents: 0, recipe: loadRecipe(db, cake), settings: getSettings(db) });
   assert.ok(Math.abs(q.workMinutes - 30 * 2) < 0.01, 'assembly minutes only, no oven');
   // a cake with no minutes: nothing NaN
@@ -67,7 +67,7 @@ test('analytics_work_minutes_fallback', () => {
   saveRecipe(db, other, { summary: '', steps: [], items: [] }, { manual: true }, NOW);
   assert.equal(getRecipeRow(db, other)!.bake_min_per_unit, null);
   assert.equal(getRecipeRow(db, other)!.assembly_min_per_unit, 0);
-  createOrder(db, { cakeId: other, weightG: 1000, dueDate: '2026-12-21', dueTime: '12:00', clientName: 'Rui' }, ctx); closeAll(db);
+  createOrder(db, { cakeId: other, weightG: 1000, dueDate: '2026-12-21', clientName: 'Rui' }, ctx); closeAll(db);
   assert.ok(analytics(db, 'month', TODAY).cakes.every((c) => Number.isFinite(c.profitPerKg)));
 });
 

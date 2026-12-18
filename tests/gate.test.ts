@@ -35,7 +35,7 @@ test('jev_state_minimised', async () => {
   const { db, ai, f, jev } = setup();
   const chatId = talk(db, 'whatsapp', AGREE, { title: 'Ana Silva +351 912 345 678' });
   db.prepare("UPDATE chats SET phone = '+351912345678', handle = '@ana.s' WHERE id = ?").run(chatId);
-  createOrder(db, { cakeId: cakeId(db, 'kyivskiy'), weightG: 1000, dueDate: '2026-12-24', dueTime: '10:00', clientName: 'Ana Silva' }, { now: NOW, today: TODAY });
+  createOrder(db, { cakeId: cakeId(db, 'kyivskiy'), weightG: 1000, dueDate: '2026-12-24', clientName: 'Ana Silva' }, { now: NOW, today: TODAY });
   await runChat(db, ai, chatId, { now: NOW, jev });
   const st = f.state.requests[0].body.state as string;
   const ls = st.split('\n');

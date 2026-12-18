@@ -32,7 +32,7 @@ test('fake_channel_plugs_in', () => {
     ensureChannels(db);
     assert.ok(channels().some((c) => c.id === 'viber'));
     const chatId = talk(db, 'viber', [['in', 'Olá, bolo de 2 kg?']], { chat: 'vb-1' });
-    const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 2000, dueDate: '2026-12-15', dueTime: '12:00', chatId }, { now: NOW, today: TODAY }).id;
+    const id = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 2000, dueDate: '2026-12-15', chatId }, { now: NOW, today: TODAY }).id;
     assert.equal((db.prepare('SELECT channel FROM orders WHERE id = ?').get(id) as { channel: string }).channel, 'viber');
     closeAll(db);
     const a = analytics(db, 'month', TODAY);

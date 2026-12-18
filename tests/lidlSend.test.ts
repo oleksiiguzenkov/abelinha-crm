@@ -18,7 +18,7 @@ function scene(o: { token?: boolean } = {}) {
   const db = freshDb();
   const ids = withNapoleonRecipe(db);
   db.prepare('INSERT INTO product_names(product_id, store, pt_name, last_seen) VALUES (?,?,?,?)').run(ids.butter, 'Lidl', 'MANTEIGA S/SAL 250G', '2026-12-01');
-  const order = (g: number, due: string, name = 'Olena Koval') => createOrder(db, { cakeId: ids.cake, weightG: g, dueDate: due, dueTime: '12:00', clientName: name }, { now: NOW, today: TODAY }).id;
+  const order = (g: number, due: string, name = 'Olena Koval') => createOrder(db, { cakeId: ids.cake, weightG: g, dueDate: due, clientName: name }, { now: NOW, today: TODAY }).id;
   order(1000, '2026-12-12');
   if (o.token !== false) secretSet(db, KEY, 'lidl_refresh_token', 'ref-0', NOW);
   const fake = fakeLidlShopping();

@@ -1,0 +1,27 @@
+{
+  "snapshot": "96730e2dfa7bd97e9d3ba5c264d459c7b20a4b67",
+  "summary": "Ship. The probes found no visible order time on Today, the list, the calendar, the order, edit, close and cancel pages, the bake and merge pages, the client page or pushes, including for old orders that still have a time stored. A posted dueTime (15:00 or xx) is ignored and '' is stored. Creating, editing, prepaying, cancelling, closing, merging, editing a shared cake and unmerging all work on old and new rows, and voice create with a time said goes straight to a date-only card with no shifted dates around midnight or DST. One low finding: the client reply-draft prompt still asks the model to confirm a pick-up time.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3 spot check: no new routes; cross-site and no-Origin POST to order and bake give 403",
+    "4",
+    "5-8 skipped: the change touches no auth, erasure, limits or new public surface; the client export still includes the stored due_time, which A21 allows",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "low",
+      "title": "The AI reply draft still tells the model to confirm a pick-up time with the client",
+      "evidence": "src/ai/openai.ts:40 SYS_REPLY: \"Confirm concrete wishes plainly: the cake they want, the weight, the pick-up day and time\". Spec DR1/A19 only removed time from the order context sent to OpenAI. The instruction still steers drafts toward agreeing an hour, which the CRM no longer records (owner: «Убери время совсем»). This is an inference from the prompt text; no live model was run.",
+      "reproduce": "grep -n 'pick-up day and time' src/ai/openai.ts",
+      "file": "src/ai/openai.ts",
+      "line_start": 40,
+      "line_end": 40,
+      "confidence": 0.6,
+      "recommendation": "Change it to 'the pick-up day' (and drop 'time' from the order_create/order_edit slot list in src/voice/brain.ts:17 for consistency)."
+    }
+  ]
+}

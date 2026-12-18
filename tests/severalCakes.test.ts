@@ -75,7 +75,7 @@ test('three_cakes_pieces_and_dates', async () => {
   assert.deepEqual(made.map((o) => [o.unit, o.weight_g, o.qty, o.due_date]), [['kg', 1500, null, '2026-12-19'], ['kg', 1500, null, '2026-12-22'], ['piece', null, 12, '2026-12-19']]);
 });
 
-const entry = (a: Entry): AgreementT => ({ kind: 'new_order', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, dueTime: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: true, clientLang: 'uk', ...a });
+const entry = (a: Entry): AgreementT => ({ kind: 'new_order', cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null, dueDate: null, recipient: '', quote: '', quoteUk: '', separateFromLinked: false, ownerAgreed: true, clientLang: 'uk', ...a });
 
 test('server_checks_entries', () => {
   const { db, velvet, honey } = kit();
@@ -90,8 +90,8 @@ test('server_checks_entries', () => {
   assert.deepEqual(run({ kind: 'none' }, { ownerAgreed: false }), []);
   setCakeArchived(db, honey, true);
   assert.deepEqual(run({ cakeId: honey, cakeName: 'Медовик' }), [[null, 'Медовик', null, null]], 'an archived cake cannot be picked');
-  const bad = checkEntries([entry({ cakeId: velvet, dueDate: '2026-02-31', dueTime: '25:00', weightKg: -1, wishes: ' з\u0000 вишнею\n' })], listCakes(db), [])[0];
-  assert.deepEqual([bad.dueDate, bad.dueTime, bad.weightKg, bad.wishes], [null, null, null, 'з вишнею']);
+  const bad = checkEntries([entry({ cakeId: velvet, dueDate: '2026-02-31', weightKg: -1, wishes: ' з\u0000 вишнею\n' })], listCakes(db), [])[0];
+  assert.deepEqual([bad.dueDate, 'dueTime' in bad, bad.weightKg, bad.wishes], [null, false, null, 'з вишнею']);
 });
 
 test('entries_cut_at_ten', async () => {
@@ -269,7 +269,7 @@ test('old_payload_confirms', () => {
   const { db, honey, say } = kit(); const chatId = say(CHAT);
   const id = oldCard(db, chatId, 'Медовик', { cakeId: honey, qty: null });
   const o = getOrder(db, confirm(db, id).orderId)!;
-  assert.deepEqual([o.cake_id, o.weight_g, o.unit_price_cents, o.notes, o.due_time], [honey, 1500, 3300, '', '12:00']);
+  assert.deepEqual([o.cake_id, o.weight_g, o.unit_price_cents, o.notes, (db.prepare('SELECT due_time FROM orders WHERE id = ?').get(o.id) as { due_time: string }).due_time], [honey, 1500, 3300, '', '']);
 });
 
 test('history_two_cakes', async () => {
@@ -307,7 +307,7 @@ test('paid_without_order_changes_nothing', async () => {
 // ---- review round 1: an order is never lost silently ----
 
 test('same_cake_different_details_two_cards', async () => { // F1
-  for (const [x, y] of [[{ wishes: 'напис «Анна»' }, { wishes: 'напис «Марко»' }], [{ recipient: 'Анна' }, { recipient: 'Марко' }], [{ dueTime: '10:00' }, { dueTime: '18:00' }],
+  for (const [x, y] of [[{ wishes: 'напис «Анна»' }, { wishes: 'напис «Марко»' }], [{ recipient: 'Анна' }, { recipient: 'Марко' }],
     [{ decorLabel: 'квіти' }, { decorLabel: 'машинка' }], [{ packagingLabel: 'коробка' }, { packagingLabel: 'підставка' }]] as [Entry, Entry][]) {
     const { db, H, read, say } = kit(); const chatId = say(CHAT); const label = JSON.stringify(x);
     await read([{ ...H, ...x }, { ...H, ...y }])(chatId);
@@ -493,7 +493,7 @@ test('rejection_is_for_that_agreement_only', async () => { // F1
 
 test('second_cake_with_other_details_without_flag', async () => { // F2
   for (const [x, y] of [[{ wishes: 'напис Анна' }, { wishes: 'напис Марко' }], [{ wishes: 'напис «З днем народження, Анна»' }, { wishes: 'напис «З днем народження, Марко»' }],
-    [{ recipient: 'Анна' }, { recipient: 'Марко' }], [{ dueTime: '10:00' }, { dueTime: '18:00' }], [{ decorLabel: 'квіти' }, { decorLabel: 'машинка' }]] as [Entry, Entry][]) {
+    [{ recipient: 'Анна' }, { recipient: 'Марко' }], [{ decorLabel: 'квіти' }, { decorLabel: 'машинка' }]] as [Entry, Entry][]) {
     const { db, H, read, say } = kit(); const chatId = say(CHAT); const label = JSON.stringify(y);
     await read([{ ...H, ...x }])(chatId); confirm(db, cards(db, chatId)[0].id);
     say([['in', 'Нужен такой же медовик с надписью Марко'], ['out', 'Хорошо']]);

@@ -27,7 +27,7 @@ import { orderIngredients } from '../../domain/cooking.ts';
 import { orderMessages } from '../../domain/messageLinks.ts';
 import type { AgreementT } from '../../ai/client.ts';
 import { eur, kg, num, parseEur, parseKgToGrams } from '../../lib/money.ts';
-import { localDate, localTime, addDays, ukDayLong, ukDayShort, weekdayShort, monthEnd, addMonths, weekday, UK_MONTH, isValidDate } from '../../lib/time.ts';
+import { localDate, localTime, addDays, ukDayLong, ukDayShort, weekdayShort, monthEnd, addMonths, weekday, UK_MONTH, isValidDate, ukDayMonth } from '../../lib/time.ts';
 
 const statusLabelFor = (s: Status) => STATUS_LABEL[s];
 
@@ -53,7 +53,7 @@ export function registerOrders(app: FastifyInstance, ctx: Ctx) {
     const range = periodRange('all', today);
     const shop = shoppingList(db, range.from, range.to);
     const merges = mergeSuggestions(db, today);
-    const week = db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') AND due_date BETWEEN ? AND ? ORDER BY due_date, due_time, id").all(today, addDays(today, 6)) as Order[];
+    const week = db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') AND due_date BETWEEN ? AND ? ORDER BY due_date, id").all(today, addDays(today, 6)) as Order[];
     const overdue = db.prepare("SELECT * FROM orders WHERE status IN ('new','prepaid','in_work','ready') AND due_date < ? ORDER BY due_date").all(today) as Order[];
     const marks = mergeMarks(db, today, s);
     const load = weekLoad(db, today, s);
@@ -119,19 +119,19 @@ ${week.length ? days.map(dayBlock) : empty('Тиждень вільний', 'Н�
     if (view === 'calendar') {
       const ym = /^\d{4}-\d{2}$/.test(qs.month ?? '') ? qs.month : today.slice(0, 7);
       const first = `${ym}-01`; const last = monthEnd(ym);
-      const rows = db.prepare("SELECT * FROM orders WHERE due_date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY due_time").all(first, last) as Order[];
+      const rows = db.prepare("SELECT * FROM orders WHERE due_date BETWEEN ? AND ? AND status != 'cancelled' ORDER BY due_date, id").all(first, last) as Order[];
       const lead = weekday(first) - 1;
       const cells: Raw[] = [];
       for (let i = 0; i < lead; i++) cells.push(html`<span class="cal-empty" aria-hidden="true"></span>`);
       for (let d = first; d <= last; d = addDays(d, 1)) {
         const list = rows.filter((o) => o.due_date === d);
-        cells.push(html`<div class="cal-day ${d === today ? 'today' : ''}"><span class="small">${Number(d.slice(8))}</span>${list.slice(0, 3).map((o) => html`<a href="/orders/${o.id}" class="cal-ev" ${o.channel ? html`data-channel="${o.channel}"` : ''}>${o.due_time} ${o.cake_name}</a>`)}${list.length > 3 ? html`<span class="small muted">+${list.length - 3}</span>` : ''}</div>`);
+        cells.push(html`<div class="cal-day ${d === today ? 'today' : ''}"><span class="small">${Number(d.slice(8))}</span>${list.slice(0, 3).map((o) => html`<a href="/orders/${o.id}" class="cal-ev" ${o.channel ? html`data-channel="${o.channel}"` : ''}>${o.cake_name}</a>`)}${list.length > 3 ? html`<span class="small muted">+${list.length - 3}</span>` : ''}</div>`);
       }
       const [y, m] = ym.split('-').map(Number);
       content = html`<div class="between"><a class="btn sm" href="/orders?view=calendar&amp;month=${addMonths(ym, -1)}">${icon('back', 16)}<span class="sr-only">Попередній місяць</span></a><h2 class="serif">${UK_MONTH[m]} ${y}</h2><a class="btn sm" href="/orders?view=calendar&amp;month=${addMonths(ym, 1)}">${icon('chev', 16)}<span class="sr-only">Наступний місяць</span></a></div>
 <div class="cal" role="grid">${['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((w) => html`<span class="label">${w}</span>`)}${cells}</div>`;
     } else {
-      const rows = db.prepare(`SELECT * FROM orders WHERE ${where} ORDER BY ${filter === 'open' ? 'due_date, due_time' : 'due_date DESC, due_time DESC'}, id LIMIT 300`).all(...(filter === 'closed' || filter === 'cancelled' ? [filter] : [])) as Order[];
+      const rows = db.prepare(`SELECT * FROM orders WHERE ${where} ORDER BY ${filter === 'open' ? 'due_date, id' : 'due_date DESC, id DESC'} LIMIT 300`).all(...(filter === 'closed' || filter === 'cancelled' ? [filter] : [])) as Order[];
       const marks = mergeMarks(db, today);
       const groups = new Map<string, Order[]>();
       for (const o of rows) groups.set(o.due_date, [...(groups.get(o.due_date) ?? []), o]);
@@ -192,7 +192,7 @@ ${orderFields(db, v, errors, o.fields)}
     return { errors: [], status: 200 };
   };
   app.get('/orders/new', async (req, reply) => {
-    const qs = q(req); const v = valsFromInput({ dueTime: '12:00' });
+    const qs = q(req); const v = valsFromInput({});
     if (qs.cake) v.cakeId = qs.cake; if (qs.date && isValidDate(qs.date)) v.dueDate = qs.date; if (qs.chat) v.chatId = qs.chat;
     if (qs.chat) { const ch = chatById(db, Number(qs.chat)); if (ch) { v.clientName = clientName(ch.client_id) || ch.title; if (ch.client_id) v.clientId = String(ch.client_id); } }
     return newPage(reply, v, [], { quote: tryQuote(v as unknown as Record<string, string>) });
@@ -276,7 +276,7 @@ ${partner ? banner('ok', html`Можна обʼєднати з #${partner.id}: �
 <div class="stack" style="gap:4px"><span class="kicker">Замовлення № ${o.id}${chat ? html` · з чату ${channelTag(chat.channel)}` : ''}</span>
 <span class="what">${[orderAmount(o), o.packaging_label, o.decor_label].filter(Boolean).join(' · ')}${extrasNote(db, o)}</span></div>
 ${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">${steps.map((st, i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? raw('aria-current="step"') : ''}><span>${statusLabelFor(st)}</span></li>`)}</ol>`}
-<div class="tiles"><div class="tile"><span class="k">Видача</span><span class="v">${ukDayShort(o.due_date)} · ${o.due_time}</span></div>
+<div class="tiles"><div class="tile"><span class="k">Видача</span><span class="v">${weekdayShort(o.due_date)}, ${ukDayMonth(o.due_date)}</span></div>
 <div class="tile"><span class="k">${chat ? html`${channelTag(chat.channel, 'клієнт')}` : 'Клієнт'}</span><span class="v">${!o.client_id ? (o.anonymized ? html`<span class="muted">Клієнта видалено</span>` : html`<a href="/orders/${o.id}/client">Клієнт не вказано — додати</a>`) : chat ? html`<a href="/chats/${chat.id}">${clientName(o.client_id) || chat.title}</a>` : clientName(o.client_id)}</span>${o.client_id && !isOpen(o.status) ? html`<a class="small" href="/orders/${o.id}/client">Змінити клієнта</a>` : ''}${o.recipient ? html`<span class="small muted">забере: ${o.recipient}</span>` : ''}</div></div>
 ${o.notes ? html`<p class="small card pad">${o.notes}</p>` : ''}</section>
 ${pay}
@@ -414,7 +414,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
     const extra = hint ? button(`Обʼєднати з #${hint.id}`, { kind: first ? 'primary' : '', name: 'mergeWith', value: String(hint.id), attrs: 'aria-describedby="merge-note"' }) : undefined;
     const note = hint ? html`<p class="m" id="merge-note">Вже є замовлення #${hint.id} на цей торт і дату. «Обʼєднати з #${hint.id}» створить замовлення і відкриє обʼєднання — обʼєднається лише після вашого підтвердження.</p>` : '';
     const intro = html`<div class="ai card pad stack"><span class="label">${icon('spark', 16)} ШІ знайшов домовленість</span>${chat ? html`<span class="small aiwho">${channelTag(chat.channel)} ${chat.title}</span>` : ''}${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>` : ''}<span class="m">Перевірте поля — замовлення створиться лише після підтвердження.</span>${note}</div>`;
-    // the form starts with the price named in the chat, says it is not the catalogue's, and 12:00 is not passed off as agreed
+    // the form starts with the price named in the chat and says it is not the catalogue's
     const i = proposalInput(db, p); const cake = i.cakeId ? getCake(db, i.cakeId) : undefined; const per = cake?.unit === 'piece' ? 'шт' : 'кг';
     const named = i.unitPriceCents ?? i.doubtPriceCents;
     const inList = cake ? ` У каталозі ${eur(cake.price_cents)}.` : '';
@@ -422,7 +422,6 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
       agreedPrice: !named ? undefined : { unit: cake?.unit ?? 'kg', doubt: !i.unitPriceCents, hint: i.unitPriceCents
         ? cake ? `У чаті ви назвали ${eur(named)} за ${per}, а в каталозі ${eur(cake.price_cents)}. Порахуємо за цим полем.` : `У чаті ви назвали ${eur(named)} за ${per}. Порахуємо за цим полем, а не за каталогом.`
         : `У чаті є ціна ${eur(named)} за ${per}, але незрозуміло, чи ви на неї погодились.${inList} Впишіть ту, про яку домовились.` },
-      timeHint: i.timeAgreed ? undefined : 'У чаті про час не домовлялись. 12:00 стоїть для прикладу — перевірте.',
     };
     return newPage(reply, v, errors, { fields, status, token, action: `/proposals/${p.id}/confirm`, title: 'Підтвердити замовлення', intro, submit: 'Створити замовлення', submitKind: first ? '' : 'primary', extra, quote: quote ?? tryQuote(Object.fromEntries(Object.entries(v)) as Record<string, string>) });
   };
@@ -435,7 +434,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
     if (p.kind === 'change' && p.order_id) {
       const o = mustOrder(db, p.order_id); const a = JSON.parse(p.payload) as AgreementT;
       const v = valsFromOrder(db, o);
-      if (a.weightKg) v.weight = String(a.weightKg).replace('.', ','); if (a.dueDate) v.dueDate = a.dueDate; if (a.dueTime) v.dueTime = a.dueTime;
+      if (a.weightKg) v.weight = String(a.weightKg).replace('.', ','); if (a.dueDate) v.dueDate = a.dueDate;
       if (a.decorEur !== null) { v.decor = String(a.decorEur).replace('.', ','); v.notes = withDecorNote(v.notes, a.decorLabel); }
       if (a.wishes && !v.notes.toLowerCase().includes(a.wishes.toLowerCase())) v.notes = [v.notes.trimEnd(), `Побажання: ${a.wishes}`].filter(Boolean).join('\n');
       return changePage(reply, p, o, v, []);
@@ -465,7 +464,7 @@ ${button('Скасувати замовлення', { kind: 'danger' })}</form>`
     const chat = chatById(db, p.chat_id);
     const body = html`${topbar('Зміна замовлення', { back: `/orders/${o.id}` })}
 <div class="ai card pad stack"><span class="label">${icon('spark', 16)} Клієнт хоче змінити</span>${chat ? html`<span class="small aiwho">${channelTag(chat.channel)} ${chat.title}</span>` : ''}<blockquote class="small">«${p.quote_text}»</blockquote>
-<span class="m">Зараз: ${orderAmount(o)}, ${ukDayShort(o.due_date)} ${o.due_time}${o.decor_cents ? `, декор ${eur(o.decor_cents)}` : ''}. Клієнту нічого не надсилається.</span></div>
+<span class="m">Зараз: ${orderAmount(o)}, ${ukDayShort(o.due_date)}${o.decor_cents ? `, декор ${eur(o.decor_cents)}` : ''}. Клієнту нічого не надсилається.</span></div>
 <form method="post" action="/proposals/${p.id}/apply" class="card pad stack">${orderFields(db, v, errors, { lockCake: true, noExtras: !ownCake(o) })}<input type="hidden" name="version" value="${o.version}">
 <div class="hstack">${button('Застосувати зміну', { kind: 'primary' })}</div></form>
 <div class="hstack">${postButton(`/proposals/${p.id}/snooze`, 'Не зараз', { sm: true })}${postButton(`/proposals/${p.id}/reject`, 'Це не зміна', { sm: true, kind: 'ghost' })}</div>`;

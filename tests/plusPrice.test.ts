@@ -86,7 +86,7 @@ test('lidl_price_failure_pauses_lidl_plus', async () => {
 test('shopping_without_price_links_to_the_product_and_home_panels_are_exclusive', async () => {
   const w = await web(); const { cake, butter } = withNapoleonRecipe(w.db);
   w.db.prepare('UPDATE products SET price_cents = NULL WHERE id = ?').run(butter);
-  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  createOrder(w.db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-19', clientName: 'Ana' }, { now: NOW, today: TODAY });
   const r = await w.get('/shopping');
   assert.equal(r.status, 200);
   assert.match(r.body, new RegExp(`<a class="noprice" href="/prices/${butter}">ціна\\?</a>`));

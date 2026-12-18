@@ -31,7 +31,7 @@ test('confirm_creates_and_links', async () => {
   assert.equal(input.cakeId, cakeId(db, 'fraisier'));
   assert.equal(input.weightG, 2000);
   assert.equal(input.dueDate, '2026-12-20');
-  assert.equal(input.dueTime, '15:00');
+  assert.equal('dueTime' in input, false, 'orders have no time (2026-12-18)');
   assert.equal(input.packagingCents, 400);
   const r = confirm(db, pid);
   const o = getOrder(db, r.orderId)!;

@@ -10,7 +10,7 @@ import type { DB } from '../src/db/index.ts';
 
 const ctx = { now: NOW, today: TODAY };
 function mk(db: DB, cake: number, g: number, due: string, extra: Record<string, unknown> = {}) {
-  return createOrder(db, { cakeId: cake, weightG: g, dueDate: due, dueTime: '12:00', clientName: 'Ana', ...extra }, ctx).id;
+  return createOrder(db, { cakeId: cake, weightG: g, dueDate: due, clientName: 'Ana', ...extra }, ctx).id;
 }
 
 test('month_totals', () => {

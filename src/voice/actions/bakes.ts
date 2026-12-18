@@ -44,7 +44,6 @@ export const proposalConfirm: Handler = (a, d) => {
     const what: string[] = [];
     if (ag.weightKg) { patch.weightG = Math.round(ag.weightKg * 1000); what.push(`вага ${kgText(patch.weightG)}`); }
     if (ag.dueDate) { patch.dueDate = ag.dueDate; what.push(sayDate(ag.dueDate)); }
-    if (ag.dueTime) { patch.dueTime = ag.dueTime; what.push(ag.dueTime); }
     if (ag.decorEur !== null && ag.decorEur !== undefined) { patch.decorCents = Math.round(ag.decorEur * 100); what.push(`декор ${eur(patch.decorCents)}`); }
     if (ag.wishes && !o.notes.toLowerCase().includes(ag.wishes.toLowerCase())) { patch.notes = [o.notes.trimEnd(), `Побажання: ${ag.wishes}`].filter(Boolean).join('\n'); what.push('побажання'); }
     if (!what.length) return tell('У цій зміні нічого не змінюється — відкрийте її.', propLink(p));
@@ -61,7 +60,7 @@ export const proposalConfirm: Handler = (a, d) => {
   const q = previewQuote(a.db, input, a.settings);
   const f = proposalFacts(a.db, p);
   return {
-    t: 'card', card: card('Створити замовлення з чату', [f.what, `${sayDate(input.dueDate)} · ${input.dueTime}${i.timeAgreed ? '' : ' (час не домовлено)'}`, `Ціна: ${eur(q.priceCents)}`, f.wishes ? `Побажання: ${f.wishes}` : '']),
+    t: 'card', card: card('Створити замовлення з чату', [f.what, sayDate(input.dueDate), `Ціна: ${eur(q.priceCents)}`, f.wishes ? `Побажання: ${f.wishes}` : '']),
     say: `Створити замовлення ${f.what}, ${sayDate(input.dueDate)}? Ціна ${eur(q.priceCents)}.`,
     run: (b, token) => {
       liveChat(b.db, p.chat_id);
@@ -114,7 +113,7 @@ export const bakeMerge: Handler = (a, d) => {
   let pv;
   try { pv = mergePreview(a.db, [o1.id, o2.id]); } catch (e) { if (e instanceof DomainError) return tell(e.message); throw e; }
   return {
-    t: 'card', card: card('Обʼєднати в один торт', [`${pv.cakeName} · ${kgText(pv.weightG)}`, `${sayDate(pv.dueDate)} · ${pv.dueTime}`,
+    t: 'card', card: card('Обʼєднати в один торт', [`${pv.cakeName} · ${kgText(pv.weightG)}`, sayDate(pv.dueDate),
       ...pv.orders.map((o) => `${orderWhat(o)} · ${clientName(a.db, o.client_id)}`), ...pv.warnings]),
     say: `Обʼєднати два замовлення ${pv.cakeName} в один торт ${sayKg(pv.weightG)}, ${sayDate(pv.dueDate)}?`,
     run: (b) => { const r = mergeOrders(b.db, [o1.id, o2.id], dctx(b)); return { say: 'Обʼєднала в один торт.', link: { href: `/bakes/${r.bakeId}`, label: 'Відкрити торт' } }; },

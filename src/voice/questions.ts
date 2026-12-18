@@ -19,17 +19,17 @@ export const amountOf = (o: Order) => o.unit === 'kg' ? kgText(o.weight_g ?? 0) 
 export const qDue: Handler = (a, d) => {
   const date = resolveDate(d.slots, a.today);
   if (!date) return ask('date', 'На який день?');
-  const list = a.db.prepare("SELECT * FROM orders WHERE due_date = ? AND status != 'cancelled' ORDER BY due_time, id").all(date) as Order[];
+  const list = a.db.prepare("SELECT * FROM orders WHERE due_date = ? AND status != 'cancelled' ORDER BY id").all(date) as Order[];
   const on = sayOnDate(date);
   if (!list.length) return tell(`${on[0].toUpperCase()}${on.slice(1)} замовлень немає.`, { href: '/orders', label: 'Замовлення' });
-  const parts = list.slice(0, 8).map((o) => { const n = clientName(a.db, o.client_id); return `${o.cake_name} ${amountOf(o)}${n ? ` для ${nameCase(n, 'gen')}` : ''} о ${o.due_time}`; });
+  const parts = list.slice(0, 8).map((o) => { const n = clientName(a.db, o.client_id); return `${o.cake_name} ${amountOf(o)}${n ? ` для ${nameCase(n, 'gen')}` : ''}`; });
   return tell(`${on[0].toUpperCase()}${on.slice(1)} ${list.length} ${plural(list.length, 'замовлення', 'замовлення', 'замовлень')}: ${parts.join('; ')}${list.length > 8 ? ' і ще інші' : ''}.`, { href: '/orders', label: 'Замовлення' });
 };
 
 export const qOwes: Handler = (a, d) => {
   // «хто ще не доплатив?»: no client said → every open order with something left to pay (review 1 F3)
   if (!d.slots.client && !d.picks.client) {
-    const open = (a.db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') ORDER BY due_date, due_time, id").all() as Order[])
+    const open = (a.db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') ORDER BY due_date, id").all() as Order[])
       .map((o) => ({ o, left: owedCents(a.db, o, a.settings) })).filter((x) => x.left > 0);
     const link = { href: '/orders', label: 'Замовлення' };
     if (!open.length) return tell('Ніхто нічого не винен: усі відкриті замовлення оплачені.', link);
@@ -73,7 +73,7 @@ export const qOrder: Handler = (a, d) => {
   if (isStep(o)) return o;
   const n = clientName(a.db, o.client_id);
   const pay = o.prepaid_cents ? `, передоплата ${eur(o.prepaid_cents)}` : isOpen(o.status) ? ', без передоплати' : '';
-  return tell(`${o.cake_name} ${amountOf(o)}${n ? ` для ${nameCase(n, 'gen')}` : ''}, ${sayDate(o.due_date)} о ${o.due_time} — статус «${STATUS_LABEL[o.status]}»${pay}.`, orderLink(o));
+  return tell(`${o.cake_name} ${amountOf(o)}${n ? ` для ${nameCase(n, 'gen')}` : ''}, ${sayDate(o.due_date)} — статус «${STATUS_LABEL[o.status]}»${pay}.`, orderLink(o));
 };
 
 /** What is still to pay on an order: the quoted price minus the prepayment, open orders only (the one place q_owes and free questions use). */

@@ -25,7 +25,7 @@ function setup() {
   ingest(db, 'whatsapp', msg({ chatExternalId: 'wa-joana', chatTitle: 'Joana Pereira', phone: '+351912345678', text: 'Queria um bolo de 2 kg para a Marta', mediaKind: 'photo', media: { data: Buffer.from('JPG'), ext: 'jpg' } }), { now: NOW, mediaDir });
   const chatId = (db.prepare("SELECT id FROM chats WHERE external_id = 'wa-joana'").get() as { id: number }).id;
   const client = clientForChat(db, chatId, NOW);
-  const order = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 2000, dueDate: '2026-12-20', dueTime: '12:00', chatId, recipient: 'Marta Pereira', notes: 'alergia a nozes' }, { now: NOW, today: TODAY }).id;
+  const order = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 2000, dueDate: '2026-12-20', chatId, recipient: 'Marta Pereira', notes: 'alergia a nozes' }, { now: NOW, today: TODAY }).id;
   fs.mkdirSync(path.join(mediaDir, 'orders'), { recursive: true });
   fs.writeFileSync(path.join(mediaDir, 'orders', 'ref.jpg'), 'REF');
   addReference(db, order, 'orders/ref.jpg', NOW);

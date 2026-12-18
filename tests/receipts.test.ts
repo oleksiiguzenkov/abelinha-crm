@@ -166,7 +166,7 @@ test('product_delete_rules', () => {
   deleteProduct(db, unused);
   assert.equal(getProduct(db, unused), undefined);
   // the recipe and shopping still see the product
-  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', clientName: 'Ana' }, { now: NOW, today: TODAY });
   assert.ok(shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).some((i) => i.productId === butter));
 });
 
@@ -232,7 +232,7 @@ test('pt_names_remembered', async () => {
   assert.equal(ptNameFor(db, cream, 'Pingo Doce'), 'NATAS P/ BATER PD 200ML');
   assert.deepEqual(priceHistory(db, cream).slice(0, 3).map((h) => h.pt_name), ['NATAS P/ BATER PD 200ML', 'NATAS 35% UHT 200ML', 'NATAS 35% UHT 200ML']);
   // the shopping list shows the name to look for on the shelf (product's current store = Pingo Doce)
-  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', dueTime: '12:00', clientName: 'Ana' }, { now: NOW, today: TODAY });
+  createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-12', clientName: 'Ana' }, { now: NOW, today: TODAY });
   const item = shoppingList(db, TODAY, '2026-12-13').groups.flatMap((g) => g.items).find((i) => i.productId === cream)!;
   assert.equal(item.ptName, 'NATAS P/ BATER PD 200ML');
 });

@@ -14,7 +14,7 @@ const kinds = (db: DB, k: string) => (db.prepare('SELECT dedupe FROM notificatio
 test('no_weight_push_for_piece', () => {
   const db = freshDb();
   const piece = (db.prepare("SELECT id FROM cakes WHERE unit = 'piece' AND price_cents > 0 LIMIT 1").get() as { id: number }).id;
-  createOrder(db, { cakeId: piece, qty: 12, dueDate: TODAY, dueTime: '15:00', clientName: 'Rita' }, { now: NOW, today: TODAY });
+  createOrder(db, { cakeId: piece, qty: 12, dueDate: TODAY, clientName: 'Rita' }, { now: NOW, today: TODAY });
   tick(db, at(TODAY, '20:00'));
   tick(db, at('2026-12-12', '08:30'));
   tick(db, at('2026-12-12', '20:00'));
@@ -24,7 +24,7 @@ test('no_weight_push_for_piece', () => {
 
 test('weight_push_and_repeat', () => {
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
-  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: TODAY, dueTime: '15:00', clientName: 'Olena' }, { now: NOW, today: TODAY }).id;
+  const id = createOrder(db, { cakeId: cake, weightG: 2000, dueDate: TODAY, clientName: 'Olena' }, { now: NOW, today: TODAY }).id;
   tick(db, at(TODAY, '19:59', 59_000));
   assert.deepEqual(kinds(db, 'weight'), []);
   assert.equal(waitingWeight(db, at(TODAY, '19:59', 59_000)).length, 0);
@@ -53,13 +53,13 @@ test('weight_push_and_repeat', () => {
 function setupReminders(db: DB) {
   const { cake } = withNapoleonRecipe(db);
   const created = NOW;
-  const prepay = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20', dueTime: '12:00', clientName: 'Inês' }, { now: created, today: TODAY }).id;
-  const today = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-12', dueTime: '11:00', clientName: 'Rui' }, { now: created, today: TODAY }).id;
+  const prepay = createOrder(db, { cakeId: cake, weightG: 1000, dueDate: '2026-12-20', clientName: 'Inês' }, { now: created, today: TODAY }).id;
+  const today = createOrder(db, { cakeId: cake, weightG: 1500, dueDate: '2026-12-12', clientName: 'Rui' }, { now: created, today: TODAY }).id;
   const client = createClient(db, 'Sofia', '', NOW);
   const lastYearCtx = { now: zonedToUtc('2025-12-01', '10:00'), today: '2025-12-01' };
-  const old = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2025-12-19', dueTime: '12:00', clientId: client }, lastYearCtx).id;
+  const old = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2025-12-19', clientId: client }, lastYearCtx).id;
   closeOrder(db, old, { realWeightG: 1000, method: 'cash' }, getOrder(db, old)!.version, { now: zonedToUtc('2025-12-19', '20:00'), today: '2025-12-19' });
-  const notYet = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2025-12-20', dueTime: '12:00', clientId: client }, lastYearCtx).id;
+  const notYet = createOrder(db, { cakeId: cakeId(db, 'medovyk-chay'), weightG: 1000, dueDate: '2025-12-20', clientId: client }, lastYearCtx).id;
   closeOrder(db, notYet, { realWeightG: 1000, method: 'cash' }, getOrder(db, notYet)!.version, { now: zonedToUtc('2025-12-20', '20:00'), today: '2025-12-20' });
   return { created, prepay, today, old, notYet };
 }
@@ -74,7 +74,7 @@ test('reminders_boundaries', () => {
   assert.deepEqual(kinds(db, 'today'), ['today:2026-12-12']);
   const t = db.prepare("SELECT title, body FROM notifications WHERE kind = 'today'").get() as { title: string; body: string };
   assert.equal(t.title, 'Сьогодні видача: 1');
-  assert.match(t.body, /11:00 Наполеон класичний 1,5 кг/);
+  assert.equal(t.body, 'Наполеон класичний 1,5 кг', 'cake and weight, no time (2026-12-18)');
   // prepayment: 23:59:59 after creation no, 24:00:00 yes
   tick(db, r.created + 24 * 3600_000 - 1000);
   assert.equal(kinds(db, 'prepay').includes(`prepay:${r.prepay}`), false);
@@ -109,7 +109,7 @@ test('bake_weigh_in_reminder', async () => {
   const { waitingBakes } = await import('../src/jobs/reminders.ts');
   const db = freshDb(); const { cake } = withNapoleonRecipe(db);
   const ctx = { now: NOW, today: TODAY };
-  const mk = (g: number) => createOrder(db, { cakeId: cake, weightG: g, dueDate: TODAY, dueTime: '15:00', clientName: 'Olena' }, ctx).id;
+  const mk = (g: number) => createOrder(db, { cakeId: cake, weightG: g, dueDate: TODAY, clientName: 'Olena' }, ctx).id;
   const { bakeId } = mergeOrders(db, [mk(1000), mk(300), mk(800)], ctx);
   tick(db, at(TODAY, '20:00'));
   assert.deepEqual(kinds(db, 'weight'), [`bakeweight:${bakeId}:1`], 'one ask per bake, none per line');

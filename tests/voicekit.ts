@@ -70,11 +70,11 @@ export function shop(db: DB): Shop {
   const chat = talk(db, 'whatsapp', [['in', 'Olá, queria um bolo para sábado']], { chat: 'mira@s.whatsapp.net', title: 'Міра' });
   const mira = clientForChat(db, chat, NOW);
   updateClient(db, mira, { name: 'Міра' });
-  const miraOrder = createOrder(db, { cakeId: medovyk, weightG: 1500, dueDate: '2026-12-19', dueTime: '18:00', clientId: mira, chatId: chat }, ctx).id;
-  const olenaOrder = createOrder(db, { cakeId: medovyk, weightG: 1200, dueDate: '2026-12-19', dueTime: '12:00', clientName: 'Олена' }, ctx).id;
+  const miraOrder = createOrder(db, { cakeId: medovyk, weightG: 1500, dueDate: '2026-12-19', clientId: mira, chatId: chat }, ctx).id;
+  const olenaOrder = createOrder(db, { cakeId: medovyk, weightG: 1200, dueDate: '2026-12-19', clientName: 'Олена' }, ctx).id;
   markPrepaid(db, olenaOrder, 2000, mustOrder(db, olenaOrder).version, ctx);
   const olena = mustOrder(db, olenaOrder).client_id!;
-  const napOrder = createOrder(db, { cakeId: r.cake, weightG: 1000, dueDate: '2026-12-20', dueTime: '15:00', clientId: olena }, ctx).id;
+  const napOrder = createOrder(db, { cakeId: r.cake, weightG: 1000, dueDate: '2026-12-20', clientId: olena }, ctx).id;
   addFree(db, { text: 'Харчова плівка', amount: '1 рулон' }, NOW);
   return { mira, olena, miraOrder, olenaOrder, napOrder, chat, medovyk, nap: r.cake, butter: r.butter, cream: r.cream, eggs: r.eggs };
 }
@@ -82,7 +82,7 @@ export function shop(db: DB): Shop {
 /** An open AI proposal on a chat, as the pipeline stores it. */
 export function proposal(db: DB, chatId: number, kind: 'new' | 'change' | 'paid', a: Record<string, unknown>, orderId: number | null = null): number {
   const payload = { kind: kind === 'new' ? 'new_order' : kind, cakeName: '', cakeId: null, weightKg: null, qty: null, packagingLabel: '', packagingEur: null, decorLabel: '', decorEur: null,
-    dueDate: null, dueTime: null, recipient: '', quote: 'quero', quoteUk: 'хочу', separateFromLinked: false, ownerAgreed: true, clientLang: 'pt', wishes: '', agreedPriceEur: null, ...a };
+    dueDate: null, recipient: '', quote: 'quero', quoteUk: 'хочу', separateFromLinked: false, ownerAgreed: true, clientLang: 'pt', wishes: '', agreedPriceEur: null, ...a };
   return Number(db.prepare("INSERT INTO proposals(chat_id, kind, order_id, payload, status, fingerprint, quote_text, created_at) VALUES (?,?,?,?, 'open', ?, ?, ?)")
     .run(chatId, kind, orderId, JSON.stringify(payload), `fp-${Math.random()}`, String(a.quote ?? 'quero um bolo'), NOW).lastInsertRowid);
 }
