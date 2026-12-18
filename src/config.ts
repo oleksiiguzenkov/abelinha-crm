@@ -47,7 +47,12 @@ function need(env: NodeJS.ProcessEnv, key: string, minLen = 1): string {
 export function placeholderApiKey(v: string): boolean {
   // OpenAI keys start «sk-», ElevenLabs keys «sk_» (review 1 F5)
   const body = v.replace(/^sk[-_](?:proj-|svcacct-|admin-)?/i, '');
-  return /x{4,}|your|replace|key[-_ ]?here|goes[-_ ]?here|api[-_ ]?key|change[-_ ]?me|placeholder|example|dummy|<|>|\.\.\./i.test(body) || /^[0_-]*$/.test(body);
+  // «api-key» is not here: real keys may start with it (TypeSafe «apikey…», deploy 2026-12-18); it is checked for ElevenLabs only
+  return /x{4,}|your|replace|key[-_ ]?here|goes[-_ ]?here|change[-_ ]?me|placeholder|example|dummy|<|>|\.\.\./i.test(body) || /^[0_-]*$/.test(body);
+}
+/** ElevenLabs keys are «sk_» + hex, so a body naming «api key» is a template there (review 1 F5). */
+function placeholderElevenKey(v: string): boolean {
+  return placeholderApiKey(v) || /api[-_ ]?key/i.test(v.replace(/^sk_/i, ''));
 }
 function apiKey(env: NodeJS.ProcessEnv, key: string, minLen: number, mode: Config['env']): string {
   const v = need(env, key, minLen);
@@ -69,7 +74,7 @@ function elevenKey(env: NodeJS.ProcessEnv, mode: Config['env']): string | null {
   const v = (env.ELEVENLABS_API_KEY ?? '').trim();
   if (!v) return null;
   if (/\s/.test(v) || v.length < 20) throw new ConfigError('ELEVENLABS_API_KEY looks incomplete');
-  if (mode === 'production' && (PLACEHOLDER.test(v) || placeholderApiKey(v) || /change[-_ ]?me|placeholder/i.test(v))) throw new ConfigError('ELEVENLABS_API_KEY has a placeholder value');
+  if (mode === 'production' && (PLACEHOLDER.test(v) || placeholderElevenKey(v) || /change[-_ ]?me|placeholder/i.test(v))) throw new ConfigError('ELEVENLABS_API_KEY has a placeholder value');
   return v;
 }
 

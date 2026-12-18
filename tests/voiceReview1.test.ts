@@ -119,11 +119,21 @@ test('review1_f4_failed_run_does_not_spend_the_card', async () => {
 });
 
 test('review1_f5_placeholder_keys', () => {
-  for (const k of ['sk_your-elevenlabs-key', 'sk_elevenlabs-api-key-goes-here', 'sk_api_key_here_000000', 'sk_xxxxxxxxxxxxxxxxxxxxxxxx', 'sk-goes-here-0123456789', 'sk_API-KEY-1234567890abcdef'])
+  for (const k of ['sk_your-elevenlabs-key', 'sk_elevenlabs-api-key-goes-here', 'sk_api_key_here_000000', 'sk_xxxxxxxxxxxxxxxxxxxxxxxx', 'sk-goes-here-0123456789'])
     assert.equal(placeholderApiKey(k), true, k);
   for (const k of ['sk_3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e', 'sk-proj-a8F3kq92LmZx7Qw4Er5Ty6Ui'])
     assert.equal(placeholderApiKey(k), false, k);
   const prod = { ...TEST_ENV, ABELINHA_FAKES: '', NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://crm.abelinhafeliz.pt' };
   assert.equal(loadConfig({ ...prod, ELEVENLABS_API_KEY: 'sk_3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e' }).elevenKey?.startsWith('sk_3f9a'), true, 'the base env starts');
   assert.throws(() => loadConfig({ ...prod, ELEVENLABS_API_KEY: 'sk_elevenlabs-api-key-goes-here' }), /ELEVENLABS_API_KEY has a placeholder value/);
+  assert.throws(() => loadConfig({ ...prod, ELEVENLABS_API_KEY: 'sk_API-KEY-1234567890abcdef' }), /ELEVENLABS_API_KEY has a placeholder value/);
+});
+
+// Deploy 2026-12-18: the real TypeSafe key starts «apikey…» and the F5 rule refused it, so production did not start
+test('real_typesafe_key_starting_with_apikey_starts_in_production', () => {
+  const prod = { ...TEST_ENV, ABELINHA_FAKES: '', NODE_ENV: 'production', PUBLIC_ORIGIN: 'https://crm.abelinhafeliz.pt' };
+  for (const k of ['apikey_7Gq2Lm9Xc4Rt8Vb1Nz6Kw3Hd5Jf0Sa2Pe9Uy4Io7', 'apiKey-a8F3kq92LmZx7Qw4Er5Ty6Ui0Op1As2Df3Gh4Jk']) {
+    assert.equal(placeholderApiKey(k), false, k);
+    assert.equal(loadConfig({ ...prod, TYPESAFE_API_KEY: k }).typesafeKey, k);
+  }
 });
