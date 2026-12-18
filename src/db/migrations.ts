@@ -317,5 +317,10 @@ DELETE FROM settings WHERE key = 'usdToEur';
      the old spelling is written with an escape so no source file shows it. */ `
 UPDATE order_events SET text = replace(text, ' — через Абел\u0438нью', ' — через Абелінью') WHERE instr(text, ' — через Абел\u0438нью') > 0;
 UPDATE bake_events SET text = replace(text, ' — через Абел\u0438нью', ' — через Абелінью') WHERE instr(text, ' — через Абел\u0438нью') > 0;
+`,  /* 27: her own ElevenLabs phrases for the safety sweep (spec 2026-12-18 follow-ups): an HMAC of the text with its voice and
+     time and the generation's ids, never the text; a row is used up when its item is deleted and goes at 24 h. Additive only. */ `
+CREATE TABLE IF NOT EXISTS tts_spoken(id INTEGER PRIMARY KEY, hash TEXT NOT NULL, voice_id TEXT NOT NULL, at INTEGER NOT NULL,
+  request_id TEXT, history_item_id TEXT);
+CREATE INDEX IF NOT EXISTS tts_spoken_at ON tts_spoken(at);
 `,
 ];

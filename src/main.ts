@@ -2,6 +2,7 @@
 // (in fakes mode, for tests and the demo, it runs in-process instead).
 import { loadConfig, ConfigError } from './config.ts';
 import { openDb, ensurePrivateDir } from './db/index.ts';
+import { backfillLangs } from './domain/clients.ts';
 import { ensureChannels } from './channels/registry.ts';
 import { seedCatalog } from './domain/catalog.ts';
 import { buildApp } from './web/app.ts';
@@ -20,6 +21,8 @@ async function main() {
   const p = pathsFor(cfg.dataDir);
   ensurePrivateDir(p.dataDir); ensurePrivateDir(p.mediaDir);
   const db = openDb(p.dbFile);
+  // chats and clients get the language of their latest incoming message (spec 2026-12-18; idempotent)
+  backfillLangs(db);
   const now = () => Date.now();
   ensureChannels(db);
   seedCatalog(db, now());

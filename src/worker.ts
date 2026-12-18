@@ -111,8 +111,8 @@ async function main() {
     if (await refreshFx(db, now()) && (kvGet<{ date?: string }>(db, 'fx_usd_eur', {}).date === today || localTime(now()) >= '18:00')) kvSet(db, 'fx_done', today, now());
   }
   setInterval(() => { void fxDaily(); }, 15 * 60_000);
-  // ElevenLabs history items whose deletion failed right after speaking (spec decision 15)
-  const eleven = new ElevenLabs(db, cfg.elevenKey, cfg.elevenBaseUrl, now);
+  // ElevenLabs history items whose deletion failed right after speaking (spec decision 15), and the 24 h safety sweep of her own phrases
+  const eleven = new ElevenLabs(db, cfg.elevenKey, cfg.elevenBaseUrl, now, fetch, deriveKey(cfg.appSecret, 'tts-spoken'));
   setInterval(() => { void cleanupPass(db, eleven, now()).catch((e) => log('tts_cleanup_failed', { err: errCode(e) })); }, 60_000);
   void loop(); void daily(); void fxDaily();
   log('worker_started', {});

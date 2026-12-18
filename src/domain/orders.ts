@@ -6,7 +6,7 @@ import { DomainError, getCake, cakePhoto, getProduct } from './catalog.ts';
 import { getSettings, type Settings } from './settings.ts';
 import { quote, loadRecipe, type Quote, type Recipe, type RecipeLine } from './pricing.ts';
 import { canStep, canCancel, canClose, isOpen, STATUS_LABEL, type Status } from './orderStates.ts';
-import { createClient, getClient } from './clients.ts';
+import { createClient, getClient, syncLangs } from './clients.ts';
 import { isValidDate, daysBetween, localDate, monthOf } from '../lib/time.ts';
 import { eur, kg } from '../lib/money.ts';
 import { weekLoad } from './load.ts';
@@ -287,7 +287,7 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       if (!chat) throw new DomainError('chat_missing', 'Чат не знайдено', 409);
       channel = chat.channel;
       if (!clientId) clientId = chat.client_id ?? createClient(db, chat.title || 'Клієнт', '', ctx.now);
-      if (!chat.client_id) db.prepare('UPDATE chats SET client_id = ? WHERE id = ?').run(clientId, chat.id);
+      if (!chat.client_id) { db.prepare('UPDATE chats SET client_id = ? WHERE id = ?').run(clientId, chat.id); syncLangs(db, chat.id); }
     }
     // a typed name: the same rule as the client edit (one match → that client, none → new, several → refused) (review F1)
     if (!clientId && i.clientName?.trim()) clientId = clientByName(db, i.clientName, ctx.now);

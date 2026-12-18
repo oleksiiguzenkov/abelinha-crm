@@ -24,6 +24,8 @@ import type { Act } from '../src/voice/flow.ts';
 
 /** single phrases; each starts a new conversation */
 export const PHRASES = [
+  // a synonym of a catalogue cake (owner 2026-12-18 17:10): must become «Червоний оксамит» when the catalogue has it
+  'Створи замовлення на наступний вівторок для Марії, три кілограми червоного бархату',
   'Обіліня, що за торт ми сьогодні закрили.',
   'Абеліня, що сьогодні видали?',
   'Абелінья, які замовлення на завтра?',

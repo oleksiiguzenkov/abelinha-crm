@@ -62,9 +62,9 @@ export type AppVoice = VoiceDeps & { fakeEleven?: FakeElevenState };
 /** Real OpenAI → the real brain and ElevenLabs; the fake AI (tests, fakes mode) → the fake brain and a fake ElevenLabs server. */
 function voiceFor(deps: AppDeps, now: () => number): AppVoice {
   const store = new Dialogues();
-  if (deps.ai instanceof OpenAiClient) return { brain: new OpenAiBrain(deps.ai), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now), store };
-  const fe = fakeEleven();
-  return { brain: new FakeBrain(deps.ai instanceof FakeAi ? deps.ai : undefined), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now, fe.fetch), store, fakeEleven: fe.state };
+  if (deps.ai instanceof OpenAiClient) return { brain: new OpenAiBrain(deps.ai), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now, fetch, deriveKey(deps.cfg.appSecret, 'tts-spoken')), store };
+  const fe = fakeEleven(now);
+  return { brain: new FakeBrain(deps.ai instanceof FakeAi ? deps.ai : undefined), eleven: new ElevenLabs(deps.db, deps.cfg.elevenKey, deps.cfg.elevenBaseUrl, now, fe.fetch, deriveKey(deps.cfg.appSecret, 'tts-spoken')), store, fakeEleven: fe.state };
 }
 export interface Ctx extends AppDeps { now: () => number; secretKey: Buffer; https: boolean; lidl: LidlSite; lidlPlus: () => LidlShoppingApi }
 

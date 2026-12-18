@@ -23,6 +23,11 @@ export const IntentSchema = z.object({
   client2: n(z.string().max(120)),
   cake: n(z.string().max(120)),
   product: n(z.string().max(120)),
+  /** the words she used for the cake or product, as heard */
+  said: n(z.string().max(120)),
+  /** the catalogue cake / product she means, picked by the model from the ids it was given (per-call enum, like agreementSchema) */
+  cakeId: n(z.number().int()),
+  productId: n(z.number().int()),
   orderNo: n(z.number().int()),
   amountEur: n(z.number()),
   weightKg: n(z.number()),
@@ -49,14 +54,24 @@ export type Intent = z.infer<typeof IntentSchema>;
 export type Slots = Omit<Intent, 'kind' | 'action'>;
 
 export const EMPTY: Intent = {
-  kind: 'unclear', action: null, client: null, client2: null, cake: null, product: null, orderNo: null, amountEur: null, weightKg: null, qty: null, unit: null,
+  kind: 'unclear', action: null, client: null, client2: null, cake: null, product: null, said: null, cakeId: null, productId: null, orderNo: null, amountEur: null, weightKg: null, qty: null, unit: null,
   weekday: null, date: null, relDays: null, hour: null, minute: null, partOfDay: null, text: null, amountText: null, method: null, refund: null, field: null,
   choice: null, store: null, month: null, page: null, period: null,
 };
 export function intent(p: Partial<Intent>): Intent { return { ...EMPTY, ...p }; }
 
 /** What the brain knows: today and what Абелінья just asked. Never a client message (plan A28). */
-export interface BrainContext { today: string; weekday: string; action: ActionName | null; asked: string | null }
+export interface BrainContext { today: string; weekday: string; action: ActionName | null; asked: string | null; catalogue?: VoiceCatalogue }
+/** the shop's own names (spec 2026-12-18 17:10): cakes not archived (≤ 80, with PT names) and products (≤ 150) */
+export interface VoiceCatalogue { cakes: { id: number; name: string; pt: string }[]; products: { id: number; name: string }[] }
+/** The intent schema for one call: cakeId and productId can only be ids of the catalogue sent with it (or null). */
+export function intentSchemaFor(c: VoiceCatalogue) {
+  const cakeIds = c.cakes.map((x) => x.id); const productIds = c.products.map((x) => x.id);
+  return IntentSchema.extend({
+    cakeId: cakeIds.length ? z.literal(cakeIds).nullable() : z.null(),
+    productId: productIds.length ? z.literal(productIds).nullable() : z.null(),
+  });
+}
 
 export interface Choice { id: number; label: string; sub: string }
 export interface Card { title: string; lines: string[]; confirm: string; danger: boolean }

@@ -1,5 +1,6 @@
 // One turn of a dialogue: the owner's words → stop words, the brain's slots, the action's next step → her reply.
 // Nothing changes before the card's confirm; the confirm calls the domain function with the version the card was built from.
+import { voiceCatalogue, guardCatalogue } from './catalogue.ts';
 import { DomainError } from '../domain/catalog.ts';
 import { withVia } from '../domain/via.ts';
 import { weekdayName } from './words.ts';
@@ -163,8 +164,11 @@ export async function voiceTurn(v: VoiceDeps, a: Act, dlg: Dialogue, utterance: 
   if (CANCEL.test(u)) { v.store.close(dlg); return { say: SAY.cancelled, listen: false, closed: true }; }
   const d0 = dlg.draft;
   let i: Intent;
-  try { i = await v.brain.understand(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: d0?.action ?? null, asked: d0?.asked ?? null }); }
+  // the model sees the shop's own names and returns the exact one she means; a name she did not say is dropped
+  const catalogue = voiceCatalogue(a.db);
+  try { i = await v.brain.understand(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: d0?.action ?? null, asked: d0?.asked ?? null, catalogue }); }
   catch { throw new AiDown(); }
+  i = guardCatalogue(a.db, i, utterance);
   // while her question (or a list to pick from) is open, a reply that answers nothing is a miss — never the same question again
   const open = d0 && d0.asked ? d0 : null;
   switch (i.kind) {
@@ -188,7 +192,7 @@ export async function voiceTurn(v: VoiceDeps, a: Act, dlg: Dialogue, utterance: 
   const byDay = i.kind === 'question' && i.action === 'q_order' && !i.client && i.orderNo === null && !(d0?.asked && d0.action === 'q_order');
   if (i.kind === 'free' || (i.kind === 'question' && !i.action) || byDay) {
     let q;
-    try { q = await v.brain.query(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: null, asked: null }); }
+    try { q = await v.brain.query(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: null, asked: null, catalogue }); }
     catch { throw new AiDown(); }
     return toOut(v, dlg, d0 ?? newDraft('q_order'), freeAnswer(a, q, utterance));
   }
@@ -199,6 +203,9 @@ export async function voiceTurn(v: VoiceDeps, a: Act, dlg: Dialogue, utterance: 
   else return meaningful(u) ? honest(utterance) : { say: SAY.unclear, listen: true };
   const same = d === d0 && !!d0.asked;
   merge(d, i);
+  // the catalogue item the model picked by id (re-checked in guardCatalogue and again by pickCake/pickProduct); none → the words go to the old matcher
+  if (i.cakeId !== null) d.picks.cake = i.cakeId;
+  if (i.productId !== null) d.picks.product = i.productId;
   d.note = undefined;
   const st = await plan(a, d);
   const note = d.note; d.note = undefined;

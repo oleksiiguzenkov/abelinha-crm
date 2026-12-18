@@ -24,12 +24,20 @@ export const QuerySchema = z.object({
   client: z.string().max(120).nullable(),
   cake: z.string().max(120).nullable(),
   product: z.string().max(120).nullable(),
+  /** the catalogue cake / product meant, from the ids sent with this call (per-call enum) */
+  cakeId: z.number().int().nullable(),
+  productId: z.number().int().nullable(),
   status: z.enum(STATUSES),
   owes: z.boolean(),
   measure: z.enum(['count', 'list', 'sum_price', 'sum_owes', 'sum_paid', 'sum_weight']),
 });
 export type QuerySpec = z.infer<typeof QuerySchema>;
-export const NO_QUERY: QuerySpec = { answerable: false, subject: 'orders', from: null, to: null, dateBy: 'due', client: null, cake: null, product: null, status: 'any', owes: false, measure: 'list' };
+/** The query schema for one call: cakeId / productId only from the catalogue ids sent with it. */
+export function querySchemaFor(c: import('./types.ts').VoiceCatalogue) {
+  const cakeIds = c.cakes.map((x) => x.id); const productIds = c.products.map((x) => x.id);
+  return QuerySchema.extend({ cakeId: cakeIds.length ? z.literal(cakeIds).nullable() : z.null(), productId: productIds.length ? z.literal(productIds).nullable() : z.null() });
+}
+export const NO_QUERY: QuerySpec = { answerable: false, subject: 'orders', from: null, to: null, dateBy: 'due', client: null, cake: null, product: null, cakeId: null, productId: null, status: 'any', owes: false, measure: 'list' };
 
 export const SYS_QUERY = `The owner of a small home bakery in Portugal asks her CRM a question in Ukrainian (sometimes Russian). Turn it into ONE read-only filter; the CRM counts and answers itself. Never compute numbers yourself.
 answerable = false when the CRM's data cannot answer it (chat contents, opinions, the future beyond orders, anything not about orders, payments, products or cakes).
@@ -37,7 +45,7 @@ subject: orders (orders: cake, weight, client, due date, status, price, prepayme
 from/to: the period as YYYY-MM-DD, inclusive, computed from today («цього місяця» = first..last day of this month, «за грудень» = 1..31 December of the nearest such month not in the future, «за тиждень» = the last 7 days including today, «сьогодні» = today..today); null when no period is said.
 dateBy: due = by the order's due date (default; «на завтра», «що сьогодні видаємо»); created = when she says the order was taken/created; closed = when she says the order was closed («що ми сьогодні закрили» → status closed, dateBy closed, today..today).
 A question about orders by date or state without a client is answerable: never ask for a client.
-client: the client's name in nominative («Міри» → «Міра»), or null. cake: the cake's name in nominative singular («медовиків» → «Медовик»), or null. product: the product name, or null.
+client: the client's name in nominative («Міри» → «Міра»), or null. cake: the cake's name as said, nominative singular («медовиків» → «Медовик»), or null. product: the product name as said, or null. cakeId / productId: the id from «Catalogue cakes» / «Catalogue products» of the item she means, also by a synonym, translation or colloquial form («червоного бархату» → the id of «Червоний оксамит»); null when she names none or it could be two.
 status: any (all but cancelled), open (not yet closed or cancelled), or one status: new, prepaid, in_work, ready, issued, closed, cancelled.
 owes: true when she asks who has not paid / what is still to pay.
 measure: count («скільки замовлень»), list («які», «хто»), sum_price (total price), sum_owes (total still to pay), sum_paid (total paid), sum_weight (total kilograms).
@@ -81,7 +89,7 @@ function ordersAnswer(a: Act, q: QuerySpec, from: string | null, to: string | nu
     if (q.dateBy === 'closed' && !day) return false;
     if ((from && day < from) || (to && day > to)) return false;
     if (cl.ids && (o.client_id === null || !cl.ids.includes(o.client_id))) return false;
-    if (q.cake && !score(q.cake, [o.cake_name])) return false;
+    if (q.cakeId !== null ? o.cake_id !== q.cakeId : q.cake && !score(q.cake, [o.cake_name])) return false;
     if (owesOnly && owedCents(a.db, o, a.settings) <= 0) return false;
     return true;
   });
@@ -105,7 +113,8 @@ function ordersAnswer(a: Act, q: QuerySpec, from: string | null, to: string | nu
 
 function productsAnswer(a: Act, q: QuerySpec): Step {
   const link: Link = { href: '/prices', label: 'Ціни' };
-  const list = q.product ? findProducts(a.db, q.product) : (a.db.prepare('SELECT * FROM products ORDER BY name').all() as Product[]);
+  const byId = q.productId !== null ? (a.db.prepare('SELECT * FROM products WHERE id = ?').all(q.productId) as Product[]) : null;
+  const list = byId && byId.length ? byId : q.product ? findProducts(a.db, q.product) : (a.db.prepare('SELECT * FROM products ORDER BY name').all() as Product[]);
   if (!list.length) return tell(q.product ? `Продукту «${q.product}» немає в цінах.` : 'У цінах ще немає продуктів.', link);
   const unit: Record<string, string> = { g: 'г', ml: 'мл', pcs: 'шт' };
   const line = (p: Product) => `${p.name} — ${p.price_cents !== null ? eur(p.price_cents) : 'без ціни'} за ${p.pack_qty} ${unit[p.base_unit]}${p.store ? `, ${p.store}` : ''}`;
@@ -116,7 +125,7 @@ function productsAnswer(a: Act, q: QuerySpec): Step {
 function cakesAnswer(a: Act, q: QuerySpec): Step {
   const link: Link = { href: '/recipes', label: 'Рецепти' };
   const all = a.db.prepare('SELECT * FROM cakes WHERE archived = 0 ORDER BY name').all() as Cake[];
-  const list = q.cake ? all.filter((c) => score(q.cake!, [c.name, c.name_pt ?? ''].filter(Boolean))) : all;
+  const list = q.cakeId !== null ? all.filter((c) => c.id === q.cakeId) : q.cake ? all.filter((c) => score(q.cake!, [c.name, c.name_pt ?? ''].filter(Boolean))) : all;
   if (!list.length) return tell(q.cake ? `Торта «${q.cake}» немає в каталозі.` : 'У каталозі ще немає тортів.', link);
   const line = (c: Cake) => `${c.name} — ${eur(c.price_cents)} за ${c.unit === 'kg' ? 'кг' : 'шт'}`;
   if (list.length === 1) return tell(`${line(list[0])}.`, link);

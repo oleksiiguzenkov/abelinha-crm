@@ -15,7 +15,7 @@ import { linkMessage, unlinkMessage, windowMessages } from '../../domain/message
 import { queueSend } from '../../domain/outbox.ts';
 import { channels, channelInfo, policyFor } from '../../channels/registry.ts';
 import { getSettings } from '../../domain/settings.ts';
-import { getClient, updateClient, mergeClients, clientForChat } from '../../domain/clients.ts';
+import { getClient, updateClient, mergeClients, clientForChat, clientLangFromMessages, langName } from '../../domain/clients.ts';
 import { unreadChats } from '../../domain/unread.ts';
 import { eraseClient, eraseChat, exportClient } from '../../domain/privacy.ts';
 import { DomainError } from '../../domain/catalog.ts';
@@ -277,7 +277,7 @@ ${rows.length ? html`<div class="list">${rows.map((c) => html`<a class="row" hre
     const others = db.prepare('SELECT id, name FROM clients WHERE id != ? AND erased_at IS NULL ORDER BY name COLLATE NOCASE LIMIT 500').all(id) as { id: number; name: string }[];
     const body = html`${topbar(c.name, { back: '/clients' })}${errorSummary(errors)}
 <div class="cols"><div class="stack">
-<div class="grid3"><div class="stat"><span class="label">Замовлень</span><strong>${orders.length}</strong></div><div class="stat"><span class="label">Сплачено</span><strong>${eur(spent)}</strong></div><div class="stat"><span class="label">Мова</span><strong>${c.lang ?? '—'}</strong></div></div>
+<div class="grid3"><div class="stat"><span class="label">Замовлень</span><strong>${orders.length}</strong></div><div class="stat"><span class="label">Сплачено</span><strong>${eur(spent)}</strong></div><div class="stat"><span class="label">Мова</span><strong class="word" lang="uk">${langName(clientLangFromMessages(db, id) ?? c.lang)}</strong></div></div>
 ${section('Чати', chats.length ? html`<div class="list">${chats.map((x) => html`<a class="row" href="/chats/${x.id}">${channelTag(x.channel)} ${x.title}</a>`)}</div>` : html`<p class="small muted">Чатів немає.</p>`)}
 ${section('Замовлення', orders.length ? html`<div class="stack">${orders.map((o) => orderRow(db, o, { showDate: true }))}</div>` : html`<p class="small muted">Замовлень немає.</p>`)}
 </div><div class="stack">

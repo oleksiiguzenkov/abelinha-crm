@@ -11,7 +11,7 @@ import { localDate } from '../../lib/time.ts';
 import { log, errCode } from '../../lib/log.ts';
 import { voiceTurn, voiceConfirm, pick, AiDown, SAY, type VoiceDeps, type Out } from '../../voice/engine.ts';
 import { newId, type Dialogue } from '../../voice/dialogue.ts';
-import { speak, silentReason, saveCandidates, type VoiceCandidate } from '../../voice/speech.ts';
+import { speak, silentReason, saveCandidates, testVoice, type VoiceCandidate } from '../../voice/speech.ts';
 import type { Act } from '../../voice/flow.ts';
 
 const MAX_TEXT = 1000;
@@ -126,10 +126,18 @@ export function registerVoice(app: FastifyInstance, ctx: Ctx, v: VoiceDeps) {
     } catch (e) { log('voice_list_failed', { err: errCode(e) }); return see(reply, '/more/settings?t=voice_failed#voice'); }
   });
   app.post('/more/voice/pick', async (req, reply) => {
-    const c = kvGet<VoiceCandidate[]>(db, 'voice_candidates', [])[Number(body(req).pick)];
+    // only a plain index of the shown list (review 1, F3: '' or an array must not pick the first voice)
+    const raw = body(req).pick;
+    if (typeof raw !== 'string' || !/^\d{1,2}$/.test(raw)) return reply.code(400).header('Cache-Control', 'no-store').type('text/plain; charset=utf-8').send('Bad request');
+    const c = kvGet<VoiceCandidate[]>(db, 'voice_candidates', [])[Number(raw)];
     if (!c) return see(reply, '/more/settings#voice');
     try {
-      const id = await v.eleven.addVoice(c);
+      // a premade voice is already in every account; a library one is added first. Either way it is saved only after it
+      // spoke a short test phrase: on the free plan a library voice answers 402 and is not saved (spec 2026-12-18 follow-ups)
+      const id = c.kind === 'premade' ? c.voiceId : await v.eleven.addVoice(c);
+      const t = await testVoice(db, v.eleven, id, ctx.now);
+      if (t === 'paid') { log('voice_pick_paid', {}); return see(reply, '/more/settings?t=voice_paid#voice'); }
+      if (t !== 'ok') { log('voice_pick_failed', { err: 'test' }); return see(reply, '/more/settings?t=voice_failed#voice'); }
       saveSettings(db, { voiceId: id, voiceName: c.name, voiceSource: c.voiceId });
       return see(reply, '/more/settings?t=voice_picked#voice');
     } catch (e) { log('voice_pick_failed', { err: errCode(e) }); return see(reply, '/more/settings?t=voice_failed#voice'); }

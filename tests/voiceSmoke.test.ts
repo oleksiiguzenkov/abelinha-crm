@@ -25,7 +25,8 @@ test('voice smoke script is read-only', async () => {
   }) as unknown as typeof fetch;
   const lines = await smoke(file, { openaiKey: 'sk-test-0123456789abcdefghij', openaiBaseUrl: 'https://api.example.invalid/v1', sttApiKey: 'x', sttBaseUrl: 'https://api.example.invalid/v1', sttModel: 'm' }, { fetchFn, print: () => {} });
   const out = lines.join('\n');
-  assert.equal(PHRASES.length, 20);
+  assert.equal(PHRASES.length, 21);
+  assert.ok(PHRASES.some((p) => p.includes('червоного бархату')), 'the catalogue-synonym phrase (2026-12-18 17:10)');
   assert.ok(PHRASES.includes('Сьогодні отримала передоплату. Скільки вона складала?'));
   assert.equal((out.match(/^» /gm) ?? []).length, PHRASES.length + DIALOGUE.length);
   assert.match(out, /» Обіліня, що за торт ми сьогодні закрили\.\n {2}kind=free action=-/);

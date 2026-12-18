@@ -16,6 +16,7 @@ import { OpenAiBrain } from '../src/voice/brain.ts';
 import { NO_QUERY, normPeriod, type QuerySpec } from '../src/voice/free.ts';
 import { zonedToUtc } from '../src/lib/time.ts';
 import { migrate, type DB } from '../src/db/index.ts';
+import { MIGRATIONS } from '../src/db/migrations.ts';
 import type { Intent } from '../src/voice/types.ts';
 import type { OpenAiClient } from '../src/ai/openai.ts';
 
@@ -328,7 +329,7 @@ test('migration renames via marker', async () => {
   const other = 'нотатка: Абел\u0438нья';
   w.db.prepare("INSERT INTO order_events(order_id, at, kind, text) VALUES (?, ?, 'note', ?), (?, ?, 'note', ?)").run(s.olenaOrder, NOW, old, s.olenaOrder, NOW, other);
   w.db.pragma('user_version = 25');
-  assert.equal(migrate(w.db), 1);
+  assert.equal(migrate(w.db), MIGRATIONS.length - 25, 'migration 26 and every later one ran');
   const texts = (w.db.prepare('SELECT text FROM order_events WHERE order_id = ? ORDER BY id').all(s.olenaOrder) as { text: string }[]).map((x) => x.text);
   assert.ok(texts.map(sp).includes('передоплату отримано: 5,00 € — через Абелінью.'));
   assert.ok(texts.includes(other), 'other text is untouched');

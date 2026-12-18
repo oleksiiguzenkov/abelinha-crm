@@ -5,6 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import type { DB } from './db/index.ts';
 import { FakeAi, type AiClient } from './ai/client.ts';
 import { FakeBrain } from './voice/brain.ts';
+import { FAKE_PREMADE } from './voice/speech.ts';
+import { clientForChat } from './domain/clients.ts';
 import type { JevClient } from './ai/jev.ts';
 import { setAdapter } from './channels/registry.ts';
 import { fakeAdapters } from './channels/adapters.ts';
@@ -58,7 +60,12 @@ export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, no
   // Абелінья: what the fake brain hears next and reads from it (parts of Intent); what the fake ElevenLabs answered
   app.post('/__test/voice', async (req, reply) => {
     const v = (app as unknown as { voice?: import('./web/app.ts').AppVoice }).voice;
-    const b = req.body as { intents?: Partial<import('./voice/types.ts').Intent>[]; queries?: Partial<import('./voice/free.ts').QuerySpec>[]; transcripts?: string[]; down?: boolean; reset?: boolean };
+    const b = req.body as { intents?: Partial<import('./voice/types.ts').Intent>[]; queries?: Partial<import('./voice/free.ts').QuerySpec>[]; transcripts?: string[]; down?: boolean; reset?: boolean; eleven?: { freePlan?: boolean; premade?: boolean } };
+    // the fake ElevenLabs account: free plan (library voices answer 402), premade voices listed
+    if (v?.fakeEleven && b.eleven) {
+      if (b.eleven.freePlan !== undefined) v.fakeEleven.freePlan = b.eleven.freePlan;
+      if (b.eleven.premade !== undefined) v.fakeEleven.premade = b.eleven.premade ? FAKE_PREMADE.map((x) => ({ ...x, labels: { ...x.labels } })) : [];
+    }
     if (v?.brain instanceof FakeBrain) {
       if (b.reset) { v.brain.intents.length = 0; v.brain.queries.length = 0; v.brain.transcripts.length = 0; v.brain.inputs.length = 0; v.store.skewMs += 3600_000; }
       v.brain.intents.push(...(b.intents ?? [])); v.brain.queries.push(...(b.queries ?? [])); v.brain.transcripts.push(...(b.transcripts ?? []));
@@ -85,8 +92,10 @@ export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, no
     return reply.send({ ok: true });
   });
   app.post('/__test/ingest', async (req, reply) => {
-    const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out' };
+    const b = req.body as { channel: string; chat: string; title: string; text: string; dir?: 'in' | 'out'; client?: boolean };
     ingest(db, b.channel, { chatExternalId: b.chat, chatTitle: b.title, externalId: `t-${Date.now()}-${Math.random()}`, direction: b.dir ?? 'in', text: b.text, sentAt: now() }, { now: now() });
+    // the chat already belongs to a client (as after a first order)
+    if (b.client) clientForChat(db, (db.prepare('SELECT id FROM chats WHERE channel = ? AND external_id = ?').get(b.channel, b.chat) as { id: number }).id, now());
     await pass(db, ai, now, { mediaDir, jev });
     return reply.send({ ok: true });
   });

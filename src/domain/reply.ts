@@ -9,6 +9,7 @@ import { getSettings } from './settings.ts';
 import { eur } from '../lib/money.ts';
 import { kg } from '../lib/money.ts';
 import { detectLang } from '../lib/lang.ts';
+import { chatLangFromMessages } from './clients.ts';
 
 export const LANGS: Record<string, string> = { pt: 'Português', en: 'English', es: 'Español', fr: 'Français', uk: 'Українська', ru: 'Русский', de: 'Deutsch', it: 'Italiano' };
 
@@ -40,6 +41,9 @@ export function replyLangChoice(v: string | undefined): string {
 
 /** Local guess of the client's latest language, for the «авто» hint before any draft (no AI). */
 export function latestClientLang(db: DB, chatId: number): string | null {
+  // the detected language of the latest incoming message first (spec 2026-12-18), the local guess only before that
+  const known = chatLangFromMessages(db, chatId);
+  if (known) return known;
   const t = latestClientLines(chatLines(db, chatId)).map((l) => l.text).join(' ').trim();
   return t ? detectLang(t) : null;
 }

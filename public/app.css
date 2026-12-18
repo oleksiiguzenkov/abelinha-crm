@@ -297,6 +297,10 @@ button.check[aria-pressed="true"] { background: var(--sage); border-color: var(-
 .seg a.on, .seg a[aria-current] { background: var(--cocoa); color: var(--on-dark); border-color: var(--cocoa); }
 @media (max-width: 420px) { ul.shop .btn.sm { padding: 0 8px; font-size: 12px; } ul.shop .pt { display: block; } }
 .stat { min-width: 0; } .stat strong { display: block; font-size: clamp(16px, 5.2vw, 22px); overflow-wrap: anywhere; }
+/* a word value (the client's language) wraps between words only, a step smaller */
+.stat strong.word { font-size: clamp(15px, 4.4vw, 20px); overflow-wrap: normal; hyphens: auto; }
+/* voice candidates on a phone: name and notes full width, buttons below */
+@media (max-width: 420px) { .voice-cands .row { flex-wrap: wrap; } .voice-cands .row .grow { flex-basis: 100%; } }
 @media (max-width: 420px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 figure.chart { margin: 0; max-width: 100%; }
 .cakepick { overflow-x: auto; scroll-snap-type: x proximity; max-width: 100%; } .cakeopt { scroll-snap-align: start; position: relative; }
