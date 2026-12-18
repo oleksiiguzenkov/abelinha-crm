@@ -12,6 +12,12 @@ const MAX_DIALOGUES = 200;
 export interface Draft {
   action: ActionName; slots: Slots; picks: Record<string, number>; asked: string | null;
   choices: { key: string; list: Choice[] } | null;
+  /** answers that did not fill the asked slot (owner 2026-12-18: no question loops; 2 misses → she stops) */
+  misses?: number;
+  /** what the open question asks (`stepKey`): the slot, or `choose:key:ids`; misses reset only when it changes */
+  wanted?: string | null;
+  /** said before the next step, e.g. which order she took by the date (owner 2026-12-18) */
+  note?: string;
 }
 export interface Pending { token: string; card: Card; draft: Draft; run: (a: import('./flow.ts').Act, token: string) => Done | Promise<Done> }
 export interface Dialogue {

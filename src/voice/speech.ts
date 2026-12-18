@@ -1,4 +1,4 @@
-// Абелинья's voice: ElevenLabs text-to-speech, server side only (the key never reaches the browser).
+// Абелінья's voice: ElevenLabs text-to-speech, server side only (the key never reaches the browser).
 // REST shapes read 2026-12-18: POST /v1/text-to-speech/{voice_id} (xi-api-key, output_format, enable_logging),
 // GET /v1/history, DELETE /v1/history/{history_item_id}, GET /v1/shared-voices, POST /v1/voices/add/{public_user_id}/{voice_id}
 // (elevenlabs.io/docs/api-reference/...). Nothing is stored: the audio goes to the browser once, the history item is deleted
@@ -74,7 +74,7 @@ export class ElevenLabs {
   /** Adds a library voice to the account; returns the voice id to use for speech. */
   async addVoice(c: VoiceCandidate): Promise<string> {
     const r = await this.call(`/v1/voices/add/${encodeURIComponent(c.publicOwnerId)}/${encodeURIComponent(c.voiceId)}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ new_name: `Абелинья (${c.name})`.slice(0, 80) }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ new_name: `Абелінья (${c.name})`.slice(0, 80) }),
     });
     if (!r.ok) throw new SpeechError(`add_voice_http_${r.status}`);
     const j = (await r.json()) as { voice_id?: string };
@@ -95,7 +95,7 @@ export class ElevenLabs {
   }
 }
 
-/** Why Абелинья stays silent now, or null when she may speak (decision 10: no key, off, no voice, budget spent). */
+/** Why Абелінья stays silent now, or null when she may speak (decision 10: no key, off, no voice, budget spent). */
 export function silentReason(db: DB, el: ElevenLabs, now: number): string | null {
   const s = getSettings(db);
   if (!el.configured) return 'no_key';

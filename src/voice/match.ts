@@ -70,7 +70,7 @@ export function clientOrders(db: DB, clientId: number, o: { open?: boolean } = {
   return o.open ? rows.filter((x) => isOpen(x.status)) : rows;
 }
 export interface ChatRow { id: number; channel: string; title: string; hidden: number }
-/** The client's chats that Абелинья may touch: never a hidden or erased one (owner 2026-12-17). */
+/** The client's chats that Абелінья may touch: never a hidden or erased one (owner 2026-12-17). */
 export function clientChats(db: DB, clientId: number): { usable: ChatRow[]; hidden: number } {
   const rows = db.prepare('SELECT id, channel, title, hidden, erased FROM chats WHERE client_id = ? ORDER BY last_message_at DESC, id DESC').all(clientId) as (ChatRow & { erased: number })[];
   return { usable: rows.filter((r) => !r.hidden && !r.erased), hidden: rows.filter((r) => r.hidden && !r.erased).length };

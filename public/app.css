@@ -1147,7 +1147,7 @@ ol.vids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 main:has(.find .pics) .shot-top .web-chosen .pic, body:has(.pics) .shot-own { display: none; }
 label.shot-own { flex-wrap: nowrap; } .shot-own input { flex: none; }
 
-/* ---------- Абелинья (spec 2026-12-18): the bee button, her panel, cards; «Інше» in Закупи */
+/* ---------- Абелінья (spec 2026-12-18): the bee button, her panel, cards; «Інше» in Закупи */
 .bee { position: fixed; right: 20px; bottom: calc(var(--tab) + 16px); z-index: 22; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%;
   background: radial-gradient(circle at 50% 40%, #FFF8E4, var(--honey-tint)); box-shadow: 0 8px 20px rgba(122,82,6,.28), inset 0 0 0 2px var(--honey-light); cursor: pointer; display: grid; place-items: center; }
 .bee[hidden] { display: none; }
@@ -1156,6 +1156,8 @@ body:has(.fab) .bee { bottom: calc(var(--tab) + 88px); }
 body:has(.sticky-actions) .bee { bottom: calc(var(--tab) + 96px); }
 body:has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 100px); }
 body:has(.fab):has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 170px); }
+/* a sticky action bar scrolled to the end stops above the bee, not under it (owner 2026-12-18: the bee covered a button) */
+body:has(.sticky-actions):has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 170px); }
 .bee[data-state="listening"] { box-shadow: 0 0 0 4px var(--honey), 0 8px 20px rgba(122,82,6,.28); }
 @media (prefers-reduced-motion: no-preference) {
   .bee[data-state="listening"]::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid var(--honey); animation: bee-ring 1.2s var(--ease, ease-out) infinite; }
@@ -1174,9 +1176,9 @@ body:has(.fab):has(.bee:not([hidden])) main { padding-bottom: calc(var(--tab) + 
 .bee-panel { bottom: calc(var(--tab) + 80px); max-height: min(calc(100dvh - var(--tab) - 96px), 620px); }
 body:has(.fab) .bee-panel { bottom: calc(var(--tab) + 152px); max-height: min(calc(100dvh - var(--tab) - 168px), 620px); }
 body:has(.sticky-actions) .bee-panel { bottom: calc(var(--tab) + 160px); max-height: min(calc(100dvh - var(--tab) - 176px), 620px); }
-@media (min-width: 768px) { .bee { right: 28px; bottom: 28px; } body:has(.fab) .bee { bottom: 100px; } body:has(.sticky-actions) .bee { bottom: 96px; }
+@media (min-width: 768px) { .bee { right: 28px; bottom: 28px; } body:has(.fab) .bee { bottom: calc(var(--tab) + 92px); } body:has(.sticky-actions) .bee { bottom: 96px; }
   .bee-panel, body:has(.fab) .bee-panel, body:has(.sticky-actions) .bee-panel { left: auto; right: 28px; bottom: 96px; width: 400px; max-height: min(calc(100dvh - 120px), 680px); }
-  body:has(.fab) .bee-panel { bottom: 168px; max-height: min(calc(100dvh - 192px), 680px); } body:has(.sticky-actions) .bee-panel { bottom: 164px; } }
+  body:has(.fab) .bee-panel { bottom: calc(var(--tab) + 160px); max-height: min(calc(100dvh - var(--tab) - 184px), 680px); } body:has(.sticky-actions) .bee-panel { bottom: 164px; } }
 .bee-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 14px; border-bottom: 1px solid var(--line-soft); }
 .bee-head img { width: 44px; height: 44px; object-fit: contain; flex: none; }
 .bee-head h2 { margin: 0; font: 800 17px/1.2 var(--sans); }
@@ -1190,6 +1192,8 @@ body:has(.sticky-actions) .bee-panel { bottom: calc(var(--tab) + 160px); max-hei
 .bee-card.danger { border-color: var(--berry); box-shadow: inset 4px 0 0 var(--berry); }
 .bee-card h3 { margin: 0; font: 800 16px/1.25 var(--sans); }
 .bee-card ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.bee-card.info { background: var(--card); }
+.bee-card.info ul { gap: 4px; }
 .bee-card .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .bee-card .acts .btn { flex: 1 1 auto; }
 .btn.danger.strong { background: var(--berry); color: #fff; border-color: var(--berry); }

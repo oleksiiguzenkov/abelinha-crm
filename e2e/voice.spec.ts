@@ -1,4 +1,4 @@
-// Абелинья in a real browser (spec 2026-12-18): the bee, the panel, cards, choices, questions, settings, «Інше».
+// Абелінья in a real browser (spec 2026-12-18): the bee, the panel, cards, choices, questions, settings, «Інше».
 // The microphone is Chrome's fake device fed with a silent file; the words come from the fake brain (/__test/voice).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,10 +23,10 @@ async function hear(page: Page, ...intents: Record<string, unknown>[]) {
 async function more(page: Page, ...intents: Record<string, unknown>[]) {
   await page.request.post('/__test/voice', { data: { intents }, headers: ORIGIN });
 }
-const bee = (page: Page) => page.getByRole('button', { name: 'Абелинья — голосовий помічник' });
-const panel = (page: Page) => page.getByRole('dialog', { name: 'Абелинья' });
+const bee = (page: Page) => page.getByRole('button', { name: 'Абелінья — голосовий помічник' });
+const panel = (page: Page) => page.getByRole('dialog', { name: 'Абелінья' });
 async function say(page: Page, text: string) {
-  await panel(page).getByRole('textbox', { name: 'Написати Абелиньї' }).fill(text);
+  await panel(page).getByRole('textbox', { name: 'Написати Абеліньї' }).fill(text);
   await panel(page).getByRole('button', { name: 'Надіслати' }).click();
 }
 /** a new order by voice, confirmed: returns its id */
@@ -71,7 +71,7 @@ test('new order by voice', async ({ page }) => {
   await expect(card.getByRole('button', { name: 'Підтвердити' })).toBeDisabled();
   await panel(page).getByRole('link', { name: 'Відкрити замовлення' }).click();
   await expect(page.locator('main')).toContainText('Міра Е2Е');
-  await expect(page.locator('main')).toContainText('через Абелинью');
+  await expect(page.locator('main')).toContainText('через Абелінью');
 });
 
 test('prepayment by voice', async ({ page }) => {
@@ -85,7 +85,7 @@ test('prepayment by voice', async ({ page }) => {
   await card.getByRole('button', { name: 'Підтвердити' }).click();
   await expect(panel(page).getByText('Передоплату записано.')).toBeVisible();
   await page.goto(`/orders/${id}`);
-  await expect(page.locator('main')).toContainText(/передоплату отримано: 20,00.€ — через Абелинью/);
+  await expect(page.locator('main')).toContainText(/передоплату отримано: 20,00.€ — через Абелінью/);
 });
 
 test('asks which order', async ({ page }) => {
@@ -112,7 +112,7 @@ test('close button', async ({ page }) => {
   await expect(panel(page)).toBeHidden();
   await expect(bee(page)).toBeFocused();
   await bee(page).click();
-  await panel(page).getByRole('button', { name: 'Закрити Абелинью' }).click();
+  await panel(page).getByRole('button', { name: 'Закрити Абелінью' }).click();
   await expect(panel(page)).toBeHidden();
   // «стоп» closes too
   await hear(page);
@@ -193,7 +193,7 @@ test('accessible bee', async ({ page }) => {
   await bee(page).focus();
   await page.keyboard.press('Enter');
   await expect(panel(page)).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: 'Закрити Абелинью' })).toBeFocused();
+  await expect(panel(page).getByRole('button', { name: 'Закрити Абелінью' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   await page.setViewportSize({ width: 320, height: 700 });
@@ -220,5 +220,40 @@ test('screenshots', async ({ page }) => {
     await page.screenshot({ path: `.tmp/voice-danger-${w}.png` });
     await page.goto('/shopping'); await page.screenshot({ path: `.tmp/voice-shopping-${w}.png` });
     await page.goto('/more/settings#voice'); await page.screenshot({ path: `.tmp/voice-settings-${w}.png` });
+  }
+});
+
+test('payments question shows lines', async ({ page }) => {
+  const id = await newOrder(page, 'Ніна Оплата', 7);
+  await hear(page, { action: 'order_prepay', client: 'Ніна Оплата', amountEur: 15 });
+  await page.goto(`/orders/${id}`);
+  await bee(page).click();
+  await say(page, 'Ніна дала 15 євро');
+  await panel(page).getByRole('group', { name: /^Передоплата 15,00/ }).getByRole('button', { name: 'Підтвердити' }).click();
+  await expect(panel(page).getByText('Передоплату записано.')).toBeVisible();
+  await hear(page, { action: 'q_paid', client: 'Ніна Оплата', relDays: 0 });
+  await say(page, 'Сьогодні отримала передоплату від Ніни. Скільки вона складала?');
+  await expect(panel(page).getByText(/^Сьогодні від Ніни Оплата отримано 15,00.€: 1 передоплата\./)).toBeVisible();
+  const info = panel(page).getByRole('group', { name: 'Оплати' });
+  await expect(info).toContainText(/Ніна Оплата — Медовик 1,5 кг, на \d+ \S+: передоплата 15,00.€/);
+  await expect(info.getByRole('button')).toHaveCount(0);
+  // an understood request she cannot do: the honest reply with the quote, never «Не розчула»
+  await more(page, { kind: 'cant' });
+  await say(page, 'надрукуй мені чек');
+  await expect(panel(page).getByText(/^Почула: «надрукуй мені чек»\. Такого я поки не вмію\./)).toBeVisible();
+  await expect(panel(page).getByText('Не розчула, повторіть, будь ласка.')).toHaveCount(0);
+});
+
+test('design screenshots questions', async ({ page }) => {
+  for (const [w, h] of [[1280, 800], [390, 844]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await hear(page, { action: 'q_paid', period: 'week' });
+    await page.goto('/orders');
+    await bee(page).click();
+    await say(page, 'скільки оплат за тиждень');
+    await expect(panel(page).getByText(/^З \d+ /)).toBeVisible();
+    await page.screenshot({ path: `.tmp/design/voice-paid-${w}.png` });
+    await page.goto('/orders');
+    await page.screenshot({ path: `.tmp/design/orders-bee-${w}.png` });
   }
 });

@@ -1,4 +1,4 @@
-// What the voice model may return: slots only, from a fixed list (spec 2026-12-18, plan C2). Every word Абелинья says is built by the server.
+// What the voice model may return: slots only, from a fixed list (spec 2026-12-18, plan C2). Every word Абелінья says is built by the server.
 import { z } from 'zod';
 
 export const ACTIONS = [
@@ -9,7 +9,7 @@ export const ACTIONS = [
   'shop_bought', 'shop_home', 'free_add', 'free_remove', 'lidl_send', 'product_add', 'product_price', 'product_delete',
   'cake_price', 'recipe_amount', 'recipe_archive', 'client_edit', 'client_merge', 'chat_reply', 'chat_hide', 'chat_link',
   // questions (read only)
-  'q_due', 'q_owes', 'q_buy', 'q_month', 'q_order',
+  'q_due', 'q_owes', 'q_buy', 'q_month', 'q_order', 'q_paid',
 ] as const;
 export type ActionName = typeof ACTIONS[number];
 
@@ -17,7 +17,7 @@ export const MANUAL_PAGES = ['login', 'password', 'devices', 'connections', 'set
 
 const n = <T extends z.ZodType>(t: T) => t.nullable();
 export const IntentSchema = z.object({
-  kind: z.enum(['action', 'question', 'answer', 'choose', 'cancel', 'confirm', 'manual_only', 'outside', 'unclear']),
+  kind: z.enum(['action', 'question', 'free', 'cant', 'answer', 'choose', 'cancel', 'confirm', 'manual_only', 'outside', 'unclear']),
   action: n(z.enum(ACTIONS)),
   client: n(z.string().max(120)),
   client2: n(z.string().max(120)),
@@ -43,6 +43,7 @@ export const IntentSchema = z.object({
   store: n(z.string().max(40)),
   month: n(z.string().max(7)),
   page: n(z.enum(MANUAL_PAGES)),
+  period: n(z.enum(['day', 'week', 'month', 'all'])),
 });
 export type Intent = z.infer<typeof IntentSchema>;
 export type Slots = Omit<Intent, 'kind' | 'action'>;
@@ -50,13 +51,15 @@ export type Slots = Omit<Intent, 'kind' | 'action'>;
 export const EMPTY: Intent = {
   kind: 'unclear', action: null, client: null, client2: null, cake: null, product: null, orderNo: null, amountEur: null, weightKg: null, qty: null, unit: null,
   weekday: null, date: null, relDays: null, hour: null, minute: null, partOfDay: null, text: null, amountText: null, method: null, refund: null, field: null,
-  choice: null, store: null, month: null, page: null,
+  choice: null, store: null, month: null, page: null, period: null,
 };
 export function intent(p: Partial<Intent>): Intent { return { ...EMPTY, ...p }; }
 
-/** What the brain knows: today and what Абелинья just asked. Never a client message (plan A28). */
+/** What the brain knows: today and what Абелінья just asked. Never a client message (plan A28). */
 export interface BrainContext { today: string; weekday: string; action: ActionName | null; asked: string | null }
 
 export interface Choice { id: number; label: string; sub: string }
 export interface Card { title: string; lines: string[]; confirm: string; danger: boolean }
 export interface Done { say: string; link?: { href: string; label: string } }
+/** A read-only card under her answer: details that are shown, not spoken (plan C3). */
+export interface Info { title: string; lines: string[] }

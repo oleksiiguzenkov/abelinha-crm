@@ -3,11 +3,13 @@
 import { DomainError } from '../domain/catalog.ts';
 import { withVia } from '../domain/via.ts';
 import { weekdayName } from './words.ts';
-import { EMPTY, type ActionName, type Intent, type Card, type Choice } from './types.ts';
+import { EMPTY, type ActionName, type Intent, type Card, type Choice, type Info } from './types.ts';
+import { freeAnswer, quote } from './free.ts';
 import { newId, type Dialogue, type Dialogues, type Draft } from './dialogue.ts';
 import type { VoiceBrain } from './brain.ts';
 import type { ElevenLabs } from './speech.ts';
-import { type Act, type Step, type Handler, type Link } from './flow.ts';
+import { type Act, type Step, type Handler, type Link, orderChoice } from './flow.ts';
+import type { Order } from '../domain/orders.ts';
 import * as O from './actions/orders.ts';
 import * as B from './actions/bakes.ts';
 import * as S from './actions/shop.ts';
@@ -25,7 +27,7 @@ const HANDLERS: Record<ActionName, Handler> = {
   shop_bought: S.shopBought, shop_home: S.shopHome, free_add: S.freeAdd, free_remove: S.freeRemove, lidl_send: S.lidlSend,
   product_add: C.productAdd, product_price: C.productPrice, product_delete: C.productDelete, cake_price: C.cakePrice, recipe_amount: C.recipeAmount, recipe_archive: C.recipeArchive,
   client_edit: P.clientEdit, client_merge: P.clientMerge, chat_reply: P.chatReply, chat_hide: P.chatHide, chat_link: P.chatLink,
-  q_due: Q.qDue, q_owes: Q.qOwes, q_buy: Q.qBuy, q_month: Q.qMonth, q_order: Q.qOrder,
+  q_due: Q.qDue, q_owes: Q.qOwes, q_buy: Q.qBuy, q_month: Q.qMonth, q_order: Q.qOrder, q_paid: Q.qPaid,
 };
 
 export const SAY = {
@@ -43,7 +45,11 @@ export const SAY = {
   priceChanged: 'Ціна змінилась, ось нова версія.',
   aiDown: 'Зараз не можу зрозуміти — спробуйте трохи пізніше.',
   busy: 'Забагато запитів, зачекайте хвилинку.',
+  cant: 'Такого я поки не вмію. Я можу, наприклад, записати нове замовлення, відмітити передоплату, сказати, що купити, або скільки оплат прийшло сьогодні.',
 };
+/** A real phrase, not noise: at least two words with letters (spec: «Не розчула» only for silence or noise). */
+const meaningful = (u: string) => u.split(' ').filter((w) => /\p{L}{2,}/u.test(w)).length >= 2;
+const honest = (heard: string): Out => ({ say: `Почула: «${quote(heard)}». ${SAY.cant}`, listen: false });
 const MANUAL_LINK: Record<string, Link> = {
   login: { href: '/more', label: 'Ще' }, password: { href: '/more', label: 'Ще' }, devices: { href: '/more/devices', label: 'Пристрої' },
   connections: { href: '/more/connections', label: 'Підключення' }, settings: { href: '/more/settings', label: 'Налаштування' },
@@ -52,8 +58,18 @@ const MANUAL_LINK: Record<string, Link> = {
 /** stop words: the whole utterance is one of them */
 const CANCEL = /^(стоп|стій|скасуй|скасувати|скасуйте|ні|нє|відміна|відмінити|відміни|закрий|досить|не треба|stop|отмена|нет)$/;
 
-export interface Out { say: string; card?: Card & { token: string }; choices?: Choice[]; link?: Link; listen: boolean; closed?: boolean }
+export interface Out { say: string; card?: Card & { token: string }; choices?: Choice[]; link?: Link; info?: Info; listen: boolean; closed?: boolean }
 export class AiDown extends Error { name = 'AiDown'; }
+
+/** Her name said at the start («Обіліня, …», «Абеліня», «Абелінья,») is a call, not part of the request (owner 2026-12-18). */
+const NAME = /^[\s«"'„]*[аоАО][бпБП][еєіиоыЕЄІИОЫ][лЛ][іиеїыІИЕЇЫ][нН]?[ьйіЬЙІ]?[яаоуюеЯАОУЮЕ]?(?=[\s,.!?:;—–-]|$)[\s,.!?:;—–-]*/u;
+export function stripName(u: string): string { const t = u.replace(NAME, ''); return t === u ? u : t.trim(); }
+const STOP_SAY = 'Не виходить зрозуміти — зупиняюсь. Я можу, наприклад, записати нове замовлення, відмітити передоплату, розповісти, що сьогодні видаємо, або скільки оплат прийшло.';
+const HINT: Record<string, string> = {
+  amount: 'Скажіть лише суму, наприклад «двадцять євро».', weight: 'Скажіть лише вагу, наприклад «півтора кілограма».', qty: 'Скажіть лише кількість, наприклад «дванадцять».',
+  date: 'Скажіть день, наприклад «у суботу» або «двадцятого грудня».', time: 'Скажіть час, наприклад «о третій».', client: 'Скажіть імʼя клієнта, наприклад «Міра».', client2: 'Скажіть імʼя клієнта, наприклад «Міра».',
+};
+const ORDER_PICK = (action: ActionName) => action === 'q_order' || (action.startsWith('order_') && action !== 'order_create');
 
 const words = (s: string) => s.normalize('NFC').toLowerCase().replace(/[.,!?…«»"'’ʼ]/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -66,6 +82,8 @@ function merge(d: Draft, i: Intent): void {
   if (d.asked === 'amount' && i.amountEur === null && num !== null) i = { ...i, amountEur: num };
   if (d.asked === 'weight' && i.weightKg === null && num !== null) i = { ...i, weightKg: num };
   if (d.asked === 'qty' && i.qty === null && num !== null) i = { ...i, qty: num };
+  // «Хто клієнт цього замовлення?» — «Марія»: the name answers the asked slot, not the order's lookup
+  if (d.asked === 'client2' && i.client2 === null && i.client !== null) i = { ...i, client2: i.client, client: null };
   const y = i as unknown as Record<string, unknown>;
   if (i.date !== null || i.relDays !== null || i.weekday !== null) for (const k of ['date', 'relDays', 'weekday']) s[k] = y[k];
   if (i.hour !== null) for (const k of ['hour', 'minute', 'partOfDay']) s[k] = y[k];
@@ -78,12 +96,60 @@ function merge(d: Draft, i: Intent): void {
 }
 
 async function plan(a: Act, d: Draft): Promise<Step> { return HANDLERS[d.action](a, d); }
+/** the next step, with her note (which order she took) said first */
+async function next(v: VoiceDeps, a: Act, dlg: Dialogue, d: Draft): Promise<Out> {
+  d.note = undefined;
+  const st = await plan(a, d);
+  const note = d.note; d.note = undefined;
+  return toOut(v, dlg, d, st, note ?? '');
+}
+
+/** What to offer when an answer did not fill her question: open orders, recent clients, cakes, or the same choices again. */
+function candidates(a: Act, d: Draft, slot: string): { key: string; list: Choice[] } | null {
+  if (slot === 'choice') return d.choices;
+  if (slot === 'client' && ORDER_PICK(d.action)) {
+    const open = a.db.prepare("SELECT * FROM orders WHERE status NOT IN ('closed','cancelled') ORDER BY abs(julianday(due_date) - julianday(?)), due_time, id LIMIT 6").all(a.today) as Order[];
+    return open.length ? { key: 'order', list: open.map((o) => orderChoice(a.db, o)) } : null;
+  }
+  if (slot === 'client' || slot === 'client2') {
+    const cl = a.db.prepare('SELECT c.id, c.name, max(o.updated_at) AS at FROM clients c LEFT JOIN orders o ON o.client_id = c.id WHERE c.erased_at IS NULL GROUP BY c.id ORDER BY at DESC NULLS LAST, c.id DESC LIMIT 6').all() as { id: number; name: string }[];
+    return cl.length ? { key: slot, list: cl.map((c) => ({ id: c.id, label: c.name, sub: 'клієнт' })) } : null;
+  }
+  if (slot === 'cake') {
+    const ck = a.db.prepare('SELECT id, name, unit FROM cakes WHERE archived = 0 ORDER BY name LIMIT 6').all() as { id: number; name: string; unit: string }[];
+    return ck.length ? { key: 'cake', list: ck.map((c) => ({ id: c.id, label: c.name, sub: c.unit === 'kg' ? 'на вагу' : 'поштучно' })) } : null;
+  }
+  return null;
+}
+/** An answer that did not fill the asked slot: never the same question again (owner 2026-12-18). First miss → choices to tap
+ *  (or a hint how to say it); second miss → what she can do, and she stops listening. */
+function missed(v: VoiceDeps, a: Act, dlg: Dialogue, d: Draft, heard: string): Out {
+  const w = d.wanted ?? d.asked ?? 'choice';
+  const slot = w.startsWith('choose:') ? 'choice' : w;
+  d.misses = (d.misses ?? 0) + 1;
+  const h = `Почула: «${quote(heard)}».`;
+  if (d.misses >= 2) { dlg.draft = null; v.store.setPending(dlg, null); return { say: `${h} ${STOP_SAY}`, listen: false }; }
+  const c = candidates(a, d, slot);
+  if (c && c.list.length) {
+    d.asked = 'choice'; d.choices = c; dlg.draft = d; v.store.setPending(dlg, null);
+    return { say: `${h} Оберіть зі списку або скажіть інакше.`, choices: c.list, listen: true };
+  }
+  dlg.draft = d;
+  return { say: `${h} ${HINT[slot] ?? 'Скажіть, будь ласка, коротше.'}`, listen: true };
+}
+
+/** What a step asks: the slot, or the choice list (key and ids); null when it asks nothing. */
+const stepKey = (st: Step): string | null => st.t === 'ask' ? st.slot : st.t === 'choose' ? `choose:${st.key}:${st.choices.map((c) => c.id).join(',')}` : null;
 
 function toOut(v: VoiceDeps, dlg: Dialogue, d: Draft, st: Step, prefix = ''): Out {
+  // misses count only while the same question stays open; a new question starts again from zero
+  const k = stepKey(st);
+  if (k !== d.wanted) d.misses = 0;
+  d.wanted = k;
   const say = (t: string) => (prefix ? `${prefix} ${t}` : t);
   if (st.t === 'ask') { d.asked = st.slot; d.choices = null; dlg.draft = d; v.store.setPending(dlg, null); return { say: say(st.say), listen: true }; }
   if (st.t === 'choose') { d.asked = 'choice'; d.choices = { key: st.key, list: st.choices }; dlg.draft = d; v.store.setPending(dlg, null); return { say: say(st.say), choices: st.choices, listen: true }; }
-  if (st.t === 'say') { dlg.draft = null; v.store.setPending(dlg, null); return { say: say(st.say), link: st.link, listen: false }; }
+  if (st.t === 'say') { dlg.draft = null; v.store.setPending(dlg, null); return { say: say(st.say), link: st.link, ...(st.info ? { info: st.info } : {}), listen: false }; }
   const token = newId();
   d.asked = null; d.choices = null; dlg.draft = d;
   v.store.setPending(dlg, { token, card: st.card, draft: d, run: st.run });
@@ -91,6 +157,7 @@ function toOut(v: VoiceDeps, dlg: Dialogue, d: Draft, st: Step, prefix = ''): Ou
 }
 
 export async function voiceTurn(v: VoiceDeps, a: Act, dlg: Dialogue, utterance: string): Promise<Out> {
+  utterance = stripName(utterance);
   const u = words(utterance);
   if (!u) return { say: SAY.unclear, listen: true };
   if (CANCEL.test(u)) { v.store.close(dlg); return { say: SAY.cancelled, listen: false, closed: true }; }
@@ -98,25 +165,48 @@ export async function voiceTurn(v: VoiceDeps, a: Act, dlg: Dialogue, utterance: 
   let i: Intent;
   try { i = await v.brain.understand(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: d0?.action ?? null, asked: d0?.asked ?? null }); }
   catch { throw new AiDown(); }
+  // while her question (or a list to pick from) is open, a reply that answers nothing is a miss — never the same question again
+  const open = d0 && d0.asked ? d0 : null;
   switch (i.kind) {
-    case 'unclear': return { say: SAY.unclear, listen: true };
+    case 'unclear':
+      if (open) return missed(v, a, dlg, open, utterance);
+      if (!meaningful(u)) return { say: SAY.unclear, listen: true };
+      return honest(utterance);
+    case 'cant': return open ? missed(v, a, dlg, open, utterance) : honest(utterance);
     case 'cancel': v.store.close(dlg); return { say: SAY.cancelled, listen: false, closed: true };
-    case 'outside': return { say: SAY.outside, listen: false };
+    case 'outside': return open ? missed(v, a, dlg, open, utterance) : { say: SAY.outside, listen: false };
     case 'manual_only': return { say: SAY.manual, link: MANUAL_LINK[i.page ?? 'other'], listen: false };
-    case 'confirm': return { say: dlg.pending ? SAY.tapToConfirm : SAY.nothingToConfirm, listen: false };
+    case 'confirm': return open ? missed(v, a, dlg, open, utterance) : { say: dlg.pending ? SAY.tapToConfirm : SAY.nothingToConfirm, listen: false };
     case 'choose': {
-      if (!d0?.choices) return { say: SAY.unclear, listen: true };
+      if (!d0?.choices) return open ? missed(v, a, dlg, open, utterance) : meaningful(u) ? honest(utterance) : { say: SAY.unclear, listen: true };
       const c = i.choice !== null ? d0.choices.list[i.choice - 1] : undefined;
-      if (!c) return { say: SAY.noChoice, choices: d0.choices.list, listen: true };
+      if (!c) return missed(v, a, dlg, d0, utterance);
       return pick(v, a, dlg, c.id);
     }
+  }
+  // an order question by day or state, with no client and no number, is a free question — never «Чиє замовлення?» (owner 2026-12-18)
+  const byDay = i.kind === 'question' && i.action === 'q_order' && !i.client && i.orderNo === null && !(d0?.asked && d0.action === 'q_order');
+  if (i.kind === 'free' || (i.kind === 'question' && !i.action) || byDay) {
+    let q;
+    try { q = await v.brain.query(utterance.slice(0, 1000), { today: a.today, weekday: weekdayName(a.today), action: null, asked: null }); }
+    catch { throw new AiDown(); }
+    return toOut(v, dlg, d0 ?? newDraft('q_order'), freeAnswer(a, q, utterance));
   }
   let d: Draft;
   if (i.action && (!d0 || i.action !== d0.action || !d0.asked)) d = newDraft(i.action);
   else if (d0) d = d0;
-  else return { say: SAY.unclear, listen: true };
+  // an «answer» with no open question (e.g. after she stopped): what she heard, not a new «Не розчула» loop
+  else return meaningful(u) ? honest(utterance) : { say: SAY.unclear, listen: true };
+  const same = d === d0 && !!d0.asked;
   merge(d, i);
-  return toOut(v, dlg, d, await plan(a, d));
+  d.note = undefined;
+  const st = await plan(a, d);
+  const note = d.note; d.note = undefined;
+  // her reply filled nothing: the step would ask what is already open (the slot, or the same list) → a miss, not the question again
+  if (same && d.wanted && stepKey(st) === d.wanted) return missed(v, a, dlg, d, utterance);
+  // a list offered after a miss stands for the slot she first asked: asking that slot again is a miss too
+  if (same && d.asked === 'choice' && d.wanted && st.t === 'ask' && !d.wanted.startsWith('choose:') && st.slot === d.wanted) return missed(v, a, dlg, d, utterance);
+  return toOut(v, dlg, d, st, note ?? '');
 }
 
 /** A tap on a choice (or «друге»): the record by id, then the next step. */
@@ -127,7 +217,7 @@ export async function pick(v: VoiceDeps, a: Act, dlg: Dialogue, id: number): Pro
   if (!c) return { say: SAY.noChoice, choices: d.choices.list, listen: true };
   d.picks[d.choices.key] = c.id;
   d.choices = null; d.asked = null;
-  return toOut(v, dlg, d, await plan(a, d));
+  return next(v, a, dlg, d);
 }
 
 /** The card's button: single use; a record changed since the card → nothing written, a fresh card. */

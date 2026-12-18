@@ -2,7 +2,7 @@
 // transaction). The card shows exactly what that function will be called with; confirm calls it with the version read here.
 import {
   validateOrderInput, previewQuote, createOrder, markPrepaid, stepStatus, closeOrder, cancelOrder, cancelHint, deleteOrder, updateOrder, orderQuote,
-  orderExtras, bakeMode, PAY_METHODS, type Order, type OrderInput, type PayMethod,
+  orderExtras, bakeMode, PAY_METHODS, setOrderClient, mustOrder, requireClient, type Order, type OrderInput, type PayMethod,
 } from '../../domain/orders.ts';
 import { DomainError } from '../../domain/catalog.ts';
 import { FLOW, STATUS_LABEL, isOpen, canClose, canCancel } from '../../domain/orderStates.ts';
@@ -10,7 +10,7 @@ import { eur } from '../../lib/money.ts';
 import { resolveDate, resolveTime, sayDate, sayOnDate, sayMoney, sayKg, kgText, nameCase, isFeminine } from '../words.ts';
 import { clientName } from '../match.ts';
 import {
-  type Act, type Step, type Handler, ask, tell, isStep, cents, grams, dctx, card, pickClient, pickOrder, pickCake, pickProduct, orderWhat, orderLink, inUnit, UNIT_WORD,
+  type Act, type Step, type Handler, ask, tell, isStep, cents, grams, dctx, card, pickClient, pickOrder, pickCake, pickProduct, orderWhat, orderLink, inUnit, UNIT_WORD, staleUnless,
 } from '../flow.ts';
 import type { Draft } from '../dialogue.ts';
 
@@ -29,7 +29,7 @@ export const orderCreate: Handler = (a, d) => {
   const qty = cake.unit === 'piece' ? d.slots.qty : null;
   if (cake.unit === 'kg' && weightG === null) return ask('weight', 'Яка вага?');
   if (cake.unit === 'piece' && qty === null) return ask('qty', 'Скільки штук?');
-  const c = pickClient(a, d, { askSay: 'Для кого?' });
+  const c = pickClient(a, d, { askSay: 'Для кого замовлення?' });
   if (isStep(c)) return c;
   const time = resolveTime(d.slots);
   if (!time) return ask('time', 'На котру годину?');
@@ -39,7 +39,7 @@ export const orderCreate: Handler = (a, d) => {
     cakeId: cake.id, weightG, qty: qty === null ? null : qty, dueDate: date, dueTime: time, unitPriceCents: cents(d.slots.amountEur),
     ...(typeof c === 'number' ? { clientId: c } : { clientName: newName! }), notes: d.slots.text ?? '',
   };
-  try { validateOrderInput(a.db, input, { ...dctx(a), creating: true }); } catch (e) { return domainSay(e); }
+  try { validateOrderInput(a.db, input, { ...dctx(a), creating: true }); requireClient(input); } catch (e) { return domainSay(e); }
   const q = previewQuote(a.db, input, a.settings);
   const amount = cake.unit === 'kg' ? kgText(weightG!) : `${qty} шт`;
   const offer = newName ? `${nameCase(newName, 'gen')} немає серед клієнтів. Створити ${isFeminine(newName) ? 'нову клієнтку' : 'нового клієнта'} ${nameCase(newName, 'acc')}? ` : '';
@@ -154,11 +154,30 @@ function editField(d: Draft): string | null {
   if (s.text) return 'notes';
   return null;
 }
+/** The order's client (owner 2026-12-18): set or corrected in any state, closed included — the same function as the order page's «Клієнт». */
+function orderClient(a: Act, d: Draft): Step {
+  const o = pickOrder(a, d, (x) => x.status === 'cancelled' ? 'Скасоване замовлення не змінюється.' : null);
+  if (isStep(o)) return o;
+  const c = pickClient(a, d, { key: 'client2', askSay: 'Хто клієнт цього замовлення?' });
+  if (isStep(c)) return c;
+  const name = typeof c === 'number' ? clientName(a.db, c) : c.unknown.trim();
+  if (typeof c === 'number' && c === o.client_id) return tell(`${name} вже клієнт цього замовлення.`, orderLink(o));
+  return {
+    t: 'card', card: card('Змінити клієнта', [...lines(a, o), `Новий клієнт — ${name}${typeof c === 'number' ? '' : ' (новий запис у клієнтах)'}`]),
+    say: `Записати клієнтом ${nameCase(name, 'acc')}?`,
+    run: (b) => {
+      const cur = mustOrder(b.db, o.id);
+      staleUnless(cur.version === o.version);
+      setOrderClient(b.db, o.id, typeof c === 'number' ? { clientId: c } : { name }, o.version, dctx(b));
+      return { say: 'Клієнта записано.', link: orderLink(o) };
+    },
+  };
+}
 export const orderEdit: Handler = (a, d) => {
   const field = editField(d);
   // the edit form does not change these (plan C7): «the same rules as the form»
   if (field === 'price') return tell('Ціну вже створеного замовлення змінити не можна — так само, як у формі. Можна скасувати його й створити нове.');
-  if (field === 'client') return tell('Клієнта в уже створеному замовленні змінити не можна — так само, як у формі.');
+  if (field === 'client') return orderClient(a, d);
   const o = pickOrder(a, d, (x) => isOpen(x.status) ? null : 'Закрите або скасоване замовлення не змінюється.');
   if (isStep(o)) return o;
   if (!field) return ask('field', 'Що змінити: дату, час, вагу, начинку чи побажання?');

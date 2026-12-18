@@ -25,7 +25,7 @@ export interface Config {
   backupTarget: string | null;
   /** Jev decision-model gate (optional): without it OpenAI decides alone */
   typesafeKey: string | null;
-  /** ElevenLabs (Абелинья's voice), optional: without it she answers in text only */
+  /** ElevenLabs (Абелінья's voice), optional: without it she answers in text only */
   elevenKey: string | null;
   elevenBaseUrl: string;
   fakes: boolean;

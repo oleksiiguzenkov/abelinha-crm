@@ -24,7 +24,7 @@ function pickChat(a: Act, d: Draft): { chat: ChatRow; clientId: number } | Step 
   if (typeof c !== 'number') return unknown(c.unknown);
   const chats = clientChats(a.db, c);
   if (d.picks.chat) { const x = chats.usable.find((y) => y.id === d.picks.chat); if (x) return { chat: x, clientId: c }; delete d.picks.chat; }
-  if (!chats.usable.length) return tell(chats.hidden ? 'Цей чат прихований — Абелинья його не читає і нічого туди не пише.' : `${clientName(a.db, c)}: чату немає.`, clientLink(c));
+  if (!chats.usable.length) return tell(chats.hidden ? 'Цей чат прихований — Абелінья його не читає і нічого туди не пише.' : `${clientName(a.db, c)}: чату немає.`, clientLink(c));
   if (chats.usable.length === 1) return { chat: chats.usable[0], clientId: c };
   return { t: 'choose', key: 'chat', say: 'У який чат?', choices: chats.usable.slice(0, 6).map((x) => ({ id: x.id, label: CHANNEL[x.channel] ?? x.channel, sub: x.title })) };
 }

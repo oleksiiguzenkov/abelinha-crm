@@ -55,13 +55,13 @@ export async function setupFakes(db: DB, dataDir: string, now: () => number): Pr
 
 /** Test-only hooks; registered only in fakes mode. */
 export function registerTestHooks(app: FastifyInstance, db: DB, ai: AiClient, now: () => number, mediaDir: string, lidlPlus?: FakeLidlState, jev?: JevClient | null, images?: FakeImagesState): void {
-  // Абелинья: what the fake brain hears next and reads from it (parts of Intent); what the fake ElevenLabs answered
+  // Абелінья: what the fake brain hears next and reads from it (parts of Intent); what the fake ElevenLabs answered
   app.post('/__test/voice', async (req, reply) => {
     const v = (app as unknown as { voice?: import('./web/app.ts').AppVoice }).voice;
-    const b = req.body as { intents?: Partial<import('./voice/types.ts').Intent>[]; transcripts?: string[]; down?: boolean; reset?: boolean };
+    const b = req.body as { intents?: Partial<import('./voice/types.ts').Intent>[]; queries?: Partial<import('./voice/free.ts').QuerySpec>[]; transcripts?: string[]; down?: boolean; reset?: boolean };
     if (v?.brain instanceof FakeBrain) {
-      if (b.reset) { v.brain.intents.length = 0; v.brain.transcripts.length = 0; v.brain.inputs.length = 0; v.store.skewMs += 3600_000; }
-      v.brain.intents.push(...(b.intents ?? [])); v.brain.transcripts.push(...(b.transcripts ?? []));
+      if (b.reset) { v.brain.intents.length = 0; v.brain.queries.length = 0; v.brain.transcripts.length = 0; v.brain.inputs.length = 0; v.store.skewMs += 3600_000; }
+      v.brain.intents.push(...(b.intents ?? [])); v.brain.queries.push(...(b.queries ?? [])); v.brain.transcripts.push(...(b.transcripts ?? []));
       if (b.down !== undefined) v.brain.down = b.down;
     }
     return reply.send({ ok: true });

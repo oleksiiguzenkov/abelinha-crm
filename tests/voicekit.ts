@@ -1,4 +1,4 @@
-// Абелинья test kit: the real app (webkit), the fake brain fed with the slots a test wants, and a shop with clients and orders.
+// Абелінья test kit: the real app (webkit), the fake brain fed with the slots a test wants, and a shop with clients and orders.
 import { web, ORIGIN, type Web } from './webkit.ts';
 import { NOW, withNapoleonRecipe, cakeId } from './helpers.ts';
 import { talk } from './chatkit.ts';
@@ -13,11 +13,11 @@ import { NOT_UKRAINIAN } from '../src/voice/words.ts';
 export interface VoiceAnswer {
   status: number; dialog: string; turn: string; heard: string; say: string; listen: boolean; closed?: boolean; speak: boolean; error?: string;
   card?: { title: string; lines: string[]; confirm: string; danger: boolean; token: string };
-  choices?: { id: number; label: string; sub: string }[]; link?: { href: string; label: string };
+  choices?: { id: number; label: string; sub: string }[]; link?: { href: string; label: string }; info?: { title: string; lines: string[] };
 }
 export interface VK extends Web {
   brain: FakeBrain;
-  /** every word Абелинья said in this test (A21) */
+  /** every word Абелінья said in this test (A21) */
   said: string[];
   call(url: string, form: Record<string, string>, o?: { cookie?: string; origin?: string | null; accept?: boolean }): Promise<VoiceAnswer>;
   turn(text: string, intent?: Partial<Intent> | null, dialog?: string): Promise<VoiceAnswer>;

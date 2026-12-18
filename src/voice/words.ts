@@ -1,11 +1,11 @@
-// Dates, times, money and weights as Абелинья says them (Ukrainian), and the rules for «в суботу» and «на шосту» (plan C4).
-import { addDays, weekday, isValidDate, daysBetween } from '../lib/time.ts';
+// Dates, times, money and weights as Абелінья says them (Ukrainian), and the rules for «в суботу» and «на шосту» (plan C4).
+import { addDays, weekday, isValidDate, daysBetween, monthEnd } from '../lib/time.ts';
 import { eur } from '../lib/money.ts';
 import type { Slots } from './types.ts';
 
 const WD = ['', 'понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота', 'неділя'];
 const WD_ON = ['', 'понеділок', 'вівторок', 'середу', 'четвер', 'пʼятницю', 'суботу', 'неділю'];
-const MONTH_OF = ['', 'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+export const MONTH_OF = ['', 'січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 
 /** «субота, 19 грудня» */
 export function sayDate(d: string): string { return `${WD[weekday(d)]}, ${Number(d.slice(8, 10))} ${MONTH_OF[Number(d.slice(5, 7))]}`; }
@@ -73,3 +73,25 @@ export function nameCase(name: string, c: 'gen' | 'acc'): string {
 }
 /** feminine when the first name ends in -а/-я */
 export function isFeminine(name: string): boolean { return /[ая]$/i.test(name.trim().split(/\s+/)[0] ?? ''); }
+
+const MONTH_NOM = ['', 'січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+/** «16 грудня» */
+export function dayMonth(d: string): string { return `${Number(d.slice(8, 10))} ${MONTH_OF[Number(d.slice(5, 7))]}`; }
+/** A past day as said: an explicit date, «вчора» (relDays −1), or a weekday = the latest such day (today included). */
+export function resolvePastDate(s: Pick<Slots, 'date' | 'relDays' | 'weekday'>, today: string): string | null {
+  if (s.date && isValidDate(s.date)) return s.date;
+  if (s.relDays !== null && Number.isInteger(s.relDays) && s.relDays >= -366 && s.relDays <= 366) return addDays(today, s.relDays);
+  if (s.weekday) return addDays(today, -((weekday(today) - s.weekday + 7) % 7));
+  return null;
+}
+/** The period her answer counted, said at the start of a sentence: «Сьогодні», «Вчора», «16 грудня», «За грудень», «З 12 по 18 грудня», «За весь час». */
+export function sayPeriod(from: string | null, to: string | null, today: string): string {
+  if (!from && !to) return 'За весь час';
+  if (from && !to) return `Від ${dayMonth(from)}`;
+  if (!from && to) return `До ${dayMonth(to)}`;
+  const f = from!; const t = to!;
+  if (f === t) return f === today ? 'Сьогодні' : f === addDays(today, -1) ? 'Вчора' : dayMonth(f);
+  const year = (d: string) => (d.slice(0, 4) !== today.slice(0, 4) ? ` ${d.slice(0, 4)} року` : '');
+  if (f.slice(8) === '01' && t === monthEnd(f.slice(0, 7))) return `За ${MONTH_NOM[Number(f.slice(5, 7))]}${year(f)}`;
+  return f.slice(0, 7) === t.slice(0, 7) ? `З ${Number(f.slice(8, 10))} по ${dayMonth(t)}${year(t)}` : `З ${dayMonth(f)}${year(f)} по ${dayMonth(t)}${year(t)}`;
+}

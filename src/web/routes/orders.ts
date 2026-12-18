@@ -10,8 +10,9 @@ import { orderFields, quotePanel, valsFromBody, valsFromInput, valsFromOrder, wi
 import {
   createOrder, getOrder, mustOrder, updateOrder, stepStatus, markPrepaid, cancelOrder, cancelHint, deleteOrder, closeOrder, orderQuote, previewQuote, previewEditQuote, orderEvents,
   PAY_METHODS, type Order, type Ctx as DCtx,
-  bakeMode, MAX_ORDER_WEIGHT_G, MIN_ORDER_WEIGHT_G, validateOrderInput, orderToInput, orderExtras,
+  bakeMode, MAX_ORDER_WEIGHT_G, MIN_ORDER_WEIGHT_G, validateOrderInput, orderToInput, orderExtras, setOrderClient, CLIENT_REQUIRED, requireClient, noClientLabel,
 } from '../../domain/orders.ts';
+import { tx } from '../../db/index.ts';
 import { FLOW, STATUS_LABEL, isOpen, type Status } from '../../domain/orderStates.ts';
 import { openProposals, getProposal, proposalInput, proposalFacts, confirmProposal, snoozeProposal, rejectProposal, applyChange, acceptPaid, proposalMergeHint, type Proposal } from '../../domain/proposals.ts';
 import { chatById } from '../../domain/sync.ts';
@@ -73,7 +74,7 @@ ${p.quote_text ? html`<blockquote class="small">«${p.quote_text}»</blockquote>
 <div class="hstack wrap">${button(p.kind === 'change' ? 'Переглянути зміну' : p.kind === 'paid' ? 'Відкрити чат' : 'Створити замовлення', { href, kind: 'primary', sm: true })}${hint ? button(`Обʼєднати з #${hint.id}`, { href: `/proposals/${p.id}?merge=${hint.id}`, sm: true }) : ''}${button('Чат', { href: `/chats/${p.chat_id}`, sm: true })}</div></article>`;
     };
     const tasks: Raw[] = [
-      ...weight.map((o) => html`<a class="row" href="/orders/${o.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Вказати реальну вагу: ${o.cake_name}</strong><span class="sub">${ukDayShort(o.due_date)} · ${clientName(o.client_id) || 'без клієнта'}</span></span>${icon('chev', 18)}</a>`),
+      ...weight.map((o) => html`<a class="row" href="/orders/${o.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Вказати реальну вагу: ${o.cake_name}</strong><span class="sub">${ukDayShort(o.due_date)} · ${clientName(o.client_id) || noClientLabel(o)}</span></span>${icon('chev', 18)}</a>`),
       ...bakesW.map((b) => html`<a class="row" href="/bakes/${b.id}/close"><span class="ico warn">${icon('scale', 18)}</span><span class="grow"><strong>Зважити ${b.cake_name} (спільний)</strong><span class="sub">${ukDayShort(b.due_date)}</span></span>${icon('chev', 18)}</a>`),
       ...prepay.map((o) => html`<a class="row" href="/orders/${o.id}"><span class="ico alert">${icon('card', 18)}</span><span class="grow"><strong>Передоплата не надійшла</strong><span class="sub">${clientName(o.client_id) || o.cake_name} · ${eur(orderQuote(db, o, s).prepayCents)}</span></span>${icon('chev', 18)}</a>`),
       ...(shop.count ? [html`<a class="row" href="/shopping"><span class="ico ok">${icon('shop', 18)}</span><span class="grow"><strong>Закупи</strong><span class="sub">${shop.count} позицій · ≈ ${eur(shop.totalCents)}</span></span>${icon('chev', 18)}</a>`] : []),
@@ -203,7 +204,11 @@ ${orderFields(db, v, errors, o.fields)}
     if (b.op === 'preview') { const pe = previewErrors(b); return newPage(reply, v, pe.errors, { status: pe.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
     try {
       if (!validToken(b.form_token)) return newPage(reply, v, [MISSING_TOKEN], { status: 400, quote: tryQuote(b) });
-      const r = createOrder(db, inputFromBody(b), { ...dctx(), formToken: b.form_token });
+      const input = inputFromBody(b);
+      // the cake, weight and date errors come first, as before; then the client
+      validateOrderInput(db, input, { ...dctx(), creating: true });
+      requireClient(input);
+      const r = createOrder(db, input, { ...dctx(), formToken: b.form_token });
       return see(reply, `/orders/${r.id}?t=${r.existed ? 'updated' : 'created'}${r.loadWarning ? '&w=load' : ''}`);
     } catch (e) { const f = fieldErrors(e, 'form'); return newPage(reply, v, f.errors, { status: f.status, token: validToken(b.form_token) ? b.form_token : undefined, quote: tryQuote(b) }); }
   });
@@ -220,7 +225,7 @@ ${orderFields(db, v, errors, o.fields)}
     const bake = o.bake_id ? getBake(db, o.bake_id) : undefined;
     const shared = !!bake && bake.mode !== 'single';
     const ordered = kg(o.weight_g ?? 0).replace(/\s?кг$/, '');
-    const body = html`<p><strong>${o.cake_name}</strong> · ${orderAmount(o)} · ${clientName(o.client_id) || 'без клієнта'}</p>
+    const body = html`<p><strong>${o.cake_name}</strong> · ${orderAmount(o)} · ${clientName(o.client_id) || noClientLabel(o)}</p>
 ${o.unit === 'kg' && !shared ? field({ name: 'realWeight', label: 'Реальна вага, кг', value: vals.realWeight ?? ordered, inputmode: 'decimal', errors, hint: `Замовлено ${kg(o.weight_g ?? 0)}. Ціну й собівартість буде перераховано.` }) : ''}
 ${shared ? html`<p class="small muted" id="close-shared">Це частина спільного торта: реальну вагу й непередбачені витрати вводять, коли зважують увесь торт. Ціна цієї позиції не змінюється. <a href="/bakes/${bake!.id}/close">Зважити спільний торт</a></p>`
     : field({ name: 'extraCost', label: 'Непередбачені витрати, €', value: vals.extraCost ?? '', inputmode: 'decimal', optional: true, errors, hint: 'напр. коржі не вдалися й довелося переробити' })}
@@ -272,7 +277,7 @@ ${partner ? banner('ok', html`Можна обʼєднати з #${partner.id}: �
 <span class="what">${[orderAmount(o), o.packaging_label, o.decor_label].filter(Boolean).join(' · ')}${extrasNote(db, o)}</span></div>
 ${o.status === 'cancelled' ? '' : html`<ol class="steps" aria-label="Етап">${steps.map((st, i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}" ${i === at ? raw('aria-current="step"') : ''}><span>${statusLabelFor(st)}</span></li>`)}</ol>`}
 <div class="tiles"><div class="tile"><span class="k">Видача</span><span class="v">${ukDayShort(o.due_date)} · ${o.due_time}</span></div>
-<div class="tile"><span class="k">${chat ? html`${channelTag(chat.channel, 'клієнт')}` : 'Клієнт'}</span><span class="v">${chat ? html`<a href="/chats/${chat.id}">${clientName(o.client_id) || chat.title}</a>` : clientName(o.client_id) || 'без клієнта'}</span>${o.recipient ? html`<span class="small muted">забере: ${o.recipient}</span>` : ''}</div></div>
+<div class="tile"><span class="k">${chat ? html`${channelTag(chat.channel, 'клієнт')}` : 'Клієнт'}</span><span class="v">${!o.client_id ? (o.anonymized ? html`<span class="muted">Клієнта видалено</span>` : html`<a href="/orders/${o.id}/client">Клієнт не вказано — додати</a>`) : chat ? html`<a href="/chats/${chat.id}">${clientName(o.client_id) || chat.title}</a>` : clientName(o.client_id)}</span>${o.client_id && !isOpen(o.status) ? html`<a class="small" href="/orders/${o.id}/client">Змінити клієнта</a>` : ''}${o.recipient ? html`<span class="small muted">забере: ${o.recipient}</span>` : ''}</div></div>
 ${o.notes ? html`<p class="small card pad">${o.notes}</p>` : ''}</section>
 ${pay}
 ${primary}
@@ -301,11 +306,37 @@ ${canDelete ? html`<div class="dangerzone">${postButton(`/orders/${o.id}/delete`
     if (b.op === 'preview') { const pe = previewErrors(b, o); return editPage(reply, o, v, pe.errors, pe.status, tryQuote(b, o)); }
     try {
       const i = editPatch(b, o);
-      if (!b.clientName?.trim()) i.clientId = null;
-      else if (b.clientName.trim() === clientName(o.client_id)) i.clientId = o.client_id;
-      updateOrder(db, o.id, i, Number(b.version), dctx());
+      // the client is required here too, and a changed name really changes it (owner 2026-12-18)
+      const typed = (b.clientName ?? '').trim();
+      // an erased client's order (anonymised) is still edited without one (review F2)
+      if (!typed && !o.anonymized) throw new DomainError('client', CLIENT_REQUIRED, 400, 'clientName');
+      tx(db, () => {
+        const u = updateOrder(db, o.id, i, Number(b.version), dctx());
+        if (typed && typed !== clientName(o.client_id)) setOrderClient(db, o.id, { name: typed }, u.version, dctx());
+      });
       return see(reply, `/orders/${o.id}?t=updated`);
     } catch (e) { const f = fieldErrors(e); return editPage(reply, o, v, f.errors, f.status, tryQuote(b, o)); }
+  });
+
+  // ---------- The client only (owner 2026-12-18): the one change a closed order still takes; open orders use it too
+  const clientPage = (reply: Rep, o: Order, value: string, errors: FieldErr[], status = 200) => {
+    const clients = db.prepare('SELECT name FROM clients WHERE erased_at IS NULL ORDER BY name COLLATE NOCASE LIMIT 500').all() as { name: string }[];
+    const body = html`${topbar('Клієнт замовлення', { back: `/orders/${o.id}` })}
+<form method="post" action="/orders/${o.id}/client" class="card pad stack" novalidate>${errorSummary(errors)}
+<p class="small muted">Замовлення № ${o.id}: ${o.cake_name} · ${orderAmount(o)}. Змінюється лише клієнт${isOpen(o.status) ? '' : ' — ціна, вага й оплати закритого замовлення не змінюються'}.</p>
+${field({ name: 'clientName', label: 'Клієнт', value, errors, attrs: 'list="order-client-list"', autocomplete: 'off' })}
+<datalist id="order-client-list">${clients.map((c) => html`<option value="${c.name}"></option>`)}</datalist>
+<input type="hidden" name="version" value="${o.version}">
+<div class="hstack">${button('Зберегти клієнта', { kind: 'primary' })}${button('Назад', { href: `/orders/${o.id}`, kind: 'ghost' })}</div></form>`;
+    return sendHtml(reply, shell(db, { title: (errors.length ? 'Помилка: ' : '') + 'Клієнт замовлення', active: 'orders', body, error: errors.length > 0 }), status);
+  };
+  app.get('/orders/:id/client', async (req, reply) => { const o = mustOrder(db, idParam(req)); return clientPage(reply, o, clientName(o.client_id), []); });
+  app.post('/orders/:id/client', async (req, reply) => {
+    const o = mustOrder(db, idParam(req)); const b = posted(req);
+    try {
+      setOrderClient(db, o.id, { name: b.clientName ?? '' }, Number(b.version), dctx());
+      return see(reply, `/orders/${o.id}?t=updated`);
+    } catch (e) { const f = fieldErrors(e, 'clientName'); return clientPage(reply, mustOrder(db, o.id), b.clientName ?? '', f.errors, f.status); }
   });
 
   // ---------- Status, prepay, delete

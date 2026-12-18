@@ -34,7 +34,7 @@ export const SettingsSchema = z.object({
   jevThreshold: z.number().min(0).max(1),
   /** Jev price, USD per million input tokens (output is free) */
   jevUsdPerMTok: z.number().min(0).max(100),
-  /** Абелинья speaks (ElevenLabs); off = text only */
+  /** Абелінья speaks (ElevenLabs); off = text only */
   voiceOn: z.boolean(),
   /** the ElevenLabs voice in the owner's account; '' = none chosen yet (silent) */
   voiceId: z.string().trim().max(40).regex(/^[A-Za-z0-9]*$/),

@@ -1,0 +1,25 @@
+{
+  "snapshot": "f89803201e327efe58cc9dbbbc9ef6242ea2cb74",
+  "summary": "Ship. All five round-1 fixes hold: F1 no longer loops for the answer, unclear, confirm and restated-request misses on order_prepay and q_owes, and a real answer on the second try still fills the slot and reaches the card. F2 to F5 each have a regression test in the tree, and those tests pass. One low issue is left: a lowered prepayment is announced as «отримано −20,00 €» on the day it was lowered, while a full refund on cancellation shows no payment activity at all.",
+  "coverage": [
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5"
+  ],
+  "findings": [
+    {
+      "id": "F2",
+      "severity": "low",
+      "title": "Lowered prepayment is read out as negative money «отримано»; a cancellation refund is not shown on its day",
+      "evidence": "src/voice/questions.ts:86 counts a prepayment lowered later as a negative change on that day. Probe: a prepayment of 30 € on 1 Dec, lowered to 10 € on 5 Dec. The q_paid answer and the free payments answer both say «5 грудня отримано −20,00 €: 1 передоплата.» A second order had 50 € prepaid on 1 Dec and was cancelled on 8 Dec with refund_all. The answer for 8 Dec is «8 грудня оплат не було.», and 1 Dec still counts the 50 €. The two kinds of money going back are treated in different ways. The answer for 1 Dec (80 €) is right, so the round-1 defect (the whole amount moving to the day of the change) is fixed.",
+      "reproduce": "cd /tmp/tmp.Owq93yqnSc/tree && NODE_ENV=test ABELINHA_FAKES=1 bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/r2.test.ts 2>&1 | grep F2",
+      "file": "src/voice/questions.ts",
+      "line_start": 86,
+      "line_end": 100,
+      "confidence": 0.7,
+      "recommendation": "Say a day with a negative net as returned or lowered (for example «повернуто 20,00 €»), never «отримано −…». Either count a cancellation refund on its day the same way, or leave out both kinds of money going back and say so."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// Settings and foundations of Абелинья (spec 2026-12-18): A42, A49, A51, A59.
+// Settings and foundations of Абелінья (spec 2026-12-18): A42, A49, A51, A59.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOW, TEST_ENV, freshDb, cakeId } from './helpers.ts';
@@ -65,10 +65,10 @@ test('history_marks_voice_only', () => {
   assert.equal(texts.length, 3);
   assert.equal(texts[0], 'створено вручну.');
   assert.match(texts[1], /^передоплату отримано: 20,00\s€\.$/, 'a hand change keeps its old text');
-  assert.equal(texts[2], 'статус: У роботі — через Абелинью.');
+  assert.equal(texts[2], 'статус: У роботі — через Абелінью.');
   const { bakeId } = withVia('voice', () => mergeOrders(db, [a, b], ctx));
-  assert.match(orderEvents(db, b).at(-1)!.text, /^обʼєднано в один торт \(випічка #\d+\) — через Абелинью\.$/);
-  assert.match(bakeEvents(db, bakeId).at(-1)!.text, / — через Абелинью\.$/);
+  assert.match(orderEvents(db, b).at(-1)!.text, /^обʼєднано в один торт \(випічка #\d+\) — через Абелінью\.$/);
+  assert.match(bakeEvents(db, bakeId).at(-1)!.text, / — через Абелінью\.$/);
   // after the voice call the marker is gone, also when the call threw
   assert.throws(() => withVia('voice', () => stepStatus(db, a, 'ready', 0, ctx)));
   stepStatus(db, a, 'ready', mustOrder(db, a).version, ctx);

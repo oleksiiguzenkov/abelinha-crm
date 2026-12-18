@@ -7,7 +7,7 @@ import { icon, topbar, section, button, postButton, field, formDialog, errorSumm
 import {
   updateBake, mergeOrders, mergePreview, unmergeBake, closeBake, mustBake, bakeSummary, bakeEvents, mergeSuggestions, MERGEABLE_SQL,
 } from '../../domain/bakes.ts';
-import { type Order, type Ctx as DCtx } from '../../domain/orders.ts';
+import { noClientLabel, type Order, type Ctx as DCtx } from '../../domain/orders.ts';
 import { getCake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import { eur, kg, parseEur, parseKgToGrams } from '../../lib/money.ts';
@@ -48,7 +48,7 @@ ${cands.length ? html`<form method="post" action="/bakes/merge" class="cols"><di
 <input type="hidden" name="cake" value="${cakeId ?? ''}">
 ${section('1 · Торт', html`<div class="hstack wrap" role="group" aria-label="Торт">${[...byCake.entries()].map(([id, l]) => html`<a class="chip ${id === cakeId ? 'on' : ''}" href="/bakes/merge?cake=${id}" ${id === cakeId ? raw('aria-current="true"') : ''}>${l[0].cake_name} · ${l.length}</a>`)}</div>`)}
 ${section(`2 · Замовлення на ${cakeName}`, list.length < 2 ? html`<p class="small muted">На цей торт лише одне активне замовлення — обʼєднувати нічого.</p>` : html`<div class="list">${list.map((o) => html`<label class="row pick"><input type="checkbox" name="ids" value="${o.id}" ${picked.includes(o.id) ? raw('checked') : ''}>
-${cakeThumb(o.cake_photo, o.cake_name)}<span class="grow"><strong>${clientName(o.client_id) || 'без клієнта'}</strong><span class="sub">${kg(o.weight_g ?? 0)} · ${ukDayShort(o.due_date)} ${o.due_time}</span></span>${o.channel ? channelTag(o.channel) : ''}</label>`)}</div>`)}
+${cakeThumb(o.cake_photo, o.cake_name)}<span class="grow"><strong>${clientName(o.client_id) || noClientLabel(o)}</strong><span class="sub">${kg(o.weight_g ?? 0)} · ${ukDayShort(o.due_date)} ${o.due_time}</span></span>${o.channel ? channelTag(o.channel) : ''}</label>`)}</div>`)}
 ${hint && !hintApplied && list.length >= 2 ? html`<div class="card pad stack ai"><span class="label">Підказка ШІ · необовʼязково</span><p class="small">${hint.orderIds.length} замовлення на ${hint.cakeName} на близькі дати (${ukDayShort(hint.from)}–${ukDayShort(hint.to)}).</p>
 ${button(`Обрати ці ${hint.orderIds.length}`, { href: `/bakes/merge?cake=${cakeId}&${hint.orderIds.map((i) => `ids=${i}`).join('&')}`, sm: true })}</div>` : ''}
 ${list.length >= 2 ? html`<p class="small muted">Один торт на суму ваг. Кожне замовлення зберігає свою ціну, оплату й упаковку.</p>
@@ -85,7 +85,7 @@ ${button('Порахувати', { name: 'op', value: 'preview' })}` : ''}</div>
     const live = sum.lines.filter((o) => o.status !== 'cancelled');
     const cake = getCake(db, b.cake_id ?? 0);
     const qs = q(req);
-    const lineRow = (o: Order) => html`<div class="row"><span class="grow"><strong>${clientName(o.client_id) || 'без клієнта'}</strong>
+    const lineRow = (o: Order) => html`<div class="row"><span class="grow"><strong>${clientName(o.client_id) || noClientLabel(o)}</strong>
 <span class="sub">${orderAmount(o)} · ${o.prepaid_cents ? 'оплачено' : 'не оплачено'}${sum.shares.has(o.id) ? ` · собівартість ${eur(sum.shares.get(o.id)!)}` : ''}</span>
 <span class="hstack">${statusChip(o.status)}${o.channel ? channelTag(o.channel) : ''}</span></span>
 ${button('Відкрити', { href: `/orders/${o.id}`, sm: true, kind: 'ghost' })}</div>`;

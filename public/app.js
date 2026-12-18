@@ -1773,7 +1773,7 @@
   }
 })();
 
-// ---------- Абелинья (spec 2026-12-18): listen → the server understands → her card or question → she speaks (ElevenLabs, via the
+// ---------- Абелінья (spec 2026-12-18): listen → the server understands → her card or question → she speaks (ElevenLabs, via the
 // server) → the mic reopens after her question. Nothing changes without a tap on the card. The audio is never kept here.
 (() => {
   'use strict';
@@ -1896,6 +1896,13 @@
     no.addEventListener('click', async () => { lock(); stopListening(false); const j = await post('/voice/cancel', form({ dialog })); show(j); });
     acts.append(ok, no); box.append(h, ul, acts); return box;
   }
+  /** her details: a read-only card (shown, not spoken), no buttons */
+  function infoOf(c) {
+    const box = document.createElement('div'); box.className = 'bee-card info'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', c.title);
+    const h = document.createElement('h3'); h.textContent = c.title; const ul = document.createElement('ul');
+    for (const l of c.lines) { const li = document.createElement('li'); li.textContent = l; ul.append(li); }
+    box.append(h, ul); return box;
+  }
   function choicesOf(list) {
     const box = document.createElement('div'); box.className = 'bee-choices';
     for (const c of list) {
@@ -1910,6 +1917,7 @@
   function show(j) {
     if (j.heard) bubble('me', j.heard);
     if (j.say) bubble('her', j.say, j.link);
+    if (j.info && j.info.lines && j.info.lines.length) log.append(infoOf(j.info));
     if (j.card) { log.append(cardOf(j.card)); }
     if (j.choices && j.choices.length) log.append(choicesOf(j.choices));
     log.scrollTop = log.scrollHeight;
@@ -1924,7 +1932,7 @@
   }
   function open() {
     panel.hidden = false; bee.setAttribute('aria-expanded', 'true');
-    if (!log.children.length) bubble('her', 'Привіт! Я Абелинья. Скажіть, що зробити.');
+    if (!log.children.length) bubble('her', 'Привіт! Я Абелінья. Скажіть, що зробити.');
     closeBtn.focus();
   }
   function close() {
@@ -1952,7 +1960,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(false); });
 })();
 
-// ---------- Налаштування → Голос Абелиньї: «Прослухати» plays the voice's preview through the server (never a third-party URL here)
+// ---------- Налаштування → Голос Абеліньї: «Прослухати» plays the voice's preview through the server (never a third-party URL here)
 (() => {
   let playing = null;
   document.addEventListener('click', async (e) => {

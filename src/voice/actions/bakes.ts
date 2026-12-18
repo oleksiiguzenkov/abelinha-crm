@@ -13,7 +13,7 @@ import type { Draft } from '../dialogue.ts';
 
 const KIND_SAY: Record<Proposal['kind'], string> = { new: 'нове замовлення', change: 'зміна замовлення', maybe_existing: 'можливо, вже є замовлення', paid: 'пише, що оплатила' };
 
-/** The client's open AI proposals, only from chats Абелинья may touch (never a hidden chat). */
+/** The client's open AI proposals, only from chats Абелінья may touch (never a hidden chat). */
 function pickProposal(a: Act, d: Draft, kinds: Proposal['kind'][]): Proposal | Step {
   if (d.picks.proposal) {
     const p = getProposal(a.db, d.picks.proposal);
@@ -24,7 +24,7 @@ function pickProposal(a: Act, d: Draft, kinds: Proposal['kind'][]): Proposal | S
   if (isStep(c)) return c;
   if (typeof c !== 'number') return tell(`${nameCase(c.unknown, 'gen')} немає серед клієнтів.`);
   const chats = clientChats(a.db, c);
-  if (!chats.usable.length) return tell(chats.hidden ? 'Цей чат прихований — Абелинья його не читає.' : `${clientName(a.db, c)}: чату немає.`);
+  if (!chats.usable.length) return tell(chats.hidden ? 'Цей чат прихований — Абелінья його не читає.' : `${clientName(a.db, c)}: чату немає.`);
   const ids = chats.usable.map((x) => x.id);
   const list = (a.db.prepare(`SELECT * FROM proposals WHERE status = 'open' AND chat_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at DESC, id`).all(...ids) as Proposal[])
     .filter((p) => kinds.includes(p.kind));

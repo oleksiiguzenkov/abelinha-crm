@@ -77,7 +77,7 @@ test('review1_f3_chat_hidden_after_card', async () => {
   const w = await vweb(); const s = shop(w.db);
   const outbox = () => (w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get() as { n: number }).n;
   const links = () => (w.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND order_id IS NOT NULL').get(s.chat) as { n: number }).n;
-  const HIDDEN = 'Цей чат прихований — Абелинья його не читає і нічого туди не пише.';
+  const HIDDEN = 'Цей чат прихований — Абелінья його не читає і нічого туди не пише.';
   w.db.prepare('UPDATE messages SET order_id = NULL WHERE chat_id = ?').run(s.chat); // nothing linked yet
   const cards = [
     await w.turn('команда', { action: 'chat_link', client: 'Міра' }),

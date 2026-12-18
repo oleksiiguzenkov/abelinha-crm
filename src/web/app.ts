@@ -54,7 +54,7 @@ export interface AppDeps {
   /** the picture search (SerpApi; tests and fakes mode pass fakeImages), its time limit (default 30 s), how long one request waits for
    *  it before the page asks again (default 20 s), and the limit of the free Lidl lookup (default 10 s) */
   photoSearch?: { fetchFn?: typeof fetch; limitMs?: number; holdMs?: number; lidlMs?: number };
-  /** Абелинья: brain, voice and dialogue store; tests and fakes mode get fakes wired from the AI client (see voiceFor) */
+  /** Абелінья: brain, voice and dialogue store; tests and fakes mode get fakes wired from the AI client (see voiceFor) */
   voice?: AppVoice;
 }
 export type AppVoice = VoiceDeps & { fakeEleven?: FakeElevenState };
@@ -93,7 +93,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance & { route
   app.decorateRequest('realIp', '');
 
   await app.register(cookie);
-  await app.register(formbody, { bodyLimit: FORM_LIMIT });
+  await app.register(formbody, { bodyLimit: FORM_LIMIT, parser: strictForm });
   await app.register(multipart, { limits: { fileSize: 31 * 1024 * 1024, files: 1, fields: 20, fieldSize: 8 * 1024 } });
   // JSON keeps the raw bytes for the Instagram signature (A81)
   app.removeContentTypeParser('application/json');
@@ -166,6 +166,27 @@ function patternOf(url: string): RegExp {
     patterns.set(url, re);
   }
   return re;
+}
+
+/** A form body whose %-escapes do not decode (e.g. «%E0%A4%A») is refused with 400 before any route sees it (review 1 F4);
+ *  a valid body parses exactly as before (repeated keys become arrays). */
+export function strictForm(str: string): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const part of str.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    let k: string; let v: string;
+    try {
+      k = decodeURIComponent((eq < 0 ? part : part.slice(0, eq)).replace(/\+/g, ' '));
+      v = eq < 0 ? '' : decodeURIComponent(part.slice(eq + 1).replace(/\+/g, ' '));
+    } catch {
+      const e = new Error('bad form encoding') as Error & { statusCode: number }; e.statusCode = 400; throw e;
+    }
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    const cur = Object.prototype.hasOwnProperty.call(out, k) ? out[k] : undefined;
+    out[k] = cur === undefined ? v : Array.isArray(cur) ? [...cur, v] : [cur, v];
+  }
+  return out;
 }
 
 // ---- small helpers shared by routes

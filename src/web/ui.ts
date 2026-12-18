@@ -74,15 +74,15 @@ ${beePanel()}
 ${o.toast ? html`<div class="toast" role="status">${o.toast}</div>` : ''}</body></html>`.s;
 }
 
-/** Абелинья (spec 2026-12-18): the round bee on every signed-in page and her panel. Hidden until app.js can run her. */
+/** Абелінья (spec 2026-12-18): the round bee on every signed-in page and her panel. Hidden until app.js can run her. */
 function beePanel(): Raw {
-  return html`<button class="bee" type="button" hidden data-bee data-action="bee" aria-label="Абелинья — голосовий помічник" aria-haspopup="dialog" aria-controls="bee-panel" aria-expanded="false"><img src="/static/abelinha-96.webp" alt="" width="56" height="56" decoding="async"></button>
+  return html`<button class="bee" type="button" hidden data-bee data-action="bee" aria-label="Абелінья — голосовий помічник" aria-haspopup="dialog" aria-controls="bee-panel" aria-expanded="false"><img src="/static/abelinha-96.webp" alt="" width="56" height="56" decoding="async"></button>
 <section class="bee-panel" id="bee-panel" role="dialog" aria-labelledby="bee-title" hidden data-bee-panel>
-<header class="bee-head"><img src="/static/abelinha-96.webp" alt="" width="44" height="44"><div class="grow"><h2 id="bee-title">Абелинья</h2><p class="bee-state" data-bee-state aria-live="polite">Слухаю…</p></div>
-<button class="iconbtn" type="button" data-bee-close data-action="bee-close" aria-label="Закрити Абелинью">${icon('x', 20)}</button></header>
+<header class="bee-head"><img src="/static/abelinha-96.webp" alt="" width="44" height="44"><div class="grow"><h2 id="bee-title">Абелінья</h2><p class="bee-state" data-bee-state aria-live="polite">Слухаю…</p></div>
+<button class="iconbtn" type="button" data-bee-close data-action="bee-close" aria-label="Закрити Абелінью">${icon('x', 20)}</button></header>
 <div class="bee-log" data-bee-log aria-live="polite"></div>
 <div class="bee-foot"><button class="btn bee-talk" type="button" data-bee-talk data-action="bee-talk" hidden>Говорити</button>
-<div class="bee-type" data-bee-type><label class="vh" for="bee-text">Написати Абелиньї</label><input id="bee-text" maxlength="1000" placeholder="Або напишіть…" enterkeyhint="send" autocomplete="off"><button class="btn sm" type="button" data-action="bee-send">Надіслати</button></div></div>
+<div class="bee-type" data-bee-type><label class="vh" for="bee-text">Написати Абеліньї</label><input id="bee-text" maxlength="1000" placeholder="Або напишіть…" enterkeyhint="send" autocomplete="off"><button class="btn sm" type="button" data-action="bee-send">Надіслати</button></div></div>
 </section>`;
 }
 

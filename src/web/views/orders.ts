@@ -6,7 +6,7 @@ import type { Ingredients } from '../../domain/cooking.ts';
 import { listCakes, getProduct, type Cake } from '../../domain/catalog.ts';
 import { getSettings } from '../../domain/settings.ts';
 import type { Quote } from '../../domain/pricing.ts';
-import { withExtra, orderExtras, type Order, type OrderInput } from '../../domain/orders.ts';
+import { withExtra, orderExtras, noClientLabel, type Order, type OrderInput } from '../../domain/orders.ts';
 import { ptNameFor } from '../../domain/receipts.ts';
 import { extrasField, extraRows } from './productRows.ts';
 import { eur, kg, num, parseEur, parseKgToGrams, parseQty } from '../../lib/money.ts';
@@ -184,7 +184,7 @@ export function extrasNote(db: DB, o: Order): Raw | '' {
 /** `mergeWith`: another open order of the same cake and date — marks this small order «можна обʼєднати» (no AI needed). */
 export function orderRow(db: DB, o: Order, opts: { showDate?: boolean; mergeWith?: number } = {}): Raw {
   const client = o.client_id ? (db.prepare('SELECT name FROM clients WHERE id = ?').get(o.client_id) as { name: string } | undefined)?.name : null;
-  const bits = [orderAmount(o), client ?? 'без клієнта'].filter(Boolean).join(' · ');
+  const bits = [orderAmount(o), client ?? noClientLabel(o)].filter(Boolean).join(' · ');
   return html`<a class="ocard row${o.status === 'issued' || o.status === 'closed' ? ' gone' : ''}" href="/orders/${o.id}">${cakeThumb(o.cake_photo, o.cake_name)}
 <span class="grow"><strong>${o.cake_name}</strong>${extrasNote(db, o)}${o.sale_kind !== 'whole' ? html` ${chip('спільний торт')}` : ''}
 <span class="sub">${opts.showDate ? `${ukDayShort(o.due_date)}, ` : ''}${o.due_time} · ${bits}</span>

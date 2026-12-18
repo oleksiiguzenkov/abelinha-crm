@@ -1,4 +1,4 @@
-// Абелинья's endpoints. Same guards as the chat dictation (session, CSRF Origin check, no-store, 25 MB upload, sniffed audio) plus a
+// Абелінья's endpoints. Same guards as the chat dictation (session, CSRF Origin check, no-store, 25 MB upload, sniffed audio) plus a
 // per-session rate limit. Answers are JSON for the panel script; audio and words are never stored or logged (plan C3).
 import type { FastifyInstance } from 'fastify';
 import { type Ctx, body, see, type Req, type Rep } from '../app.ts';
@@ -117,7 +117,7 @@ export function registerVoice(app: FastifyInstance, ctx: Ctx, v: VoiceDeps) {
     return reply.code(200).header('Cache-Control', 'no-store').type('audio/mpeg').send(audio);
   });
 
-  // ---- Налаштування → «Голос Абелиньї» (A43)
+  // ---- Налаштування → «Голос Абеліньї» (A43)
   app.post('/more/voice/voices', async (_req, reply) => {
     try {
       const list = await v.eleven.candidates();

@@ -155,6 +155,46 @@ export function validateOrderInput(db: DB, i: OrderInput, ctx: Ctx & { creating:
   if (i.clientName !== undefined) cleanText(i.clientName, 120, 'clientName');
   if (i.extras) checkExtras(db, i.extras);
 }
+/** The words for an order without a client: an erased client's order says so neutrally, any other asks for one (review F2). */
+export const noClientLabel = (o: Pick<Order, 'anonymized'>): string => (o.anonymized ? 'Клієнта видалено' : 'Клієнт не вказано');
+export const CLIENT_REQUIRED = 'Вкажіть клієнта — замовлення не може бути без клієнта';
+/** An order is never without a client (owner 2026-12-18): a chosen client, the chat's client, or a typed name. Called by every
+ *  place a person creates an order (the form, Абелінья; a chat proposal always carries its chat). createOrder itself stays
+ *  permissive only for internal fixtures that predate the rule (see plan A34). */
+export function requireClient(i: Pick<OrderInput, 'clientId' | 'chatId' | 'clientName'>): void {
+  if (!i.clientId && !i.chatId && !(i.clientName ?? '').trim()) throw new DomainError('client', CLIENT_REQUIRED, 400, 'clientName');
+}
+
+/** The client typed by name: the one non-erased client with exactly this name, or a new one; several with this name → asked to tell them apart. */
+export function clientByName(db: DB, name: string, now: number): number {
+  const n = cleanText(name, 120, 'clientName').trim();
+  if (!n) throw new DomainError('client', CLIENT_REQUIRED, 400, 'clientName');
+  // SQLite lower() knows only ASCII: Cyrillic names are compared here
+  const key = n.normalize('NFC').toLocaleLowerCase('uk');
+  const same = (db.prepare('SELECT id, name FROM clients WHERE erased_at IS NULL').all() as { id: number; name: string }[]).filter((c) => c.name.trim().normalize('NFC').toLocaleLowerCase('uk') === key);
+  if (same.length > 1) throw new DomainError('client_ambiguous', 'Кілька клієнтів мають таке імʼя — допишіть прізвище або змініть імʼя в «Клієнтах»', 400, 'clientName');
+  return same.length ? same[0].id : createClient(db, n, '', now);
+}
+
+/** Sets or corrects an order's client — the only change a closed order still takes (owner 2026-12-18); prices, weights and payments stay. */
+export function setOrderClient(db: DB, id: number, c: { clientId?: number; name?: string }, version: number, ctx: Ctx): Order {
+  return tx(db, () => {
+    const o = mustOrder(db, id);
+    checkVersion(o, version);
+    let clientId: number;
+    if (c.clientId) {
+      const cl = getClient(db, c.clientId);
+      if (!cl || cl.erased_at) throw new DomainError('client_missing', 'Клієнта не знайдено', 409, 'clientName');
+      clientId = cl.id;
+    } else clientId = clientByName(db, c.name ?? '', ctx.now);
+    if (clientId === o.client_id) return o;
+    const name = getClient(db, clientId)!.name;
+    bumped(db, o, 'client_id = ?', [clientId], ctx.now);
+    const late = o.status === 'closed' || o.status === 'cancelled' ? ` (${o.client_id ? 'змінено' : 'додано'} після закриття)` : '';
+    event(db, id, ctx.now, 'client', `клієнт: ${name}${late}.`, { clientId: o.client_id }, { clientId });
+    return mustOrder(db, id);
+  });
+}
 
 export function getOrder(db: DB, id: number): Order | undefined {
   return db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Order | undefined;
@@ -250,7 +290,8 @@ export function createOrder(db: DB, i: OrderInput, ctx: Ctx & { formToken?: stri
       if (!clientId) clientId = chat.client_id ?? createClient(db, chat.title || 'Клієнт', '', ctx.now);
       if (!chat.client_id) db.prepare('UPDATE chats SET client_id = ? WHERE id = ?').run(clientId, chat.id);
     }
-    if (!clientId && i.clientName) clientId = createClient(db, cleanText(i.clientName, 120, 'clientName'), '', ctx.now);
+    // a typed name: the same rule as the client edit (one match → that client, none → new, several → refused) (review F1)
+    if (!clientId && i.clientName?.trim()) clientId = clientByName(db, i.clientName, ctx.now);
     if (clientId && !getClient(db, clientId)) throw new DomainError('client_missing', 'Клієнта не знайдено', 409);
     const decorCost = i.decorCostCents ?? Math.round(((i.decorCents ?? 0) * s.decorCostPct) / 100);
     const bakeId = Number(db.prepare(`INSERT INTO bakes(cake_id, cake_name, unit, mode, weight_g, qty, due_date, due_time, oven_minutes, created_at, updated_at)
@@ -400,7 +441,8 @@ export function markPrepaid(db: DB, id: number, amountCents: number, version: nu
     if (!isOpen(o.status)) throw new DomainError('closed', 'Замовлення вже закрите', 409);
     if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 1000000) throw new DomainError('amount', 'Вкажіть суму передоплати', 400, 'amount');
     bumped(db, o, 'prepaid_cents = ?, prepaid_at = ?, status = ?', [amountCents, ctx.now, o.status === 'new' ? 'prepaid' : o.status], ctx.now);
-    event(db, id, ctx.now, 'prepaid', `передоплату отримано: ${eur(amountCents)}.`);
+    // before/after let «скільки передоплат за день» count each change on its own day (review 1 F2)
+    event(db, id, ctx.now, 'prepaid', `передоплату отримано: ${eur(amountCents)}.`, { prepaidCents: o.prepaid_cents }, { prepaidCents: amountCents });
     return mustOrder(db, id);
   });
 }

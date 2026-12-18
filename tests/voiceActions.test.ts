@@ -1,4 +1,4 @@
-// Абелинья's actions and questions, each through its own domain function (spec 2026-12-18): A2, A7–A9, A23–A27, A29, A58.
+// Абелінья's actions and questions, each through its own domain function (spec 2026-12-18): A2, A7–A9, A23–A27, A29, A58.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOW, cakeId } from './helpers.ts';
@@ -17,7 +17,7 @@ import { RATE_WINDOW_MS } from '../src/voice/dialogue.ts';
 import type { Intent } from '../src/voice/types.ts';
 
 const ctx = { now: NOW, today: '2026-12-11' };
-const VIA = / — через Абелинью\.$/;
+const VIA = / — через Абелінью\.$/;
 const lastEvent = (w: VK, id: number) => orderEvents(w.db, id).at(-1)!.text;
 /** a card, then its confirm; returns both answers */
 async function doIt(w: VK, i: Partial<Intent>, label = String(i.action)) {
@@ -40,7 +40,7 @@ test('voice_prepay_card_then_confirm', async () => {
   assert.equal(c.say, 'Передоплату записано.'); assert.equal(c.link?.href, `/orders/${s.miraOrder}`);
   const o = mustOrder(w.db, s.miraOrder);
   assert.equal(o.prepaid_cents, 2000); assert.equal(o.status, 'prepaid');
-  assert.match(lastEvent(w, s.miraOrder), /^передоплату отримано: 20,00.€ — через Абелинью\.$/);
+  assert.match(lastEvent(w, s.miraOrder), /^передоплату отримано: 20,00.€ — через Абелінью\.$/);
 });
 
 test('voice_create_order_card_and_confirm', async () => {
@@ -56,7 +56,7 @@ test('voice_create_order_card_and_confirm', async () => {
   const o = getOrder(w.db, Number(c.link!.href.split('/').pop()))!;
   assert.deepEqual([o.cake_id, o.weight_g, o.due_date, o.due_time, o.client_id, o.status, o.unit_price_cents], [s.medovyk, 1500, '2026-12-12', '18:00', s.mira, 'new', 3300]);
   assert.equal(o.form_token, r.card!.token, 'the card token is the form token: one order only');
-  assert.match(lastEvent(w, o.id), /^створено вручну — через Абелинью\.$/);
+  assert.match(lastEvent(w, o.id), /^створено вручну — через Абелінью\.$/);
 });
 
 test('voice_create_same_rules_boundaries', async () => {
@@ -264,7 +264,7 @@ test('voice_hidden_chats_untouched', async () => {
   const early = [await w.turn('команда', { action: 'chat_link', client: 'Міра' }), await w.turn('команда', { action: 'chat_reply', client: 'Міра', text: 'привіт' }), await w.turn('команда', { action: 'proposal_confirm', client: 'Міра' })];
   setHidden(w.db, s.chat, true);
   const translatedBefore = w.ai.calls.filter((c) => c.task === 'translate').length; // the early reply card was made while shown
-  for (const e of early) assert.equal((await w.confirm(e.card!.token)).say, 'Цей чат прихований — Абелинья його не читає і нічого туди не пише.');
+  for (const e of early) assert.equal((await w.confirm(e.card!.token)).say, 'Цей чат прихований — Абелінья його не читає і нічого туди не пише.');
   assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND order_id IS NOT NULL').get(s.chat) !== undefined, true);
   assert.equal((w.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND order_id IS NOT NULL').get(s.chat) as { n: number }).n, 0);
   assert.equal((w.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE proposal_id IS NOT NULL").get() as { n: number }).n, 0);
@@ -272,11 +272,11 @@ test('voice_hidden_chats_untouched', async () => {
   const outbox = (w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get() as { n: number }).n;
   for (const i of [{ action: 'chat_reply', client: 'Міра', text: 'привіт' }, { action: 'chat_link', client: 'Міра' }, { action: 'chat_hide', client: 'Міра' }] as Partial<Intent>[]) {
     const r = await w.turn('команда', i);
-    assert.equal(r.say, 'Цей чат прихований — Абелинья його не читає і нічого туди не пише.', String(i.action)); assert.equal(r.card, undefined);
+    assert.equal(r.say, 'Цей чат прихований — Абелінья його не читає і нічого туди не пише.', String(i.action)); assert.equal(r.card, undefined);
   }
   for (const a of ['proposal_confirm', 'proposal_reject', 'proposal_snooze'] as const) {
     const r = await w.turn('команда', { action: a, client: 'Міра' });
-    assert.equal(r.say, 'Цей чат прихований — Абелинья його не читає.'); assert.equal(r.card, undefined);
+    assert.equal(r.say, 'Цей чат прихований — Абелінья його не читає.'); assert.equal(r.card, undefined);
   }
   assert.equal((w.db.prepare('SELECT COUNT(*) AS n FROM outbox').get() as { n: number }).n, outbox);
   assert.equal(w.ai.calls.filter((c) => c.task === 'translate').length, translatedBefore, 'nothing of the chat went to the AI while hidden');

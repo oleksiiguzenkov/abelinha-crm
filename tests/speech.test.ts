@@ -1,4 +1,4 @@
-// Абелинья's voice through ElevenLabs (a fake server): A36–A41, A43.
+// Абелінья's voice through ElevenLabs (a fake server): A36–A41, A43.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -144,6 +144,8 @@ test('settings_voice_pick', async () => {
   assert.equal((await w.post('/more/voice/pick', { pick: '1' })).location, '/more/settings?t=voice_picked#voice');
   assert.deepEqual([getSettings(w.db).voiceId, getSettings(w.db).voiceName], ['acctlibvoice2', 'Софія']);
   assert.ok(fake(w).requests.some((x) => x.method === 'POST' && x.path === '/v1/voices/add/owner2/libvoice2'));
+  // her name on the ElevenLabs account is spelled «Абелінья» (owner 2026-12-18)
+  assert.equal(JSON.parse(fake(w).requests.find((x) => x.path === '/v1/voices/add/owner2/libvoice2')!.body).new_name, 'Абелінья (Софія)');
   const sample = await w.app.inject({ method: 'POST', url: '/more/voice/sample', headers: { cookie: w.cookie, origin: 'http://localhost:3999', 'content-type': 'application/x-www-form-urlencoded' }, payload: 'i=0' });
   assert.equal(sample.statusCode, 200); assert.equal(sample.headers['content-type'], 'audio/mpeg');
   assert.equal((await w.post('/more/voice/sample', { i: '2' })).status, 404, 'no preview → nothing');

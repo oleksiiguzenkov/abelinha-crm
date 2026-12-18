@@ -168,19 +168,19 @@ ${postButton('/logout', 'Вийти', { block: true })}`;
     return html`<p style="margin:0" id="fx-now">Курс USD→EUR: <strong class="num">1 $ = ${shown} €</strong> <span class="muted small">(${from})</span></p>
 ${field({ name: 'usdToEur', label: 'Фіксований курс замість щоденного, €', value: r.fixed ? shown : '', errors, inputmode: 'decimal', optional: true, hint: 'Порожньо — щодня курс Європейського центрального банку. OpenAI рахує в доларах.' })}`;
   };
-  // Абелинья's voice (ElevenLabs): the key lives only on the server; the voice is picked here
+  // Абелінья's voice (ElevenLabs): the key lives only on the server; the voice is picked here
   const voiceSection = (s: Settings, errors: FieldErr[]) => {
     const cands = kvGet<VoiceCandidate[]>(db, 'voice_candidates', []);
     const key = !!ctx.cfg.elevenKey;
-    return section('Абелинья — голос', html`<div class="card pad stack" id="voice"><input type="hidden" name="voiceForm" value="1">
-${key ? '' : html`<p class="small muted" style="margin:0">Ключ ElevenLabs не задано — Абелинья відповідає лише текстом. Як додати ключ — в інструкції для адміністратора.</p>`}
-<label class="check"><input type="checkbox" name="voiceOn" value="1" ${s.voiceOn ? raw('checked') : ''}> Абелинья говорить уголос</label>
+    return section('Абелінья — голос', html`<div class="card pad stack" id="voice"><input type="hidden" name="voiceForm" value="1">
+${key ? '' : html`<p class="small muted" style="margin:0">Ключ ElevenLabs не задано — Абелінья відповідає лише текстом. Як додати ключ — в інструкції для адміністратора.</p>`}
+<label class="check"><input type="checkbox" name="voiceOn" value="1" ${s.voiceOn ? raw('checked') : ''}> Абелінья говорить уголос</label>
 <p style="margin:0">Голос: <strong>${s.voiceName || (s.voiceId ? 'обрано' : 'ще не обрано')}</strong></p>
 ${key ? html`<div class="hstack">${button('Підібрати голос', { formaction: '/more/voice/voices', sm: true })}</div>` : ''}
 ${cands.length ? html`<ul class="list voice-cands">${cands.map((c, i) => html`<li class="row"><span class="grow"><strong>${c.name}</strong>${c.description ? html`<span class="sub">${c.description}</span>` : ''}</span>
 <button class="btn sm ghost" type="button" data-action="voice-sample" data-voice-sample="${i}">Прослухати</button>${button(s.voiceId && s.voiceSource === c.voiceId ? 'Обрано' : 'Обрати', { formaction: '/more/voice/pick', name: 'pick', value: String(i), sm: true })}</li>`)}</ul>` : ''}
 <div class="grid2"><div class="field"><label for="f-ttsModel">Модель голосу</label><select id="f-ttsModel" name="ttsModel">${(['eleven_multilingual_v2', 'eleven_flash_v2_5', 'eleven_v3'] as const).map((m) => html`<option value="${m}" ${s.ttsModel === m ? raw('selected') : ''}>${TTS_MODELS[m]}</option>`)}</select></div>
-${field({ name: 'ttsEurPer1000', label: 'Ціна ElevenLabs за 1000 символів, €', value: String(s.ttsEurPer1000).replace('.', ','), errors, inputmode: 'decimal', hint: 'За вашим тарифом. Іде в той самий бюджет ШІ; на 100 % бюджету Абелинья замовкає.' })}</div>
+${field({ name: 'ttsEurPer1000', label: 'Ціна ElevenLabs за 1000 символів, €', value: String(s.ttsEurPer1000).replace('.', ','), errors, inputmode: 'decimal', hint: 'За вашим тарифом. Іде в той самий бюджет ШІ; на 100 % бюджету Абелінья замовкає.' })}</div>
 <label class="check"><input type="checkbox" name="ttsZeroRetention" value="1" ${s.ttsZeroRetention ? raw('checked') : ''}> Нульове зберігання (лише якщо ваш тариф ElevenLabs це дозволяє)</label>
 <details class="tech"><summary>Для налаштування</summary>${field({ name: 'voiceId', label: 'ID голосу ElevenLabs', value: s.voiceId, errors, optional: true, autocomplete: 'off' })}</details></div>`);
   };

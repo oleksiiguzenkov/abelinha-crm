@@ -46,6 +46,8 @@ test('weight below 200 g is refused in the browser', async ({ page }) => {
   await page.locator('label.cakeopt', { hasText: 'Наполеон класичний' }).click();
   await page.getByLabel('Вага, кг').fill('0,199');
   await page.getByLabel('Дата видачі').fill(isoIn(5));
+  // an order always has a client (owner 2026-12-18)
+  await page.getByLabel('Клієнт').fill('Вага Мінімум');
   await page.getByRole('button', { name: 'Створити замовлення' }).click();
   await expect(page.locator('#e-weight')).toContainText('Вага від 200 г');
   await expect(page.getByLabel('Вага, кг')).toHaveValue('0,199');

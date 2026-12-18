@@ -89,7 +89,7 @@ export async function voiceReply(db: DB, ai: AiClient, chatId: number, audio: Bu
   return { transcript: t.text, text: tr.text, uk: tr.backUk, lang: tr.lang, auto: choice === 'auto' };
 }
 
-/** Абелинья (spec 2026-12-18 decision 9): the owner's words → the client's language, as dictation does, from text. */
+/** Абелінья (spec 2026-12-18 decision 9): the owner's words → the client's language, as dictation does, from text. */
 export async function replyFromText(db: DB, ai: AiClient, chatId: number, text: string) {
   guardChat(db, chatId);
   const tr = await ai.translate(text.trim().slice(0, 4000), 'auto', chatLines(db, chatId));

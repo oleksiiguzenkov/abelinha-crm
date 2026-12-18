@@ -1,0 +1,78 @@
+{
+  "snapshot": "74d8d43cdc178f34020db4d8402f7fe0d8d64ca3",
+  "summary": "No-ship: the owner's item 4 (no question loops) is not met for the ordinary case where her reply after the choices is classified 'answer' — she alternates «Чиє замовлення?» / choices forever and never stops; the loop test only proves the 'unclear' variant. Everything else probed held: F1 and F2 are fixed, Lisbon/DST day, week and month boundaries are right, the new /orders/:id/client route refuses no-session, no-Origin, cross-site and unknown verbs, stays atomic and is idempotent; same-name totals are per id.",
+  "coverage": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5 skipped: no secret, session or start-up rule added",
+    "6 skipped: same",
+    "7 skipped: same",
+    "8 skipped: same",
+    "9"
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "high",
+      "title": "Question loop still happens: after the choices, a reply classified 'answer' brings «Чиє замовлення?» back, alternating forever (A42 / request item 4)",
+      "evidence": "src/voice/engine.ts:189-196: after the first miss d.asked = 'choice', so `again === 'choice'` skips the no-loop guard (`again !== 'choice'`), plan() asks the order slot again, and since st.slot ('order') !== again ('choice') misses is reset to 0. Probe output (.review-probes/p3.out): order_prepay → «Чиє замовлення?» → «не знаю» (kind answer) → choices → «не знаю» (kind answer) → «Чиє замовлення?» listen=true; q_owes: «Про кого?» → choices → «Про кого?» → choices … never stops. tests/voiceLoops.test.ts:64 sends the second miss only as kind 'unclear', a weaker claim than A42 states.",
+      "reproduce": "cd /tmp/tmp.Gl5yhQVEqj/tree && NODE_ENV=test ABELINHA_FAKES=1 bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/p3.test.ts | grep PROBE",
+      "file": "src/voice/engine.ts",
+      "line_start": 189,
+      "line_end": 196,
+      "confidence": 0.9,
+      "recommendation": "When d0.asked === 'choice' and the turn is an answer that picks nothing, route it to missed(…, 'choice', …) (as the 'choose' case does) instead of re-planning; do not reset misses while a choices list is open. Add the kind:'answer' second miss to the loop test."
+    },
+    {
+      "id": "F2",
+      "severity": "medium",
+      "title": "A changed prepayment moves the whole amount to the day of the change; the earlier day's money disappears from the payments answer",
+      "evidence": "src/voice/questions.ts:84 counts prepaid_cents once on localDate(prepaid_at). A prepayment of 10 € on 1 Dec later set to 30 € (voice order_prepay shows «Було: 20,00 €» and replaces the amount) gives 0 € on 1 Dec and 30 € today (.review-probes/p1.out '1c'). The owner's «скільки сьогодні отримала» is then wrong. Inferred to matter only when a prepayment is changed after the fact.",
+      "reproduce": "cd /tmp/tmp.Gl5yhQVEqj/tree && NODE_ENV=test ABELINHA_FAKES=1 bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/p1.test.ts | grep 'PROBE 1c'",
+      "file": "src/voice/questions.ts",
+      "line_start": 78,
+      "line_end": 85,
+      "confidence": 0.7,
+      "recommendation": "Count prepayments from the order history (each prepay event's delta on its own day), or state in the answer that a changed prepayment is counted on the day it was last changed."
+    },
+    {
+      "id": "F3",
+      "severity": "medium",
+      "title": "«хто ще не доплатив?» classified as q_owes without a client asks «Про кого?» instead of listing who owes (inference: depends on model routing)",
+      "evidence": "src/voice/questions.ts:30 qOwes uses pickClient(askSay 'Про кого?'); brain.ts:18 describes q_owes as per-client, so the answer for everyone relies on the model choosing 'free'. Probe: {kind:question, action:q_owes} → «Про кого?» (.review-probes/p2.out). The owner's item 4 says questions by state are answered directly.",
+      "reproduce": "cd /tmp/tmp.Gl5yhQVEqj/tree && NODE_ENV=test ABELINHA_FAKES=1 bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/p2.test.ts | grep q_owes1",
+      "file": "src/voice/questions.ts",
+      "line_start": 30,
+      "line_end": 30,
+      "confidence": 0.5,
+      "recommendation": "q_owes with no client: answer with all open orders with a balance (the free unpaid answer) instead of asking."
+    },
+    {
+      "id": "F4",
+      "severity": "low",
+      "title": "Malformed %-encoding is stored literally as a client name on /orders/:id/client",
+      "evidence": "POST clientName=%E0%A4%A → 303, client «%E0%A4%A» created and linked, history «клієнт: %E0%A4%A.» (.review-probes/p2.out 'badpct'). S7 asks malformed input to be refused.",
+      "reproduce": "cd /tmp/tmp.Gl5yhQVEqj/tree && NODE_ENV=test ABELINHA_FAKES=1 bash scripts/n22.sh node --import tsx --test --test-reporter=spec .review-probes/p2.test.ts | grep badpct",
+      "file": "src/web/routes/orders.ts",
+      "line_start": 334,
+      "line_end": 339,
+      "confidence": 0.8,
+      "recommendation": "Refuse a body that fails to decode (400) in the shared form parser."
+    },
+    {
+      "id": "F5",
+      "severity": "low",
+      "title": "Plan checklist says S4 'n.a. — no new routes' but GET/POST /orders/:id/client is new",
+      "evidence": "/tmp/tmp.Gl5yhQVEqj/checklists.txt:103 vs src/web/routes/orders.ts:333-339. Probed: HEAD/GET do not change state, other verbs 405, no session 401, no/foreign Origin 403, so behaviour is fine; only the plan's claim is wrong and no row covers the new route's protections.",
+      "reproduce": "grep -n 'S4 n.a' /tmp/tmp.Gl5yhQVEqj/checklists.txt",
+      "file": "src/web/routes/orders.ts",
+      "line_start": 333,
+      "line_end": 339,
+      "confidence": 0.9,
+      "recommendation": "Answer S4/S5 for the new route with a row and a test (405 on other verbs, 403 without Origin)."
+    }
+  ]
+}
